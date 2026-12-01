@@ -908,6 +908,49 @@ class MainTest {
         assertFalse(result.stdout.contains("No architecture issues found."), diagnostics(result))
     }
 
+    @Test
+    fun relativeConfigAliasesAndFailedWritesDoNotDamageProject(
+        @TempDir tmp: Path,
+    ) {
+        val init = runCli("init", "--project", tmp.toString(), "--path", "custom.yml", "--preset", "default")
+        assertEquals(0, init.exitCode, diagnostics(init))
+        val config = tmp.resolve("custom.yml")
+        val original = Files.readString(config)
+        val valid = runCli("validate", "--project", tmp.toString(), "--config", "custom.yml", "--registry", " default ")
+        assertEquals(0, valid.exitCode, diagnostics(valid))
+        val blocked = Files.writeString(tmp.resolve("blocked"), "keep")
+        val failed = runCli("init", "--project", tmp.toString(), "--path", "blocked/config.yml")
+        assertEquals(3, failed.exitCode, diagnostics(failed))
+        assertTrue(failed.stderr.contains("Failed to write config"), diagnostics(failed))
+        assertEquals("keep", Files.readString(blocked))
+
+        val missing = runCli("baseline", "create", "--project", tmp.toString(), "--config", "missing.yml")
+        assertEquals(2, missing.exitCode, diagnostics(missing))
+        assertTrue(missing.stderr.contains("No Shamash config found"), diagnostics(missing))
+        Files.writeString(config, "version: [")
+        val malformed = runCli("baseline", "create", "--project", tmp.toString(), "--config", "custom.yml")
+        assertEquals(2, malformed.exitCode, diagnostics(malformed))
+        assertTrue(malformed.stderr.contains("Failed to parse YAML"), diagnostics(malformed))
+        assertEquals("version: [", Files.readString(config))
+        Files.writeString(config, original)
+
+        compileJava(tmp, "App", "public class App {}")
+        val variants =
+            listOf(
+                listOf("--scope", " ", "--follow-symlinks", " ", "--registry", " ", "--facts-format", "INVALID"),
+                listOf("--scope", " project_only ", "--follow-symlinks", " TRUE ", "--export-facts", "--facts-format", " "),
+                listOf("--export-facts", "--facts-format", "JSONL_GZ"),
+                listOf("--include-facts", "--print-analysis-summary", "--verbose"),
+            )
+        for (args in variants) {
+            val result = runCli("scan", "--project", tmp.toString(), "--config", "custom.yml", "--fail-on", "NONE", *args.toTypedArray())
+            assertEquals(0, result.exitCode, diagnostics(result))
+            assertTrue(result.stdout.contains("1 classes scanned"), diagnostics(result))
+            assertEquals(original, Files.readString(config))
+        }
+        assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/facts.jsonl.gz")))
+    }
+
     private fun customRegistryConfig(): String =
         discoveryLikeConfig(1)
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")

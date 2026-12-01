@@ -454,6 +454,53 @@ class AsmSemanticValidationBoundaryTest {
         }
     }
 
+    @Test
+    fun unsupportedVersionAndEmptyProjectInputsHavePreciseErrors() {
+        val base = validConfig().copy(rules = emptyList(), exceptions = emptyList())
+        fun paths(config: ShamashAsmConfigV1) = ConfigSemanticValidatorV1.validateSemantic(config).map { it.path }.toSet()
+
+        assertEquals(setOf("version"), paths(base.copy(version = 2)))
+        val bytecode =
+            base.project.bytecode.copy(
+                roots = emptyList(),
+                outputsGlobs = GlobSet(emptyList(), emptyList()),
+                jarGlobs = GlobSet(emptyList(), emptyList()),
+            )
+        val invalid =
+            base.copy(
+                project = base.project.copy(bytecode = bytecode),
+                roles = mapOf("tooHigh" to RoleDef(101, null, Matcher.PackageRegex(".*"))),
+                export = base.export.copy(enabled = true, formats = emptyList(), artifacts = null),
+            )
+        assertEquals(
+            setOf("project.bytecode.roots", "project.bytecode.outputsGlobs.include", "roles.tooHigh.priority", "export.formats"),
+            paths(invalid),
+        )
+    }
+
+    @Test
+    fun eachExceptionMatcherCanIndependentlyIdentifyASuppression() {
+        val base = validConfig().copy(rules = emptyList(), exceptions = emptyList())
+        val empty = ExceptionMatch(null, null, null, null, null, null, null, null, null)
+        val variants =
+            listOf(
+                empty.copy(ruleId = "metrics.maxMethodsPerClass"),
+                empty.copy(ruleType = "metrics", ruleName = "maxMethodsPerClass"),
+                empty.copy(roles = listOf("app")),
+                empty.copy(classInternalName = "example/App"),
+                empty.copy(classNameRegex = "example.*"),
+                empty.copy(packageRegex = "example.*"),
+                empty.copy(originPathRegex = "classes"),
+                empty.copy(glob = "**/*.class"),
+            )
+        val role = RoleDef(100, null, Matcher.PackageRegex(".*"))
+        val exceptions = variants.mapIndexed { i, match -> ExceptionDef("ex$i", true, match, "reason") }
+        val valid = base.copy(roles = mapOf("app" to role), exceptions = exceptions)
+        assertTrue(ConfigSemanticValidatorV1.validateSemantic(valid).isEmpty())
+        val invalid = base.copy(exceptions = listOf(ExceptionDef("empty", true, empty.copy(roles = emptyList()), "reason")))
+        assertEquals("exceptions[0].match", ConfigSemanticValidatorV1.validateSemantic(invalid).single().path)
+    }
+
     private fun rule(
         type: String = "graph",
         name: String = "noCycles",
