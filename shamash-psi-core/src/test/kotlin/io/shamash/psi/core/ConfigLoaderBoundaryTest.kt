@@ -49,21 +49,24 @@ class ConfigLoaderBoundaryTest {
                 "excludeGlobs",
             )
         val scopedRule =
-            rule() + mapOf(
-                "roles" to listOf("service"),
-                "scope" to scopeKeys.associateWith { listOf(it) },
-                "params" to mapOf("limit" to 5),
-            )
+            rule() +
+                mapOf(
+                    "roles" to listOf("service"),
+                    "scope" to scopeKeys.associateWith { listOf(it) },
+                    "params" to mapOf("limit" to 5),
+                )
         val source =
-            base() + mapOf(
-                "project" to project() + mapOf(
-                    "rootPackage" to mapOf("mode" to " explicit ", "value" to "app"),
-                    "validation" to mapOf("unknownRule" to "warn"),
-                ),
-                "roles" to mapOf("service" to role(combined)),
-                "rules" to listOf(scopedRule, rule() + mapOf("roles" to null, "params" to null)),
-                "exceptions" to listOf(exception(" 2030-01-02 "), exception(" "), exception(null)),
-            )
+            base() +
+                mapOf(
+                    "project" to project() +
+                        mapOf(
+                            "rootPackage" to mapOf("mode" to " explicit ", "value" to "app"),
+                            "validation" to mapOf("unknownRule" to "warn"),
+                        ),
+                    "roles" to mapOf("service" to role(combined)),
+                    "rules" to listOf(scopedRule, rule() + mapOf("roles" to null, "params" to null)),
+                    "exceptions" to listOf(exception(" 2030-01-02 "), exception(" "), exception(null)),
+                )
         val cfg = ConfigLoader.bindV1(source)
         assertEquals(RootPackageModeV1.EXPLICIT, cfg.project.rootPackage?.mode)
         assertEquals("app", cfg.project.rootPackage?.value)
@@ -78,11 +81,19 @@ class ConfigLoaderBoundaryTest {
         assertTrue(cfg.rules[1].params.isEmpty())
         val dates = cfg.shamashExceptions.map { it.expiresOn }
         assertEquals(listOf(LocalDate.of(2030, 1, 2), null, null), dates)
-        assertEquals("app.Marker", cfg.shamashExceptions.first().match.hasAnnotation)
+        assertEquals(
+            "app.Marker",
+            cfg.shamashExceptions
+                .first()
+                .match.hasAnnotation,
+        )
         val defaults = ConfigLoader.bindV1(base())
         assertNull(defaults.project.rootPackage)
         assertEquals(UnknownRulePolicyV1.ERROR, defaults.project.validation.unknownRule)
-        assertTrue(defaults.project.sourceGlobs.exclude.isEmpty())
+        assertTrue(
+            defaults.project.sourceGlobs.exclude
+                .isEmpty(),
+        )
         assertTrue(defaults.shamashExceptions.isEmpty())
     }
 
@@ -175,8 +186,7 @@ class ConfigLoaderBoundaryTest {
 
     private fun project(): Map<String, Any?> = mapOf("sourceGlobs" to mapOf("include" to listOf("**/*.java")))
 
-    private fun role(matcher: Any?): Map<String, Any?> =
-        mapOf("priority" to 5, "description" to "service", "match" to matcher)
+    private fun role(matcher: Any?): Map<String, Any?> = mapOf("priority" to 5, "description" to "service", "match" to matcher)
 
     private fun rule(): Map<String, Any?> =
         mapOf(
