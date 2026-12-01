@@ -328,4 +328,42 @@ class AnalysisLifecycleTest {
         assertEquals("old", lifecycle.snapshot().visibleResult?.payload)
         assertEquals(ResultRelation.PREVIOUS, lifecycle.snapshot().resultRelation)
     }
+    @Test
+    fun inconsistentCountsAndStaleRevisionsCannotPublishAsCurrent() {
+        val bad = listOf(
+            AnalysisCoverage(eligibleFiles = -1, analyzedFiles = 1),
+            AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, unresolvedOccurrences = -1),
+            AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, resolvedOccurrences = -1),
+        )
+        for (coverage in bad) {
+            val lifecycle = AnalysisLifecycle<String>()
+            val request = requireNotNull(lifecycle.begin())
+            assertTrue(lifecycle.publish(request, AnalysisOutcome.Complete("partial evidence", coverage)))
+            val state = lifecycle.snapshot()
+            assertEquals(AnalysisPhase.PARTIAL, state.phase)
+            assertEquals(ResultRelation.CURRENT, state.resultRelation)
+            assertEquals("partial evidence", state.visibleResult?.payload)
+            assertFalse(state.currentComplete)
+        }
+        val lifecycle = AnalysisLifecycle<String>()
+        val request = requireNotNull(lifecycle.begin())
+        assertFalse(lifecycle.isCurrent(request.copy(sourceRevision = request.sourceRevision + 1)))
+        assertFalse(lifecycle.isCurrent(request.copy(rootRevision = request.rootRevision + 1)))
+        assertTrue(lifecycle.isCurrent(request))
+        assertTrue(lifecycle.advance(request, AnalysisPhase.EXTRACTING, -1.0))
+        assertEquals(0.0, lifecycle.snapshot().progress)
+        try {
+            lifecycle.advance(request, AnalysisPhase.COMPLETED)
+            org.junit.Assert.fail("Non-progress phases cannot be advanced")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(AnalysisPhase.EXTRACTING, lifecycle.snapshot().phase)
+        }
+        lifecycle.dispose()
+        val disposed = lifecycle.snapshot()
+        lifecycle.sourceChanged()
+        lifecycle.rootsChanged()
+        assertFalse(lifecycle.cancel())
+        assertEquals(disposed, lifecycle.snapshot())
+    }
+
 }
