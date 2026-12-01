@@ -324,7 +324,7 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     fun testDeadCodeChecksFieldMethodAndNestedClassUsage() {
         val file =
             myFixture.addFileToProject(
-                "src/main/java/example/Members.java",
+                "example/Members.java",
                 """
                 package example;
                 @interface Keep {}

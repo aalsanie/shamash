@@ -92,4 +92,78 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
         assertTrue(facts.fields.any { it.name == "label" && it.containingClassFqn == "example.Parent" })
         assertTrue(facts.methods.any { it.name == "echo" && it.containingClassFqn == "example.Parent" })
     }
+
+    fun testJavaFactsCaptureVisibilityInheritanceAnnotationsAndCalls() {
+        val file =
+            myFixture.addFileToProject(
+                "example/Owner.java",
+                """
+                package example;
+                @interface Marker {}
+                interface Contract { Peer convert(Peer input); }
+                class Base {}
+                class Peer { void work() {} }
+                @Marker class Owner extends Base implements Contract {
+                    @Marker private Peer field;
+                    protected static final int COUNT = 1;
+                    @Marker public Peer convert(Peer input) {
+                        input.work();
+                        Peer result = new Peer();
+                        return result;
+                    }
+                    private void hidden() {}
+                    protected void protectedMethod() {}
+                    void packageMethod() {}
+                    public static void main(String[] args) {}
+                }
+                """.trimIndent(),
+            )
+        val result = FactExtractor.extractResult(file)
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        val facts = result.facts
+        val owner = facts.classes.single { it.fqName == "example.Owner" }
+        kotlin.test.assertEquals("example.Base", owner.superClassFqn)
+        assertTrue("example.Contract" in owner.interfacesFqns)
+        assertTrue("example.Marker" in owner.annotationsFqns)
+        assertTrue(owner.hasMainMethod)
+        val fields = facts.fields.filter { it.containingClassFqn == owner.fqName }.associateBy { it.name }
+        assertTrue(fields.getValue("COUNT").isStatic)
+        assertTrue(fields.getValue("COUNT").isFinal)
+        kotlin.test.assertEquals("example.Peer", fields.getValue("field").typeFqn)
+        kotlin.test.assertEquals("PRIVATE", fields.getValue("field").visibility.name)
+        val methods = facts.methods.filter { it.containingClassFqn == owner.fqName }.associateBy { it.name }
+        kotlin.test.assertEquals("PRIVATE", methods.getValue("hidden").visibility.name)
+        kotlin.test.assertEquals("PROTECTED", methods.getValue("protectedMethod").visibility.name)
+        kotlin.test.assertEquals("PUBLIC", methods.getValue("convert").visibility.name)
+        assertTrue(methods.getValue("main").isStatic)
+        val convert = methods.getValue("convert")
+        kotlin.test.assertEquals(listOf("example.Peer"), convert.parameterTypeFqns)
+        kotlin.test.assertEquals("example.Peer", convert.returnTypeFqn)
+        assertTrue("example.Marker" in convert.annotationsFqns)
+        val dependencies = facts.dependencies.filter { it.fromClassFqn == owner.fqName }
+        for ((kind, target) in listOf(
+            DependencyKind.EXTENDS to "example.Base",
+            DependencyKind.IMPLEMENTS to "example.Contract",
+            DependencyKind.ANNOTATION_TYPE to "example.Marker",
+            DependencyKind.FIELD_TYPE to "example.Peer",
+            DependencyKind.PARAMETER_TYPE to "example.Peer",
+            DependencyKind.RETURN_TYPE to "example.Peer",
+            DependencyKind.METHOD_CALL to "example.Peer",
+        )) {
+            assertTrue(dependencies.any { it.kind == kind && it.toTypeFqn == target }, "$kind -> $target: $dependencies")
+        }
+        assertTrue(dependencies.any { it.detail == "call:work" })
+        assertTrue(dependencies.any { it.detail == "new" && it.toTypeFqn == "example.Peer" })
+        kotlin.test.assertSame(result, FactExtractor.extractResult(file))
+    }
+
+    fun testUnsupportedTextHasNoInventedFacts() {
+        val file = myFixture.configureByText("Notes.txt", "class Pretend { void fake() {} }")
+        val result = FactExtractor.extractResult(file)
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        assertTrue(result.facts.classes.isEmpty())
+        assertTrue(result.facts.methods.isEmpty())
+        assertTrue(result.facts.fields.isEmpty())
+        assertTrue(result.facts.dependencies.isEmpty())
+    }
 }

@@ -139,6 +139,60 @@ class ConfigSemanticValidatorV1Test {
         )
     }
 
+    @Test
+    fun registeredRulesRequireExecutableBaseOrMatchingRoleKeys() {
+        val role = io.shamash.psi.core.config.schema.v1.model.Role(null, 1, io.shamash.psi.core.config.schema.v1.model.Matcher.PackageRegex(".*"))
+        val base = RuleDef("naming", "bannedSuffixes", null, true, Severity.WARNING, null, mapOf("banned" to listOf("X")))
+        val config = minimalConfig(UnknownRulePolicyV1.ERROR, listOf(base)).copy(roles = mapOf("service" to role))
+        val wildcard = io.shamash.psi.core.config.schema.v1.model.RuleKey("naming", "bannedSuffixes", null)
+        val specific = wildcard.copy(role = "service")
+        val other = wildcard.copy(role = "other")
+        for (keys in listOf(setOf(wildcard), setOf(specific))) {
+            assertTrue(ConfigSemanticValidatorV1.validateSemantic(config, keys).isEmpty())
+            assertTrue(ConfigSemanticValidatorV1.validateSemantic(config.copy(rules = listOf(base.copy(roles = listOf("service")))), keys).isEmpty())
+        }
+        val scoped = config.copy(rules = listOf(base.copy(roles = listOf("service"))))
+        for (policy in UnknownRulePolicyV1.entries) {
+            val selected = scoped.copy(project = scoped.project.copy(validation = ValidationConfigV1(policy)))
+            val errors = ConfigSemanticValidatorV1.validateSemantic(selected, setOf(other))
+            when (policy) {
+                UnknownRulePolicyV1.ERROR -> kotlin.test.assertEquals(ValidationSeverity.ERROR, errors.single().severity)
+                UnknownRulePolicyV1.WARN -> kotlin.test.assertEquals(ValidationSeverity.WARNING, errors.single().severity)
+                UnknownRulePolicyV1.IGNORE -> assertTrue(errors.isEmpty())
+            }
+        }
+        val unknown = base.copy(type = "unknown")
+        assertTrue(ConfigSemanticValidatorV1.validateSemantic(config.copy(rules = listOf(unknown))).any { it.severity == ValidationSeverity.ERROR })
+        assertTrue(ConfigSemanticValidatorV1.validateSemantic(config.copy(rules = listOf(unknown.copy(enabled = false)))).isEmpty())
+    }
+
+    @Test
+    fun invalidScopesAndExceptionsReportTheirOwnPaths() {
+        val badScope = io.shamash.psi.core.config.schema.v1.model.RuleScope(
+            listOf("missing"), listOf("missing"), listOf("["), listOf("["), listOf(" "), listOf(" "),
+        )
+        val rule = RuleDef(" ", " ", listOf(" ", "unknown", "unknown"), false, Severity.WARNING, badScope, emptyMap())
+        val empty = io.shamash.psi.core.config.schema.v1.model.ExceptionMatch(null, null, null, null, null, null, null, null)
+        val invalid = empty.copy(fileGlob = " ", packageRegex = "[", classNameRegex = "[", methodNameRegex = "[", fieldNameRegex = "[", role = "missing")
+        val config = minimalConfig(UnknownRulePolicyV1.ERROR, listOf(rule)).copy(
+            shamashExceptions = listOf(
+                ShamashException(" ", " ", null, empty, emptyList()),
+                ShamashException("bad", "reason", null, invalid, listOf(" ", "*", "ALL")),
+            ),
+        )
+        val errors = ConfigSemanticValidatorV1.validateSemantic(config)
+        val expected = setOf(
+            "rules[0].type", "rules[0].name", "rules[0].roles[0]", "rules[0].roles[1]", "rules[0].roles[2]", "rules[0]",
+            "rules[0].scope.includeRoles[0]", "rules[0].scope.excludeRoles[0]", "rules[0].scope.includePackages[0]", "rules[0].scope.excludePackages[0]",
+            "rules[0].scope.includeGlobs[0]", "rules[0].scope.excludeGlobs[0]", "exceptions[0].id", "exceptions[0].reason", "exceptions[0].suppress", "exceptions[0].match",
+            "exceptions[1].suppress", "exceptions[1].suppress[1]", "exceptions[1].suppress[2]", "exceptions[1].match.fileGlob", "exceptions[1].match.packageRegex",
+            "exceptions[1].match.classNameRegex", "exceptions[1].match.methodNameRegex", "exceptions[1].match.fieldNameRegex", "exceptions[1].match.role",
+        )
+        kotlin.test.assertEquals(expected, errors.map { it.path }.toSet())
+        assertTrue(errors.all { it.severity == ValidationSeverity.ERROR })
+        kotlin.test.assertEquals("version", ConfigSemanticValidatorV1.validateSemantic(config.copy(version = 2)).single().path)
+    }
+
     private fun minimalConfig(
         unknownRule: UnknownRulePolicyV1,
         rules: List<RuleDef>,
