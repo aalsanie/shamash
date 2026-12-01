@@ -50,8 +50,10 @@ class RuleUtilBoundaryTest {
         assertFalse(RuleUtil.roleAllowed(base, compiled, "other"))
         assertFalse(RuleUtil.roleAllowed(base.copy(roles = null), compiled, "other"))
         assertFalse(RuleUtil.roleAllowed(base.copy(roles = null), compiled, null))
-        assertTrue(RuleUtil.roleAllowed(base.copy(roles = null), RuleUtil.compileScope(scope.copy(includeRoles = listOf(" "))), null))
-        assertFalse(RuleUtil.roleAllowed(base.copy(roles = null), RuleUtil.compileScope(scope.copy(includeRoles = null)), "excluded"))
+        assertTrue(RuleUtil.roleAllowed(base.copy(roles = null),
+            RuleUtil.compileScope(scope.copy(includeRoles = listOf(" "))), null))
+        assertFalse(RuleUtil.roleAllowed(base.copy(roles = null),
+            RuleUtil.compileScope(scope.copy(includeRoles = null)), "excluded"))
         assertFalse(RuleUtil.classInScope(owner, RuleUtil.compileScope(scope.copy(includePackages = listOf("^other$")))))
         assertFalse(RuleUtil.classInScope(owner, RuleUtil.compileScope(scope.copy(excludePackages = listOf("^app")))))
         assertFalse(RuleUtil.classInScope(owner, RuleUtil.compileScope(scope.copy(includeGlobs = listOf("**/Missing.class")))))
@@ -62,7 +64,8 @@ class RuleUtilBoundaryTest {
     @Test
     fun sourceLocationsDistinguishDirectoryAndJarEntryPaths() {
         assertEquals("", RuleUtil.filePathOf(null))
-        assertEquals("build/classes/A.class", RuleUtil.filePathOf(SourceLocation(OriginKind.DIR_CLASS, "build\\classes\\A.class")))
+        assertEquals("build/classes/A.class", RuleUtil.filePathOf(SourceLocation(OriginKind.DIR_CLASS,
+            "build\\classes\\A.class")))
         assertEquals("lib/a.jar", RuleUtil.filePathOf(SourceLocation(OriginKind.JAR_ENTRY, "lib/a.jar")))
         assertEquals(
             "lib/a.jar!/pkg/A.class",

@@ -29,7 +29,8 @@ class ConfigLoaderBoundaryTest {
             mapOf("packageContainsSegment" to "service") to Matcher.PackageContainsSegment("service"),
             mapOf("classNameRegex" to ".*Service") to Matcher.ClassNameRegex(".*Service"),
             mapOf("classNameEndsWith" to "Service") to Matcher.ClassNameEndsWith("Service"),
-            mapOf("classNameEndsWithAny" to listOf("Service", "Repository")) to Matcher.ClassNameEndsWithAny(listOf("Service", "Repository")),
+            mapOf("classNameEndsWithAny" to listOf("Service",
+                "Repository")) to Matcher.ClassNameEndsWithAny(listOf("Service", "Repository")),
             mapOf("hasMainMethod" to false) to Matcher.HasMainMethod(false),
             mapOf("implements" to "app.Contract") to Matcher.Implements("app.Contract"),
             mapOf("extends" to "app.Base") to Matcher.Extends("app.Base"),
@@ -45,7 +46,8 @@ class ConfigLoaderBoundaryTest {
             "rules" to listOf(
                 rule() + mapOf(
                     "roles" to listOf("service"),
-                    "scope" to listOf("includeRoles", "excludeRoles", "includePackages", "excludePackages", "includeGlobs", "excludeGlobs")
+                    "scope" to listOf("includeRoles", "excludeRoles", "includePackages", "excludePackages",
+                        "includeGlobs", "excludeGlobs")
                         .associateWith { listOf(it) },
                     "params" to mapOf("limit" to 5),
                 ),
@@ -57,7 +59,8 @@ class ConfigLoaderBoundaryTest {
         assertEquals(RootPackageModeV1.EXPLICIT, cfg.project.rootPackage?.mode)
         assertEquals("app", cfg.project.rootPackage?.value)
         assertEquals(UnknownRulePolicyV1.WARN, cfg.project.validation.unknownRule)
-        assertEquals(Matcher.AllOf(listOf(Matcher.AnyOf(expected), Matcher.Not(expected.first()))), cfg.roles.getValue("service").match)
+        assertEquals(Matcher.AllOf(listOf(Matcher.AnyOf(expected), Matcher.Not(expected.first()))),
+            cfg.roles.getValue("service").match)
         assertEquals(listOf("service"), cfg.rules[0].roles)
         assertEquals(Severity.WARNING, cfg.rules[0].severity)
         assertEquals(listOf("excludeGlobs"), cfg.rules[0].scope?.excludeGlobs)
@@ -102,7 +105,8 @@ class ConfigLoaderBoundaryTest {
             (base() + ("exceptions" to listOf(exception("not-a-date")))) to "exceptions[0].expiresOn",
         )
         for ((input, path) in cases) {
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(input) }.path, input.toString())
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(input) }.path,
+                input.toString())
         }
     }
 
@@ -128,18 +132,22 @@ class ConfigLoaderBoundaryTest {
             mapOf("sourceGlobs" to mapOf("include" to listOf("**"), "exclude" to listOf(1))) to "exclude[0]",
         )
         for ((value, path) in invalidProject) {
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(base() + ("project" to value)) }.path)
+            assertEquals(path,
+                assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(base() + ("project" to value)) }.path)
         }
-        assertEquals("exceptions", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(base() + ("exceptions" to "bad")) }.path)
+        assertEquals("exceptions",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(base() + ("exceptions" to "bad")) }.path)
     }
 
-    private fun base(): Map<String, Any?> = mapOf("version" to 1, "project" to project(), "roles" to emptyMap<String, Any?>(), "rules" to listOf(rule()))
+    private fun base(): Map<String, Any?> = mapOf("version" to 1, "project" to project(), "roles" to emptyMap<String,
+        Any?>(), "rules" to listOf(rule()))
 
     private fun project(): Map<String, Any?> = mapOf("sourceGlobs" to mapOf("include" to listOf("**/*.java")))
 
     private fun role(matcher: Any?): Map<String, Any?> = mapOf("priority" to 5, "description" to "service", "match" to matcher)
 
-    private fun rule(): Map<String, Any?> = mapOf("type" to "naming", "name" to "bannedSuffixes", "enabled" to true, "severity" to "warning")
+    private fun rule(): Map<String, Any?> = mapOf("type" to "naming", "name" to "bannedSuffixes", "enabled" to true,
+        "severity" to "warning")
 
     private fun exception(date: String?): Map<String, Any?> = mapOf(
         "id" to "reviewed",

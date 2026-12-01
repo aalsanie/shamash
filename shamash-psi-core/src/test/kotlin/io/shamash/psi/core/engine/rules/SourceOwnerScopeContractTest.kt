@@ -369,10 +369,13 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertTrue(evaluator.evaluate(file, facts, disabled, config()).isEmpty())
         assertTrue(evaluator.evaluate(file, facts.copy(classes = emptyList()), base, config()).isEmpty())
         val ignored = facts.copy(classToRole = facts.classes.associate { it.fqName to "service" })
-        assertTrue(evaluator.evaluate(file, ignored, base.copy(params = params + ("ignoreRoles" to listOf(" ", " service "))), config()).isEmpty())
+        assertTrue(evaluator.evaluate(file, ignored, base.copy(params = params + ("ignoreRoles" to listOf(" ",
+            " service "))), config()).isEmpty())
         assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = mapOf("check" to "wrong")), config()) }
-        assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = mapOf("check" to mapOf(null to true))), config()) }
-        assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = mapOf("ignoreNameRegex" to listOf("["))), config()) }
+        assertFailsWith<ParamError> { evaluator.evaluate(file, facts,
+            base.copy(params = mapOf("check" to mapOf(null to true))), config()) }
+        assertFailsWith<ParamError> { evaluator.evaluate(file, facts,
+            base.copy(params = mapOf("ignoreNameRegex" to listOf("["))), config()) }
     }
 
     private fun FactsIndex.withRole(

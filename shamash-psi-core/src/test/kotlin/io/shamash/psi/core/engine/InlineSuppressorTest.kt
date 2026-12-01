@@ -110,7 +110,8 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
             """.trimIndent()
         val file = myFixture.configureByText("Second.java", source)
         fun finding(rule: String, member: String, offset: Int?) =
-            Finding(ruleId = rule, message = member, filePath = "Second.java", severity = FindingSeverity.ERROR, classFqn = "Second", memberName = member, startOffset = offset)
+            Finding(ruleId = rule, message = member, filePath = "Second.java", severity = FindingSeverity.ERROR,
+                classFqn = "Second", memberName = member, startOffset = offset)
         val findings = listOf(
             finding("arch.one", "distant", null),
             finding("arch.two", "distant", null),
@@ -119,7 +120,7 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
             finding("arch.other", "missing", source.indexOf("class First")),
         )
         assertEquals(listOf(findings[3], findings[4]), InlineSuppressor.apply(findings, file))
-        assertEquals(emptyList(), InlineSuppressor.apply(emptyList(), file))
+        assertEquals(emptyList<Finding>(), InlineSuppressor.apply(emptyList(), file))
     }
 
     fun testJavaAnnotationSuppressesOnlyMatchingNamedOwner() {
@@ -136,7 +137,8 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
             """.trimIndent()
         val file = myFixture.configureByText("Example.java", source)
         fun finding(rule: String, name: String) =
-            Finding(ruleId = rule, message = name, filePath = "Example.java", severity = FindingSeverity.ERROR, classFqn = "Example", memberName = name)
+            Finding(ruleId = rule, message = name, filePath = "Example.java", severity = FindingSeverity.ERROR,
+                classFqn = "Example", memberName = name)
         val findings = listOf(
             finding("arch.rule", "ignored"),
             finding("arch.other", "ignored"),

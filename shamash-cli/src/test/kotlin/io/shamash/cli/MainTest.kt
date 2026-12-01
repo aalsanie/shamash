@@ -176,11 +176,13 @@ class MainTest {
 
         val base = discoveryLikeConfig(maxMethods = 10)
         val ruleLine = Regex("(?m)^  - \\{ type: metrics,.*$")
-        for ((name, key) in listOf("maxCycles" to "maxCycles", "maxEdgeCount" to "maxEdges", "maxDependencyDensity" to "maxDensity")) {
+        for ((name, key) in listOf("maxCycles" to "maxCycles", "maxEdgeCount" to "maxEdges",
+            "maxDependencyDensity" to "maxDensity")) {
             val max = if (name == "maxDependencyDensity") "0.0" else "0"
             writeConfig(
                 tmp,
-                base.replace(ruleLine, "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $max } }"),
+                base.replace(ruleLine,
+                    "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $max } }"),
             )
             val violating = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
             assertEquals(4, violating.exitCode, diagnostics(violating))
@@ -188,12 +190,14 @@ class MainTest {
         }
         writeConfig(
             tmp,
-            base.replace(ruleLine, "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { maxCycles: 2 } }"),
+            base.replace(ruleLine,
+                "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { maxCycles: 2 } }"),
         )
         val allowed = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(0, allowed.exitCode, diagnostics(allowed))
 
-        writeConfig(tmp, base.replace(ruleLine, "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { max: 0 } }"))
+        writeConfig(tmp, base.replace(ruleLine,
+            "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { max: 0 } }"))
         val invalid = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(2, invalid.exitCode, diagnostics(invalid))
         assertTrue(invalid.stderr.contains("max") || invalid.stdout.contains("max"), diagnostics(invalid))
@@ -681,7 +685,8 @@ class MainTest {
         val validate = runCli("validate", "--project", tmp.toString(), "--config", "config/custom.yml")
         assertEquals(0, validate.exitCode, diagnostics(validate))
         compileJava(tmp, "demo.Busy", "package demo; public class Busy { private int unused; public void work() {} }")
-        val scan = runCli("scan", "--project", tmp.toString(), "--config", configPath.toString(), "--print-analysis-summary", "--scope", "ALL_SOURCES", "--follow-symlinks", "true", "--fail-on", "none", "--verbose")
+        val scan = runCli("scan", "--project", tmp.toString(), "--config", configPath.toString(),
+            "--print-analysis-summary", "--scope", "ALL_SOURCES", "--follow-symlinks", "true", "--fail-on", "none", "--verbose")
         assertEquals(0, scan.exitCode, diagnostics(scan))
         assertTrue(scan.stdout.contains("Graphs"), diagnostics(scan))
         assertTrue(scan.stdout.contains("Hotspots     : packages"), diagnostics(scan))
@@ -697,7 +702,8 @@ class MainTest {
 
     @Test
     fun findingThresholdRespectsSeverityAndAliases(@TempDir tmp: Path) {
-        compileJava(tmp, "demo.Busy", "package demo; public class Busy { public void one() {} public void two() {} public void three() {} }")
+        compileJava(tmp, "demo.Busy",
+            "package demo; public class Busy { public void one() {} public void two() {} public void three() {} }")
         val base = discoveryLikeConfig(1)
         for ((severity, threshold, expected) in listOf(
             Triple("WARNING", "ERROR", 0),
@@ -709,7 +715,8 @@ class MainTest {
             Triple("ERROR", "err", 4),
         )) {
             writeConfig(tmp, base.replace("severity: WARNING", "severity: " + severity))
-            val result = runCli("scan", "--project", tmp.toString(), "--fail-on", threshold, "--all-findings", "--print-analysis-summary")
+            val result = runCli("scan", "--project", tmp.toString(), "--fail-on", threshold, "--all-findings",
+                "--print-analysis-summary")
             assertEquals(expected, result.exitCode, diagnostics(result))
             assertTrue(result.stdout.contains("metrics.maxMethodsPerClass"), diagnostics(result))
             assertTrue(result.stdout.contains("Analysis: (none)"), diagnostics(result))
@@ -788,7 +795,8 @@ class MainTest {
             godClass: { enabled: false, weights: null, thresholds: null }
             overall: { enabled: false, weights: null, thresholds: null }
         rules:
-          - { type: metrics, name: maxMethodsPerClass, roles: null, enabled: true, severity: WARNING, params: { maxMethods: $maxMethods } }
+          - { type: metrics, name: maxMethodsPerClass, roles: null, enabled: true, severity: WARNING,
+              params: { maxMethods: $maxMethods } }
         exceptions: []
         baseline:
           mode: NONE

@@ -24,10 +24,12 @@ class AsmConfigLoaderBoundaryTest {
             val raw = replace(base(), "project.scan.maxClasses", value)
             assertEquals(5, ConfigLoader.bindV1(raw).project.scan.maxClasses, value.toString())
         }
-        val rejected = listOf<Any>("5", 5.5, 5.5f, Double.NaN, Double.POSITIVE_INFINITY, Long.MAX_VALUE, Long.MIN_VALUE, Int.MAX_VALUE.toDouble() + 1.0, BigDecimal("5.5"))
+        val rejected = listOf<Any>("5", 5.5, 5.5f, Double.NaN, Double.POSITIVE_INFINITY, Long.MAX_VALUE, Long.MIN_VALUE,
+            Int.MAX_VALUE.toDouble() + 1.0, BigDecimal("5.5"))
         for (value in rejected) {
             val raw = replace(base(), "project.scan.maxClasses", value)
-            assertEquals("project.scan.maxClasses", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(raw) }.path, value.toString())
+            assertEquals("project.scan.maxClasses",
+                assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(raw) }.path, value.toString())
         }
     }
 
@@ -63,13 +65,21 @@ class AsmConfigLoaderBoundaryTest {
             "export.artifacts" to "invalid",
         )
         for ((path, value) in cases) {
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), path, value)) }.path)
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(),
+                path, value)) }.path)
         }
         assertEquals("root", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(null) }.path)
-        assertEquals("root", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(mapOf(1 to "invalid")) }.path)
-        assertEquals("export.formats[0]", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "export.formats", listOf(1))) }.path)
-        assertEquals("project.bytecode.roots[0]", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "project.bytecode.roots", listOf(1))) }.path)
-        assertEquals("project.bytecode.outputsGlobs.exclude[0]", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "project.bytecode.outputsGlobs.exclude", listOf(1))) }.path)
+        assertEquals("root",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(mapOf(1 to "invalid")) }.path)
+        assertEquals("export.formats[0]",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "export.formats",
+            listOf(1))) }.path)
+        assertEquals("project.bytecode.roots[0]",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(),
+            "project.bytecode.roots", listOf(1))) }.path)
+        assertEquals("project.bytecode.outputsGlobs.exclude[0]",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(),
+            "project.bytecode.outputsGlobs.exclude", listOf(1))) }.path)
     }
 
     @Test
@@ -92,10 +102,15 @@ class AsmConfigLoaderBoundaryTest {
         assertTrue(sidecars.graphs)
         assertFalse(sidecars.hotspots)
         assertTrue(sidecars.scoring)
-        val disabled = assertNotNull(ConfigLoader.bindV1(replace(raw, "export.artifacts.analysis", mapOf("enabled" to false))).export.artifacts?.analysis)
+        val disabled = assertNotNull(ConfigLoader.bindV1(replace(raw, "export.artifacts.analysis",
+            mapOf("enabled" to false))).export.artifacts?.analysis)
         assertFalse(disabled.graphs || disabled.hotspots || disabled.scoring)
-        assertEquals("export.artifacts.analysis.graphs", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(raw, "export.artifacts.analysis.graphs", "invalid")) }.path)
-        assertEquals("export.artifacts.facts.format", assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(raw, "export.artifacts.facts.format", "invalid")) }.path)
+        assertEquals("export.artifacts.analysis.graphs",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(raw,
+            "export.artifacts.analysis.graphs", "invalid")) }.path)
+        assertEquals("export.artifacts.facts.format",
+            assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(raw,
+            "export.artifacts.facts.format", "invalid")) }.path)
     }
 
     @Test
@@ -111,7 +126,8 @@ class AsmConfigLoaderBoundaryTest {
             (rule + ("scope" to mapOf("includePackages" to listOf(1)))) to "rules[0].scope.includePackages[0]",
         )
         for ((value, path) in invalidRules) {
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "rules", listOf(value))) }.path)
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(),
+                "rules", listOf(value))) }.path)
         }
         val invalidMatchers = listOf(
             null to "roles.service.match",
@@ -122,14 +138,16 @@ class AsmConfigLoaderBoundaryTest {
         )
         for ((value, path) in invalidMatchers) {
             val roles = mapOf("service" to mapOf("priority" to 1, "match" to value))
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), "roles", roles)) }.path)
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(),
+                "roles", roles)) }.path)
         }
     }
 
     private fun base(): Map<String, Any?> = mapOf(
         "version" to 1,
         "project" to mapOf(
-            "bytecode" to mapOf("roots" to listOf("."), "outputsGlobs" to mapOf("include" to listOf("**")), "jarGlobs" to mapOf("include" to emptyList<String>())),
+            "bytecode" to mapOf("roots" to listOf("."), "outputsGlobs" to mapOf("include" to listOf("**")),
+                "jarGlobs" to mapOf("include" to emptyList<String>())),
             "scan" to mapOf("scope" to "PROJECT_ONLY", "followSymlinks" to false),
             "validation" to mapOf("unknownRule" to "ERROR"),
         ),
@@ -137,7 +155,8 @@ class AsmConfigLoaderBoundaryTest {
         "analysis" to mapOf(
             "graphs" to mapOf("enabled" to false, "granularity" to "PACKAGE", "includeExternalBuckets" to false),
             "hotspots" to mapOf("enabled" to false, "topN" to 5, "includeExternal" to false),
-            "scoring" to mapOf("enabled" to false, "model" to "V1", "godClass" to mapOf("enabled" to false), "overall" to mapOf("enabled" to false)),
+            "scoring" to mapOf("enabled" to false, "model" to "V1", "godClass" to mapOf("enabled" to false),
+                "overall" to mapOf("enabled" to false)),
         ),
         "rules" to emptyList<Any>(),
         "baseline" to mapOf("mode" to "NONE"),
