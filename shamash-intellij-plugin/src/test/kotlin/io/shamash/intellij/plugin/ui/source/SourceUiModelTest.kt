@@ -32,9 +32,9 @@ import io.shamash.psi.core.source.SourcePackageId
 import io.shamash.psi.core.source.SourceReference
 import io.shamash.psi.core.source.SourceRelationship
 import io.shamash.psi.core.source.SourceTarget
-import kotlin.test.assertFailsWith
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -311,7 +311,12 @@ class SourceUiModelTest {
         val module = tree.getChild(tree.root, 0)
         val pkg = tree.getChild(module, 0)
         val visible = tree.getChild(pkg, 0)
-        val hidden = SourceSelection.Declaration(source.graph.entities.single { it.displayName == "T1" }.id)
+        val hidden =
+            SourceSelection.Declaration(
+                source.graph.entities
+                    .single { it.displayName == "T1" }
+                    .id,
+            )
         assertEquals(null, tree.pathFor(hidden))
         assertEquals(-1, tree.getIndexOfChild(pkg, hidden))
         assertEquals(-1, tree.getIndexOfChild(pkg, "invalid"))

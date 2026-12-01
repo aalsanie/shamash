@@ -20,11 +20,11 @@ import io.shamash.psi.core.config.schema.v1.model.RuleScope
 import io.shamash.psi.core.config.schema.v1.model.Severity
 import io.shamash.psi.core.config.schema.v1.model.ShamashPsiConfigV1
 import io.shamash.psi.core.config.validation.v1.specs.PackagesRootPackageSpec
-import io.shamash.psi.core.withJavaPsiFallback
 import io.shamash.psi.core.facts.FactExtractor
 import io.shamash.psi.core.facts.model.v1.DependencyFact
 import io.shamash.psi.core.facts.model.v1.DependencyKind
 import io.shamash.psi.core.facts.model.v1.FactsIndex
+import io.shamash.psi.core.withJavaPsiFallback
 import java.io.StringReader
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

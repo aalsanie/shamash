@@ -9,8 +9,8 @@ package io.shamash.psi.core.facts
 
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
-import io.shamash.psi.core.withJavaPsiFallback
 import io.shamash.psi.core.facts.model.v1.DependencyKind
+import io.shamash.psi.core.withJavaPsiFallback
 import kotlin.test.assertTrue
 
 class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {

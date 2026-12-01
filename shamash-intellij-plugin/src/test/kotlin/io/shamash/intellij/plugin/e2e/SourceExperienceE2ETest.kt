@@ -766,12 +766,13 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
     fun testExploreExternalSamplesRemainSeparateFromInternalRelationships() {
         val base = sampleGraph(1)
         val node = base.entities.first().id
-        val external = SourceExternalReference(
-            node,
-            "external.Service",
-            SourceDependencyKind.TYPE,
-            SourceReference(node.fileUrl, 10, 2, 1),
-        )
+        val external =
+            SourceExternalReference(
+                node,
+                "external.Service",
+                SourceDependencyKind.TYPE,
+                SourceReference(node.fileUrl, 10, 2, 1),
+            )
         val graph = base.copy(externalEvidence = listOf(external))
         runInEdtAndWait {
             val panel = ShamashSourcePanel(project)
@@ -789,7 +790,9 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                         .filterIsInstance<JComboBox<*>>()
                         .single { it.accessibleContext?.accessibleName == "Dependency direction" }
                 direction.selectedIndex = 2
-                val sample = panel.explore.relationList.model.getElementAt(0)
+                val sample =
+                    panel.explore.relationList.model
+                        .getElementAt(0)
                 assertTrue(sample.sampled)
                 assertEquals("external.Service (external sample)", sample.label)
                 panel.explore.relationList.selectedIndex = 0
@@ -817,10 +820,17 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                 modules.selectedIndex = 1
                 packages.selectedIndex = 1
                 assertEquals(1, panel.findings.findingList.model.size)
-                val selected = panel.findings.findingList.model.getElementAt(0)
+                val selected =
+                    panel.findings.findingList.model
+                        .getElementAt(0)
                 panel.render(presentation(sampleGraph(3)))
                 assertEquals(1, panel.findings.findingList.model.size)
-                assertEquals(selected.id, panel.findings.findingList.model.getElementAt(0).id)
+                assertEquals(
+                    selected.id,
+                    panel.findings.findingList.model
+                        .getElementAt(0)
+                        .id,
+                )
                 panel.render(presentation(sampleGraph(1)))
                 assertEquals(0, panel.findings.findingList.model.size)
                 assertEquals(0, panel.findings.edgeList.model.size)

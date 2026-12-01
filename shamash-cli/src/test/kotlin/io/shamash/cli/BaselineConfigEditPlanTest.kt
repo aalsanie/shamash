@@ -66,6 +66,7 @@ class BaselineConfigEditPlanTest {
             dir.toFile().deleteRecursively()
         }
     }
+
     @Test
     fun verifyModeDoesNotReadOrRewriteTheConfig() {
         val dir = Files.createTempDirectory("shamash-baseline-verify")
@@ -109,5 +110,4 @@ class BaselineConfigEditPlanTest {
             dir.toFile().deleteRecursively()
         }
     }
-
 }

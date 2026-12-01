@@ -182,13 +182,14 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
     fun testKotlinAnnotationFallbackUsesAnchorWhenFindingHasNoNamedOwner() {
         val source = "@Suppress(\"shamash:arch.rule\")\nclass Sample\nclass Other"
         val file = myFixture.configureByText("Sample.kt", source)
-        val first = Finding(
-            ruleId = "arch.rule",
-            message = "first",
-            filePath = "Sample.kt",
-            severity = FindingSeverity.ERROR,
-            startOffset = source.indexOf("Sample"),
-        )
+        val first =
+            Finding(
+                ruleId = "arch.rule",
+                message = "first",
+                filePath = "Sample.kt",
+                severity = FindingSeverity.ERROR,
+                startOffset = source.indexOf("Sample"),
+            )
         val other = first.copy(message = "other", startOffset = source.indexOf("Other"))
         val unmatched = first.copy(ruleId = "arch.other")
         val unknown = first.copy(message = "unknown", startOffset = null)
@@ -196,7 +197,8 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
     }
 
     fun testMultilineBlockDirectiveAppliesToNearbyButNotDistantDeclaration() {
-        val source = """
+        val source =
+            """
             class Sample {
                 /*
                  * shamash:ignore arch.rule
@@ -206,16 +208,17 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
 
                 void distant() {}
             }
-        """.trimIndent()
+            """.trimIndent()
         val file = myFixture.configureByText("Sample.java", source)
-        val near = Finding(
-            ruleId = "arch.rule",
-            message = "near",
-            filePath = "Sample.java",
-            severity = FindingSeverity.ERROR,
-            classFqn = "Sample",
-            memberName = "nearby",
-        )
+        val near =
+            Finding(
+                ruleId = "arch.rule",
+                message = "near",
+                filePath = "Sample.java",
+                severity = FindingSeverity.ERROR,
+                classFqn = "Sample",
+                memberName = "nearby",
+            )
         val far = near.copy(message = "far", memberName = "distant")
         assertEquals(listOf(far), InlineSuppressor.apply(listOf(near, far), file))
     }

@@ -216,7 +216,12 @@ class AsmFactsContractTest {
         val result = FactExtractor.extractAll(sequenceOf(truncated, unit))
         assertEquals("ClassReader.accept", result.errors.single().phase)
         assertEquals("truncated.class", result.errors.single().originId)
-        assertEquals("fixture.Constants", result.facts.classes.single().fqName)
+        assertEquals(
+            "fixture.Constants",
+            result.facts.classes
+                .single()
+                .fqName,
+        )
         assertEquals(FactExtractor.extractResult(unit).facts, result.facts)
         assertEquals(result, FactExtractor.extractAll(sequenceOf(unit, truncated)))
     }
@@ -226,13 +231,14 @@ class AsmFactsContractTest {
         val owner = "fixture/Constants"
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object", null)
         writer.visitSource("Constants.java", null)
-        writer.visitField(
-            Opcodes.ACC_PRIVATE,
-            "nested",
-            "Ljava/util/List;",
-            "Ljava/util/List<Lfixture/Outer<Lfixture/Peer;>.Inner<Lfixture/Other;>;>;",
-            null,
-        ).visitEnd()
+        writer
+            .visitField(
+                Opcodes.ACC_PRIVATE,
+                "nested",
+                "Ljava/util/List;",
+                "Ljava/util/List<Lfixture/Outer<Lfixture/Peer;>.Inner<Lfixture/Other;>;>;",
+                null,
+            ).visitEnd()
         val method = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "collect", "()V", null, null)
         val peer = Handle(Opcodes.H_INVOKESTATIC, "fixture/Peer", "call", "()V", false)
         val self = Handle(Opcodes.H_INVOKESTATIC, owner, "collect", "()V", false)

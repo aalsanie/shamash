@@ -23,9 +23,9 @@ import io.shamash.asm.core.analysis.SeverityBand
 import io.shamash.asm.core.config.schema.v1.model.Granularity
 import io.shamash.asm.core.config.schema.v1.model.ScoreModel
 import io.shamash.asm.core.config.schema.v1.model.ScoreThresholds
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.Test
 import kotlin.test.assertTrue
 
 class AnalysisCliFormatterTest {
@@ -100,20 +100,22 @@ class AnalysisCliFormatterTest {
         assertTrue(lines.any { it.contains("Scores") })
         assertTrue(lines.any { it.contains("Top cycles") })
     }
+
     @Test
     fun emptyAndGraphOnlySummariesAvoidInventingSections() {
         assertEquals(listOf("Analysis     : (none)"), AnalysisCliFormatter.summaryLines(AnalysisResult()))
-        val graph = GraphAnalysisResult(
-            granularity = Granularity.PACKAGE,
-            includeExternalBuckets = false,
-            nodes = listOf("a", "b"),
-            adjacency = mapOf("a" to listOf("b")),
-            nodeCount = 2,
-            edgeCount = 1,
-            sccCount = 2,
-            cyclicSccs = emptyList(),
-            representativeCycles = emptyList(),
-        )
+        val graph =
+            GraphAnalysisResult(
+                granularity = Granularity.PACKAGE,
+                includeExternalBuckets = false,
+                nodes = listOf("a", "b"),
+                adjacency = mapOf("a" to listOf("b")),
+                nodeCount = 2,
+                edgeCount = 1,
+                sccCount = 2,
+                cyclicSccs = emptyList(),
+                representativeCycles = emptyList(),
+            )
         val lines = AnalysisCliFormatter.summaryLines(AnalysisResult(graphs = graph))
         assertEquals(listOf("Graphs       : nodes=2 edges=1 scc=2 cyclicScc=0"), lines)
         val cycle = graph.copy(cyclicSccs = listOf(listOf("a", "b")), representativeCycles = emptyList())
@@ -126,16 +128,18 @@ class AnalysisCliFormatterTest {
         val entry = HotspotEntry(HotspotKind.PACKAGE, "p", emptyList())
         val hotspots = HotspotsResult(5, false, emptyList(), listOf(entry))
         val thresholds = ScoreThresholds(0.2, 0.4)
-        val rows = listOf(
-            PackageScoreRow("negative", -0.5, SeverityBand.OK, emptyMap(), emptyMap()),
-            PackageScoreRow("overflow", 1.5, SeverityBand.ERROR, emptyMap(), emptyMap()),
-            PackageScoreRow("invalid", Double.NaN, SeverityBand.WARN, emptyMap(), emptyMap()),
-        )
-        val scoring = ScoringResult(
-            ScoreModel.V1,
-            GodClassScoringResult(thresholds, emptyList()),
-            OverallScoringResult(thresholds, rows),
-        )
+        val rows =
+            listOf(
+                PackageScoreRow("negative", -0.5, SeverityBand.OK, emptyMap(), emptyMap()),
+                PackageScoreRow("overflow", 1.5, SeverityBand.ERROR, emptyMap(), emptyMap()),
+                PackageScoreRow("invalid", Double.NaN, SeverityBand.WARN, emptyMap(), emptyMap()),
+            )
+        val scoring =
+            ScoringResult(
+                ScoreModel.V1,
+                GodClassScoringResult(thresholds, emptyList()),
+                OverallScoringResult(thresholds, rows),
+            )
         val lines = AnalysisCliFormatter.summaryLines(AnalysisResult(hotspots = hotspots, scoring = scoring))
         assertTrue(lines.contains("Hotspots     : packages"))
         assertTrue(lines.contains("  1) p []"))
@@ -147,5 +151,4 @@ class AnalysisCliFormatterTest {
         assertTrue(AnalysisCliFormatter.summaryLines(empty).isEmpty())
         assertTrue(AnalysisCliFormatter.summaryLines(AnalysisResult(scoring = ScoringResult(ScoreModel.V1))).isEmpty())
     }
-
 }

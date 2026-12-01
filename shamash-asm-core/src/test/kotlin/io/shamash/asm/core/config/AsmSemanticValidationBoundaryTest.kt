@@ -26,10 +26,10 @@ import io.shamash.asm.core.config.schema.v1.model.ScoreThresholds
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
 import io.shamash.asm.core.config.validation.v1.ConfigSemanticValidatorV1
-import io.shamash.asm.core.config.validation.v1.specs.ArchForbiddenRoleDependenciesSpec
-import io.shamash.asm.core.config.validation.v1.specs.OriginForbiddenJarDependenciesSpec
 import io.shamash.asm.core.config.validation.v1.specs.ApiForbiddenAnnotationUsageSpec
 import io.shamash.asm.core.config.validation.v1.specs.ArchAllowedRoleDependenciesSpec
+import io.shamash.asm.core.config.validation.v1.specs.ArchForbiddenRoleDependenciesSpec
+import io.shamash.asm.core.config.validation.v1.specs.OriginForbiddenJarDependenciesSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
