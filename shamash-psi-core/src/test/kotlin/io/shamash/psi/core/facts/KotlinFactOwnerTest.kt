@@ -102,7 +102,10 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
                 @interface Marker {}
                 interface Contract { Peer convert(Peer input); }
                 class Base {}
-                class Peer { void work() {} }
+                class Peer {
+                    Peer() {}
+                    void work() {}
+                }
                 @Marker class Owner extends Base implements Contract {
                     @Marker private Peer field;
                     protected static final int COUNT = 1;
@@ -153,7 +156,16 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
             assertTrue(dependencies.any { it.kind == kind && it.toTypeFqn == target }, "$kind -> $target: $dependencies")
         }
         assertTrue(dependencies.any { it.detail == "call:work" })
-        assertTrue(dependencies.any { it.detail == "new" && it.toTypeFqn == "example.Peer" })
+        assertTrue(
+            facts.methods.any { it.containingClassFqn == "example.Peer" && it.isConstructor },
+            "Expected an explicit Peer constructor in the extracted methods",
+        )
+        assertTrue(
+            dependencies.any {
+                it.kind == DependencyKind.METHOD_CALL && it.detail == "new" && it.toTypeFqn == "example.Peer"
+            },
+            "Expected a constructor dependency to example.Peer: $dependencies",
+        )
         kotlin.test.assertSame(result, FactExtractor.extractResult(file))
     }
 
