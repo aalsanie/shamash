@@ -95,8 +95,18 @@ class ParamsTest {
         }
         val tooLarge = Int.MAX_VALUE.toLong() + 1
         val tooSmall = Int.MIN_VALUE.toLong() - 1
-        for (raw in listOf(tooLarge, tooSmall, tooLarge.toDouble(), tooSmall.toDouble(), 1e20f, -1e20f,
-            tooLarge.toString(), tooSmall.toString(), BigInteger(tooLarge.toString()), BigInteger(tooSmall.toString()))) {
+        for (raw in listOf(
+            tooLarge,
+            tooSmall,
+            tooLarge.toDouble(),
+            tooSmall.toDouble(),
+            1e20f,
+            -1e20f,
+            tooLarge.toString(),
+            tooSmall.toString(),
+            BigInteger(tooLarge.toString()),
+            BigInteger(tooSmall.toString()),
+        )) {
             rejects("32-bit signed integer range") { value(raw).requireInt("value") }
         }
         assertEquals(Int.MIN_VALUE, value(Int.MIN_VALUE.toLong()).requireInt("value"))

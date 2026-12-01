@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 | Shamash
+ * Copyright © 2025-2026 | Shamash
  *
  * Author: @aalsanie
  *
@@ -15,13 +15,13 @@ import io.shamash.artifacts.report.schema.v1.ProjectMetadata
 import io.shamash.artifacts.report.schema.v1.ToolMetadata
 import io.shamash.export.writers.html.HtmlExporter
 import io.shamash.export.writers.xml.XmlExporter
+import org.w3c.dom.Element
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.w3c.dom.Element
 
 class OwnerMetadataExportTest {
     private val findings =

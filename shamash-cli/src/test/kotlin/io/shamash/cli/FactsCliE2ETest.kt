@@ -89,9 +89,16 @@ class FactsCliE2ETest {
             projectName = "e2e",
             generatedAtEpochMillis = 0,
         )
-        val matching = CliTestProcess.run(
-            "facts", "--path", factsPath.toString(), "--edge-from", "com.example.A", "--edge-to", "com.example.B",
-        )
+        val matching =
+            CliTestProcess.run(
+                "facts",
+                "--path",
+                factsPath.toString(),
+                "--edge-from",
+                "com.example.A",
+                "--edge-to",
+                "com.example.B",
+            )
         assertEquals(0, matching.exitCode, matching.stderr)
         assertTrue(matching.stdout.contains("com.example.A -> com.example.B"), matching.stdout)
         val unmatched = CliTestProcess.run("facts", "--path", factsPath.toString(), "--package", "other")

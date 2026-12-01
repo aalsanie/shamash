@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 | Shamash
+ * Copyright © 2025-2026 | Shamash
  *
  * Author: @aalsanie
  *
