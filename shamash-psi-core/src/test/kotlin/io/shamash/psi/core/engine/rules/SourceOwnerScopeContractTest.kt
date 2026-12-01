@@ -407,6 +407,103 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         }
     }
 
+    fun testArchitectureFiltersKindsAndUsesFirstMatchingCustomMessage() {
+        val file = myFixture.configureByText(
+            "Controller.java",
+            "package example; class Controller {} class Repository {} class Service {}",
+        )
+        val extracted = FactExtractor.extractResult(file)
+        assertTrue(extracted.errors.isEmpty(), extracted.errors.toString())
+        val owner = "example.Controller"
+        val target = "example.Repository"
+        val service = "example.Service"
+        val roles = mapOf(owner to "controller", target to "repository", service to "service")
+        val kinds = listOf("methodCall", "fieldType", "parameterType", "returnType", "extends", "implements", "annotationType")
+        val dependencies =
+            DependencyKind.entries.map { DependencyFact(owner, target, it, file.virtualFile.path) } +
+                listOf(
+                    DependencyFact(owner, service, DependencyKind.METHOD_CALL, file.virtualFile.path),
+                    DependencyFact(service, target, DependencyKind.METHOD_CALL, file.virtualFile.path),
+                    DependencyFact(owner, "unknown.Type", DependencyKind.METHOD_CALL, file.virtualFile.path),
+                    DependencyFact("unknown.Owner", target, DependencyKind.METHOD_CALL, file.virtualFile.path),
+                )
+        val facts = extracted.facts.copy(classToRole = roles, dependencies = dependencies)
+        val entry = mapOf("from" to "controller", "to" to listOf("repository"), "message" to "Custom boundary")
+        val later = entry + ("message" to "Later boundary")
+        val params = mapOf("forbidden" to listOf(entry, later), "kinds" to kinds)
+        val base = rule("arch", "forbiddenRoleDependencies", params)
+        val evaluator = ArchForbiddenRoleDependenciesRule()
+        val cfg = config()
+        val findings = evaluator.evaluate(file, facts, base, cfg)
+        assertEquals(7, findings.size)
+        assertTrue(findings.all { it.message == "Custom boundary" })
+        assertEquals(DependencyKind.entries.map { it.name }.toSet(), findings.map { it.data["kind"] }.toSet())
+
+        val selected = base.copy(params = params + ("kinds" to listOf("methodCall")))
+        assertEquals(1, evaluator.evaluate(file, facts, selected, cfg).size)
+        val missingTargetRole = facts.copy(classToRole = roles - target)
+        assertTrue(evaluator.evaluate(file, missingTargetRole, base, cfg).isEmpty())
+        val defaultMessage = base.copy(params = mapOf("forbidden" to listOf(entry - "message")))
+        assertTrue(evaluator.evaluate(file, facts, defaultMessage, cfg).all { it.message.contains("Forbidden dependency") })
+
+        val invalid =
+            listOf(
+                emptyMap<String, Any?>() to "forbidden",
+                mapOf("forbidden" to "invalid") to "forbidden",
+                mapOf("forbidden" to emptyList<Any>()) to "forbidden",
+                mapOf("forbidden" to listOf(1)) to "forbidden[0]",
+                mapOf("forbidden" to listOf(mapOf(null to true))) to "forbidden[0]",
+                mapOf("forbidden" to listOf(entry + ("from" to " "))) to "forbidden[0].from",
+                mapOf("forbidden" to listOf(entry + ("to" to listOf(" ")))) to "forbidden[0].to",
+            )
+        for ((bad, expected) in invalid) {
+            val error = assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = bad), cfg) }
+            assertTrue(error.at.endsWith(".$expected"), error.at)
+        }
+    }
+
+    fun testRootPackageReadsCommentedHeadersAndRejectsInvalidModes() {
+        val cfg = config()
+        val evaluator = PackagesRootPackageRule()
+        val base = rule("packages", "rootPackage", mapOf("mode" to "EXPLICIT", "value" to "example"))
+        val cases =
+            listOf(
+                "package example;\nclass Sample {}" to false,
+                "package example.child;\nclass Sample {}" to false,
+                "package examplex;\nclass Sample {}" to true,
+                "/* one */\n// two\n\npackage other;\nclass Sample {}" to true,
+                "/* first\n * second\n */\npackage other;\nclass Sample {}" to true,
+                "class Sample {}" to false,
+                "import java.util.List;\nclass Sample {}" to false,
+                "interface Sample {}" to false,
+                "enum Sample { A }" to false,
+            )
+        for ((index, pair) in cases.withIndex()) {
+            val (source, expected) = pair
+            val file = myFixture.configureByText("Sample$index.java", source)
+            val facts = FactExtractor.extractResult(file).facts
+            val findings = evaluator.evaluate(file, facts, base, cfg)
+            assertEquals(expected, findings.isNotEmpty(), source)
+            if (expected) {
+                val finding = findings.single()
+                assertEquals("example", finding.data["expectedRoot"])
+                assertEquals(source.indexOf("package "), finding.startOffset)
+            }
+        }
+        val file = myFixture.configureByText("Invalid.java", "package other; class Invalid {}")
+        val facts = FactExtractor.extractResult(file).facts
+        val root = RootPackageConfigV1(RootPackageModeV1.EXPLICIT, "example")
+        val configured = cfg.copy(project = cfg.project.copy(rootPackage = root))
+        for (params in listOf(
+            mapOf("mode" to "EXPLICIT"),
+            mapOf("mode" to "EXPLICIT", "value" to "not-a-package"),
+            mapOf("mode" to "AUTO", "value" to "example"),
+            mapOf("mode" to "unknown"),
+        )) {
+            assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = params), configured) }
+        }
+    }
+
     private fun FactsIndex.withRole(
         classFqn: String,
         role: String,
