@@ -49,6 +49,42 @@ class CoverageSummaryTest(unittest.TestCase):
         self.assertEqual(80.0, result["total"]["line"]["percent"])
         self.assertEqual(75.0, result["total"]["branch"]["percent"])
 
+    def test_enforcement_rejects_exactly_ninety_percent_even_when_rounded_values_match(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            item["line"] = {"covered": 9000, "missed": 1000, "total": 10000, "percent": 90.0}
+            item["branch"] = {"covered": 90001, "missed": 9999, "total": 100000, "percent": 90.0}
+        with self.assertRaisesRegex(ValueError, r"TOTAL: line coverage must exceed 90%"):
+            coverage_summary.enforce_coverage(report)
+
+    def test_enforcement_checks_each_metric_and_module(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            for metric in ("line", "branch"):
+                item[metric] = {"covered": 91, "missed": 9, "total": 100, "percent": 91.0}
+        coverage_summary.enforce_coverage(report)
+        report["modules"]["shamash-psi-core"]["branch"] = {
+            "covered": 90, "missed": 10, "total": 100, "percent": 90.0,
+        }
+        with self.assertRaisesRegex(ValueError, "shamash-psi-core: branch coverage"):
+            coverage_summary.enforce_coverage(report)
+        report["modules"]["shamash-psi-core"]["branch"] = {
+            "covered": 91, "missed": 9, "total": 100, "percent": 91.0,
+        }
+        report["total"]["line"] = {"covered": 89, "missed": 11, "total": 100, "percent": 89.0}
+        with self.assertRaisesRegex(ValueError, "TOTAL: line coverage"):
+            coverage_summary.enforce_coverage(report)
+
+    def test_enforcement_accepts_unrounded_values_strictly_above_threshold(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            for metric in ("line", "branch"):
+                item[metric] = {"covered": 90001, "missed": 9999, "total": 100000, "percent": 90.0}
+        coverage_summary.enforce_coverage(report)
+
     def test_missing_module_is_not_silently_ignored(self):
         self.write_report(missing="shamash-psi-core")
         with self.assertRaisesRegex(ValueError, "Missing LINE coverage units"):

@@ -41,6 +41,9 @@ tasks.test {
 
 kover {
     currentProject {
+        sources {
+            excludedSourceSets.add("integrationTest")
+        }
         instrumentation {
             disabledForTestTasks.add("integrationTest")
         }
