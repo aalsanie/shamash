@@ -22,6 +22,9 @@ import io.shamash.psi.core.config.schema.v1.model.SourceGlobsV1
 import io.shamash.psi.core.config.schema.v1.model.UnknownRulePolicyV1
 import io.shamash.psi.core.config.schema.v1.model.ValidationConfigV1
 import io.shamash.psi.core.config.validation.v1.ConfigSemanticValidatorV1
+import io.shamash.psi.core.config.validation.v1.specs.ArchForbiddenRoleDependenciesSpec
+import io.shamash.psi.core.config.validation.v1.specs.DeadcodeUnusedPrivateMembersSpec
+import io.shamash.psi.core.config.validation.v1.specs.PackagesRolePlacementSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -236,6 +239,104 @@ class ConfigSemanticValidatorV1Test {
         assertEquals(expected, errors.map { it.path }.toSet())
         assertTrue(errors.all { it.severity == ValidationSeverity.ERROR })
         assertEquals("version", ConfigSemanticValidatorV1.validateSemantic(config.copy(version = 2)).single().path)
+    }
+
+    @Test
+    fun architectureSpecRejectsInvalidEntriesAndAcceptsEverySupportedKind() {
+        val role = Role(null, 1, Matcher.PackageRegex(".*"))
+        val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList()).copy(roles = mapOf("app" to role))
+        val spec = ArchForbiddenRoleDependenciesSpec()
+        val rule = RuleDef("arch", "forbiddenRoleDependencies", null, true, Severity.ERROR, null, emptyMap())
+        val valid = mapOf("from" to " app ", "to" to listOf("app"), "message" to "Review")
+        val kinds = listOf("methodCall", "fieldType", "parameterType", "returnType", "extends", "implements", "annotationType")
+        val validParams = mapOf("forbidden" to listOf(valid), "kinds" to kinds)
+        assertTrue(spec.validate("rule", rule.copy(params = validParams), cfg).isEmpty())
+
+        val cases =
+            listOf(
+                emptyMap<String, Any?>() to setOf("forbidden"),
+                mapOf("forbidden" to "bad") to setOf("forbidden"),
+                mapOf("forbidden" to emptyList<Any>()) to setOf("forbidden"),
+                mapOf("forbidden" to listOf(1)) to setOf("forbidden[0]"),
+                mapOf("forbidden" to listOf(emptyMap<String, Any>())) to setOf("forbidden[0].from", "forbidden[0].to"),
+                mapOf("forbidden" to listOf(valid + ("from" to " "))) to setOf("forbidden[0].from"),
+                mapOf("forbidden" to listOf(valid + ("from" to "missing"))) to setOf("forbidden[0].from"),
+                mapOf("forbidden" to listOf(valid + ("to" to listOf(" ", "missing")))) to
+                    setOf("forbidden[0].to[0]", "forbidden[0].to[1]"),
+                mapOf("forbidden" to listOf(valid + ("message" to 1))) to setOf("forbidden[0].message"),
+                mapOf("forbidden" to listOf(valid + ("message" to " "))) to setOf("forbidden[0].message"),
+                mapOf("forbidden" to listOf(valid + ("extra" to true))) to setOf("forbidden[0]"),
+                mapOf("forbidden" to listOf(valid), "kinds" to 1) to setOf("kinds"),
+                mapOf("forbidden" to listOf(valid), "kinds" to listOf(" ", "unknown")) to setOf("kinds[0]", "kinds[1]"),
+            )
+        for ((params, paths) in cases) {
+            val errors = spec.validate("rule", rule.copy(params = params), cfg)
+            assertEquals(paths.map { "rule.params.$it" }.toSet(), errors.map { it.path }.toSet(), params.toString())
+        }
+    }
+
+    @Test
+    fun deadcodeSpecValidatesCheckFlagsAnnotationListsAndRegexes() {
+        val role = Role(null, 1, Matcher.PackageRegex(".*"))
+        val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList()).copy(roles = mapOf("app" to role))
+        val spec = DeadcodeUnusedPrivateMembersSpec()
+        val rule = RuleDef("deadcode", "unusedPrivateMembers", null, true, Severity.ERROR, null, emptyMap())
+        val valid =
+            mapOf(
+                "check" to mapOf("fields" to true, "methods" to false, "classes" to true),
+                "ignoreRoles" to listOf(" app "),
+                "ignoreNameRegex" to listOf("^unused"),
+                "ignoreIfAnnotatedWithExact" to listOf("app.Keep"),
+                "ignoreIfAnnotatedWithPrefix" to listOf("app."),
+                "ignoreIfContainingClassAnnotatedWithExact" to listOf("app.Keep"),
+                "ignoreIfContainingClassAnnotatedWithPrefix" to listOf("app."),
+            )
+        assertTrue(spec.validate("rule", rule, cfg).isEmpty())
+        assertTrue(spec.validate("rule", rule.copy(params = valid), cfg).isEmpty())
+        val cases =
+            listOf(
+                mapOf("check" to "bad") to setOf("check"),
+                mapOf("check" to mapOf(null to true, "unknown" to false)) to setOf("check"),
+                mapOf("check" to mapOf("fields" to 1)) to setOf("check.fields"),
+                mapOf("check" to mapOf("methods" to 1)) to setOf("check.methods"),
+                mapOf("check" to mapOf("classes" to 1)) to setOf("check.classes"),
+                mapOf("ignoreRoles" to listOf(" ", "missing")) to setOf("ignoreRoles[0]", "ignoreRoles[1]"),
+                mapOf("ignoreNameRegex" to listOf(" ", "[")) to setOf("ignoreNameRegex[0]", "ignoreNameRegex[1]"),
+                mapOf("ignoreIfAnnotatedWithExact" to 1) to setOf("ignoreIfAnnotatedWithExact"),
+                mapOf("ignoreIfAnnotatedWithPrefix" to listOf(" ")) to setOf("ignoreIfAnnotatedWithPrefix[0]"),
+            )
+        for ((params, paths) in cases) {
+            val errors = spec.validate("rule", rule.copy(params = params), cfg)
+            assertEquals(paths.map { "rule.params.$it" }.toSet(), errors.map { it.path }.toSet(), params.toString())
+        }
+    }
+
+    @Test
+    fun rolePlacementSpecRejectsInvalidRoleMapsAndRegexes() {
+        val role = Role(null, 1, Matcher.PackageRegex(".*"))
+        val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList()).copy(roles = mapOf("app" to role))
+        val spec = PackagesRolePlacementSpec()
+        val rule = RuleDef("packages", "rolePlacement", null, true, Severity.ERROR, null, emptyMap())
+        val entry = mapOf("packageRegex" to "^app")
+        val valid = mapOf("expected" to mapOf(" app " to entry))
+        assertTrue(spec.validate("rule", rule.copy(params = valid), cfg).isEmpty())
+        val cases =
+            listOf(
+                emptyMap<String, Any?>() to setOf("expected"),
+                mapOf("expected" to emptyMap<String, Any>()) to setOf("expected"),
+                mapOf("expected" to mapOf(" " to entry)) to setOf("expected"),
+                mapOf("expected" to mapOf("missing" to entry)) to setOf("expected.missing"),
+                mapOf("expected" to mapOf("app" to "bad")) to setOf("expected.app"),
+                mapOf("expected" to mapOf("app" to mapOf(null to 1))) to
+                    setOf("expected.app", "expected.app.packageRegex"),
+                mapOf("expected" to mapOf("app" to (entry + ("unknown" to true)))) to setOf("expected.app"),
+                mapOf("expected" to mapOf("app" to mapOf("packageRegex" to " "))) to setOf("expected.app.packageRegex"),
+                mapOf("expected" to mapOf("app" to mapOf("packageRegex" to "["))) to setOf("expected.app.packageRegex"),
+            )
+        for ((params, paths) in cases) {
+            val errors = spec.validate("rule", rule.copy(params = params), cfg)
+            assertEquals(paths.map { "rule.params.$it" }.toSet(), errors.map { it.path }.toSet(), params.toString())
+        }
     }
 
     private fun minimalConfig(

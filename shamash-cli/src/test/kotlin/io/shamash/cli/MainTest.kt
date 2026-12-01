@@ -778,6 +778,64 @@ class MainTest {
         assertTrue(Files.isDirectory(directory))
     }
 
+    @Test
+    fun scanRejectsInvalidOverridesAndAcceptsDocumentedFactsFormats(
+        @TempDir tmp: Path,
+    ) {
+        val invalid =
+            listOf(
+                listOf("--follow-symlinks", "maybe") to "--follow-symlinks",
+                listOf("--max-jar-bytes", "0") to "--max-jar-bytes",
+                listOf("--max-class-bytes", "-1") to "--max-class-bytes",
+                listOf("--export-facts", "--facts-format", "bad") to "--facts-format",
+            )
+        for ((args, expected) in invalid) {
+            val result = runCli("scan", "--project", tmp.toString(), *args.toTypedArray())
+            assertEquals(2, result.exitCode, diagnostics(result))
+            assertTrue(result.stderr.contains(expected), diagnostics(result))
+        }
+
+        compileJava(tmp, "demo.App", "package demo; public class App {}")
+        assertEquals(0, runCli("init", "--project", tmp.toString()).exitCode)
+        val formats = listOf("JSON" to "facts.json", "JSONL" to "facts.jsonl.gz", "JSONL.GZ" to "facts.jsonl.gz")
+        for ((format, name) in formats) {
+            val result =
+                runCli(
+                    "scan",
+                    "--project",
+                    tmp.toString(),
+                    "--scope",
+                    "PROJECT_WITH_EXTERNAL_BUCKETS",
+                    "--follow-symlinks",
+                    "false",
+                    "--export-facts",
+                    "--facts-format",
+                    format,
+                    "--fail-on",
+                    "NONE",
+                )
+            assertEquals(0, result.exitCode, diagnostics(result))
+            assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/$name")), diagnostics(result))
+        }
+    }
+
+    @Test
+    fun configuredScanCapsDefaultFindingsButAllowsCompleteOutput(
+        @TempDir tmp: Path,
+    ) {
+        for (i in 1..22) {
+            compileJava(tmp, "demo.Busy$i", "package demo; public class Busy$i { void a() {} void b() {} }")
+        }
+        writeConfig(tmp, discoveryLikeConfig(1))
+        val capped = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")
+        val full = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE", "--print-findings")
+        assertEquals(0, capped.exitCode, diagnostics(capped))
+        assertEquals(0, full.exitCode, diagnostics(full))
+        assertTrue(capped.stdout.contains("22 architecture issues"), diagnostics(capped))
+        assertEquals(20, capped.stdout.lineSequence().count { it.contains("metrics.maxMethodsPerClass") })
+        assertEquals(22, full.stdout.lineSequence().count { it.contains("metrics.maxMethodsPerClass") })
+    }
+
     private fun customRegistryConfig(): String =
         discoveryLikeConfig(1)
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")

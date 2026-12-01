@@ -26,6 +26,8 @@ import io.shamash.asm.core.config.schema.v1.model.ScoreThresholds
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
 import io.shamash.asm.core.config.validation.v1.ConfigSemanticValidatorV1
+import io.shamash.asm.core.config.validation.v1.specs.ArchForbiddenRoleDependenciesSpec
+import io.shamash.asm.core.config.validation.v1.specs.OriginForbiddenJarDependenciesSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -300,6 +302,71 @@ class AsmSemanticValidationBoundaryTest {
                 .message
                 .contains("Failed to parse YAML"),
         )
+    }
+
+    @Test
+    fun architectureSpecReportsMalformedDirectionsAndForbiddenPairs() {
+        val role = RoleDef(1, null, Matcher.PackageRegex(".*"))
+        val cfg = validConfig().copy(roles = mapOf("app" to role, "data" to role))
+        val spec = ArchForbiddenRoleDependenciesSpec()
+        val base = rule("arch", "forbiddenRoleDependencies")
+        val valid = mapOf("app" to listOf("data"))
+        for (direction in listOf(null, "direct", " TRANSITIVE ")) {
+            val params = mapOf("forbidden" to valid, "direction" to direction)
+            assertTrue(spec.validate("rule", base.copy(params = params), cfg).isEmpty())
+        }
+        val cases =
+            listOf(
+                emptyMap<String, Any?>() to "forbidden",
+                mapOf("forbidden" to emptyMap<String, Any?>()) to "forbidden",
+                mapOf("forbidden" to valid, "direction" to "reverse") to "direction",
+                mapOf("forbidden" to valid, "direction" to 1) to "direction",
+                mapOf("forbidden" to mapOf(" " to listOf("data"))) to "forbidden.\"\"",
+                mapOf("forbidden" to mapOf("missing" to listOf("data"))) to "forbidden.\"missing\"",
+                mapOf("forbidden" to mapOf("app" to null)) to "forbidden.\"app\"",
+                mapOf("forbidden" to mapOf("app" to 1)) to "forbidden.\"app\"",
+                mapOf("forbidden" to mapOf("app" to emptyList<String>())) to "forbidden.\"app\"",
+                mapOf("forbidden" to mapOf("app" to listOf(1))) to "forbidden.\"app\"[0]",
+                mapOf("forbidden" to mapOf("app" to listOf(" "))) to "forbidden.\"app\"[0]",
+                mapOf("forbidden" to mapOf("app" to listOf("missing"))) to "forbidden.\"app\"[0]",
+                mapOf("forbidden" to mapOf("app" to listOf("app"))) to "forbidden.\"app\"[0]",
+            )
+        for ((params, path) in cases) {
+            val errors = spec.validate("rule", base.copy(params = params), cfg)
+            assertEquals("rule.params.$path", errors.single().path, params.toString())
+        }
+        val repeated = mapOf("forbidden" to mapOf("app" to listOf("data", "data"), " app " to listOf("data")))
+        val errors = spec.validate("rule", base.copy(params = repeated), cfg)
+        assertEquals(3, errors.size)
+        assertTrue(errors.any { it.message.contains("duplicate role") })
+        assertEquals(2, errors.count { it.message.contains("duplicate forbidden dependency") })
+    }
+
+    @Test
+    fun jarDependencySpecValidatesNestedRegexesAndRequiredFields() {
+        val cfg = validConfig()
+        val spec = OriginForbiddenJarDependenciesSpec()
+        val base = rule("origin", "forbiddenJarDependencies")
+        val valid = mapOf("from" to "app.*", "to" to "lib.*")
+        assertTrue(spec.validate("rule", base.copy(params = mapOf("forbid" to listOf(valid))), cfg).isEmpty())
+        val cases =
+            listOf(
+                emptyMap<String, Any?>() to setOf("forbid"),
+                mapOf("forbid" to "bad") to setOf("forbid"),
+                mapOf("forbid" to emptyList<Any>()) to setOf("forbid"),
+                mapOf("forbid" to listOf(1)) to setOf("forbid[0]"),
+                mapOf("forbid" to listOf(mapOf(null to 1))) to setOf("forbid[0]"),
+                mapOf("forbid" to listOf(valid - "from")) to setOf("forbid[0].from"),
+                mapOf("forbid" to listOf(valid - "to")) to setOf("forbid[0].to"),
+                mapOf("forbid" to listOf(valid + ("from" to " "))) to setOf("forbid[0].from"),
+                mapOf("forbid" to listOf(valid + ("to" to " "))) to setOf("forbid[0].to"),
+                mapOf("forbid" to listOf(mapOf("from" to "[", "to" to "["))) to setOf("forbid[0].from", "forbid[0].to"),
+                mapOf("forbid" to listOf(valid + ("unknown" to 1)), "extra" to 1) to setOf("forbid[0].unknown", "extra"),
+            )
+        for ((params, paths) in cases) {
+            val errors = spec.validate("rule", base.copy(params = params), cfg)
+            assertEquals(paths.map { "rule.params.$it" }.toSet(), errors.map { it.path }.toSet(), params.toString())
+        }
     }
 
     private fun rule(
