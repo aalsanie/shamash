@@ -20,6 +20,9 @@ import io.shamash.asm.core.engine.rules.graph.MaxCyclesRule
 import io.shamash.asm.core.engine.rules.graph.MaxDependencyDensityRule
 import io.shamash.asm.core.engine.rules.graph.MaxEdgeCountRule
 import io.shamash.asm.core.engine.rules.graph.NoCyclesRule
+import io.shamash.asm.core.engine.rules.metrics.MaxFanInRule
+import io.shamash.asm.core.engine.rules.metrics.MaxFanOutRule
+import io.shamash.asm.core.engine.rules.metrics.MaxPackageSpreadRule
 import io.shamash.asm.core.facts.FactExtractor
 import io.shamash.asm.core.facts.bytecode.BytecodeUnit
 import io.shamash.asm.core.facts.model.ClassFact
@@ -179,6 +182,66 @@ class GraphAndTypeScopeTest {
             assertFailsWith<ParamError> {
                 MaxPublicTypesRule().evaluate(facts, definition, config())
             }
+        }
+    }
+
+    @Test
+    fun couplingMetricsRespectGranularityLimitsAndExternalBuckets() {
+        val facts = graph(listOf("a.A" to "b.B", "a.A" to "a.C", "a.A" to "outside.X", "b.B" to "a.A", "a.C" to "a.A"))
+        val cfg = config()
+        for (evaluator in listOf(MaxFanInRule(), MaxFanOutRule())) {
+            val base = rule("metrics", evaluator.id.substringAfter('.'), mapOf("max" to 0))
+            val defaults = evaluator.evaluate(facts, base, cfg).single()
+            assertEquals("package", defaults.data["granularity"])
+            assertEquals("2", defaults.data["violators"])
+            assertEquals("false", defaults.data["includeExternal"])
+            for (value in listOf("package", "", "unknown", 5, null)) {
+                val definition = base.copy(params = base.params + ("granularity" to value))
+                assertEquals(defaults, evaluator.evaluate(facts, definition, cfg).single())
+            }
+            val module = base.copy(params = base.params + ("granularity" to " MODULE "))
+            assertEquals("module", evaluator.evaluate(facts, module, cfg).single().data["granularity"])
+            val bounded =
+                base.copy(params = mapOf("max" to 0, "granularity" to "class", "includeExternal" to true, "top" to 1))
+            val finding = evaluator.evaluate(facts, bounded, cfg).single()
+            assertEquals("true", finding.data["examplesTruncated"])
+            assertEquals("true", finding.data["includeExternal"])
+            val expected = if (evaluator is MaxFanOutRule) "a.A:3" else "a.A:2"
+            assertEquals(expected, finding.data["examples"])
+            val zero = bounded.copy(params = bounded.params + ("top" to -1))
+            assertEquals("", evaluator.evaluate(facts, zero, cfg).single().data["examples"])
+            assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 10)), cfg).isEmpty())
+            for (bad in listOf(emptyMap(), mapOf("max" to -1), mapOf("max" to "bad"))) {
+                assertTrue(evaluator.evaluate(facts, base.copy(params = bad), cfg).isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun packageSpreadCountsDistinctPackagesAndOptionalSelfEdges() {
+        val facts =
+            graph(
+                listOf(
+                    "a.A" to "b.B", "a.A" to "b.B", "a.A" to "a.C",
+                    "a.A" to "outside.X", "b.B" to "a.A", "a.C" to "a.A",
+                ),
+            )
+        val cfg = config()
+        val evaluator = MaxPackageSpreadRule()
+        val base = rule("metrics", "maxPackageSpread", mapOf("max" to 0))
+        val defaults = evaluator.evaluate(facts, base, cfg).single()
+        assertEquals("a:1,b:1", defaults.data["examples"])
+        val all = base.copy(params = mapOf("max" to 0, "includeSelf" to true, "includeExternal" to true, "top" to 1))
+        val expanded = evaluator.evaluate(facts, all, cfg).single()
+        assertEquals("a:3", expanded.data["examples"])
+        assertEquals("true", expanded.data["examplesTruncated"])
+        assertEquals("true", expanded.data["includeSelf"])
+        assertEquals("true", expanded.data["includeExternal"])
+        assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 1)), cfg).isEmpty())
+        assertTrue(evaluator.evaluate(facts.copy(classes = emptyList()), base, cfg).isEmpty())
+        assertTrue(evaluator.evaluate(facts.copy(edges = emptyList()), base, cfg).isEmpty())
+        for (bad in listOf(emptyMap(), mapOf("max" to -1), mapOf("max" to "bad"))) {
+            assertTrue(evaluator.evaluate(facts, base.copy(params = bad), cfg).isEmpty())
         }
     }
 

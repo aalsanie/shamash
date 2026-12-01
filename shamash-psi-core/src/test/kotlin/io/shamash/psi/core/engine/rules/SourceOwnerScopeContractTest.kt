@@ -221,6 +221,41 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertTrue(evaluator.evaluate(defaultFile, defaultFacts, auto, configured).isEmpty())
     }
 
+    fun testRootPackageValidatesModeBeforeEvaluatingOwners() {
+        val file = myFixture.configureByText("Sample.java", "package example; class Sample {}")
+        val facts = FactExtractor.extractResult(file).facts
+        val base = config()
+        val configured =
+            base.copy(project = base.project.copy(rootPackage = RootPackageConfigV1(RootPackageModeV1.EXPLICIT, "example")))
+        val evaluator = PackagesRootPackageRule()
+        val auto = rule("packages", "rootPackage", emptyMap())
+        assertTrue(evaluator.evaluate(file, facts, auto, configured).isEmpty())
+        for (params in listOf(
+            mapOf("mode" to "AUTO", "value" to "example"),
+            mapOf("mode" to "EXPLICIT"),
+            mapOf("mode" to "EXPLICIT", "value" to "invalid-package"),
+            mapOf("mode" to "wrong"),
+        )) {
+            assertFailsWith<ParamError> {
+                evaluator.evaluate(file, facts, auto.copy(params = params), configured)
+            }
+        }
+        val noClasses = facts.copy(classes = emptyList())
+        assertTrue(evaluator.evaluate(file, noClasses, auto, configured).isEmpty())
+        for ((source, expected) in listOf(
+            "package example.child;\nclass Sample {}" to false,
+            "/* header */\npackage other;\nclass Sample {}" to true,
+            "import java.util.List;\nclass Sample {}" to false,
+            "interface Sample {}" to false,
+            "enum Sample { A }" to false,
+            "public class Sample {}" to false,
+        )) {
+            val next = myFixture.configureByText("Sample.java", source)
+            val found = evaluator.evaluate(next, FactExtractor.extractResult(next).facts, auto, configured)
+            assertEquals(expected, found.isNotEmpty(), source)
+        }
+    }
+
     fun testDeadCodeRuleSkipsExcludedJavaOwners() {
         val file =
             myFixture.configureByText(

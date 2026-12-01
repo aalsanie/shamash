@@ -329,6 +329,20 @@ class SourceUiModelTest {
         assertEquals(null, noSource.pathFor(SourceSelection.Module("module")))
     }
 
+    @Test
+    fun declarationRelationshipsRetainCountsWhenNoWitnessOccurrenceIsAvailable() {
+        val original = graph(listOf("alpha", "beta"), listOf(0 to 1))
+        val model = SourceUiModel(original.copy(entityEvidence = emptyList()))
+        val source = SourceSelection.Declaration(original.entities[0].id)
+        val target = SourceSelection.Declaration(original.entities[1].id)
+        val outgoing = model.uses(source).single()
+        val incoming = model.usedBy(target).single()
+        assertEquals(1L, outgoing.occurrences)
+        assertEquals(1L, incoming.occurrences)
+        assertTrue(outgoing.evidence.isEmpty())
+        assertTrue(incoming.evidence.isEmpty())
+    }
+
     private fun graph(
         packages: List<String>,
         arcs: List<Pair<Int, Int>>,
