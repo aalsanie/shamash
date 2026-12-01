@@ -49,6 +49,7 @@ import org.jetbrains.kotlin.platform.js.JsPlatforms
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -727,29 +728,30 @@ class IdeAnalysisCoordinatorE2ETest : ShamashPluginE2eTestBase() {
         val coordinator = IdeAnalysisCoordinator.getInstance(project)
         val previous = completeInjected(coordinator)
         val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val release = CompletableFuture<Unit>()
         val returned = CountDownLatch(1)
         val request =
             kotlin.test.assertNotNull(
                 coordinator.analyze { attempt, _ ->
-                    coordinator.graphStarted(attempt)
+                    check(coordinator.graphStarted(attempt))
                     started.countDown()
                     try {
-                        release.await(10, TimeUnit.SECONDS)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
+                        release.join()
                     } finally {
                         returned.countDown()
                     }
                     AnalysisOutcome.Complete(
                         IdeAnalysisCoordinator.SourcePresentation(),
-                        AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1),
+                        AnalysisCoverage(eligibleFiles = 2, analyzedFiles = 2),
                     )
                 },
             )
         try {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            assertTrue(started.await(10, TimeUnit.SECONDS))
+            assertTrue("Backend did not start", started.await(10, TimeUnit.SECONDS))
+            assertEquals(AnalysisPhase.BUILDING_GRAPH, coordinator.state().phase)
+            assertEquals(previous, coordinator.state().visibleResult)
+            assertEquals(1L, returned.count)
             runInEdtAndWait {
                 WriteCommandAction.runWriteCommandAction(project) { directory.rename(this, "renamed") }
             }
@@ -759,8 +761,9 @@ class IdeAnalysisCoordinatorE2ETest : ShamashPluginE2eTestBase() {
             assertTrue(!coordinator.state().active)
             assertTrue(!coordinator.state().currentComplete)
             assertTrue(coordinator.state().requestGeneration > request.generation)
+            assertEquals(1L, returned.count)
         } finally {
-            release.countDown()
+            release.complete(Unit)
         }
         assertTrue(returned.await(10, TimeUnit.SECONDS))
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
