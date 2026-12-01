@@ -218,9 +218,12 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
                 severity = FindingSeverity.ERROR,
                 classFqn = "Sample",
                 memberName = "nearby",
+                startOffset = source.indexOf("void nearby"),
             )
-        val far = near.copy(message = "far", memberName = "distant")
-        assertEquals(listOf(far), InlineSuppressor.apply(listOf(near, far), file))
+        val far = near.copy(message = "far", memberName = "distant", startOffset = source.indexOf("void distant"))
+        val unrelated = near.copy(ruleId = "arch.other")
+        val findings = listOf(near, far, unrelated)
+        assertEquals(listOf(far, unrelated), InlineSuppressor.apply(findings, file))
     }
 
     private fun assertKept(
