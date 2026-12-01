@@ -457,6 +457,7 @@ class AsmSemanticValidationBoundaryTest {
     @Test
     fun unsupportedVersionAndEmptyProjectInputsHavePreciseErrors() {
         val base = validConfig().copy(rules = emptyList(), exceptions = emptyList())
+
         fun paths(config: ShamashAsmConfigV1) = ConfigSemanticValidatorV1.validateSemantic(config).map { it.path }.toSet()
 
         assertEquals(setOf("version"), paths(base.copy(version = 2)))

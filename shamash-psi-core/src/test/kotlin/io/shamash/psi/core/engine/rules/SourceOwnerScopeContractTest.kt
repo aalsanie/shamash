@@ -389,9 +389,10 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
             findings.map { it.memberName }.toSet(),
             evaluator.evaluate(file, facts, prefix, config()).map { it.memberName }.toSet(),
         )
-        val annotated = base.copy(
-            params = params - "ignoreIfAnnotatedWithExact" - "ignoreIfContainingClassAnnotatedWithPrefix",
-        )
+        val annotated =
+            base.copy(
+                params = params - "ignoreIfAnnotatedWithExact" - "ignoreIfContainingClassAnnotatedWithPrefix",
+            )
         val exposed = evaluator.evaluate(file, facts, annotated, config()).map { it.memberName }.toSet()
         assertTrue(exposed.containsAll(setOf("kept", "keptMethod", "KeptNested", "ignoredField", "ignoredMethod")), exposed.toString())
         val onlyMembers = facts.copy(classes = facts.classes.filter { it.fqName == "example.Members" })

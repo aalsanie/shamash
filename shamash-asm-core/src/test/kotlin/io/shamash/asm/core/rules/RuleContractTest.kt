@@ -196,11 +196,16 @@ class RuleContractTest {
     fun originPairsAreDeduplicatedAndEvidenceIsBounded() {
         val app = SourceLocation(OriginKind.JAR_ENTRY, "app.jar!/A.class", "libs/app.jar")
         val lib = SourceLocation(OriginKind.JAR_ENTRY, "lib.jar!/B.class", "libs/lib.jar")
-        fun owner(name: String, location: SourceLocation) =
-            ClassFact(TypeRef.fromInternalName(name), 0, null, emptySet(), emptySet(), false, location)
 
-        fun edge(from: ClassFact, to: ClassFact) =
-            DependencyEdge(from.type, to.type, DependencyKind.METHOD_CALL, from.location)
+        fun owner(
+            name: String,
+            location: SourceLocation,
+        ) = ClassFact(TypeRef.fromInternalName(name), 0, null, emptySet(), emptySet(), false, location)
+
+        fun edge(
+            from: ClassFact,
+            to: ClassFact,
+        ) = DependencyEdge(from.type, to.type, DependencyKind.METHOD_CALL, from.location)
 
         val target = owner("lib/Target", lib)
         val sources = (1..22).map { owner("app/Source$it", app) }
@@ -238,7 +243,13 @@ class RuleContractTest {
         assertEquals("libs/app.jar", grouped.data["fromOriginPath"])
         assertEquals("JAR_ENTRY", grouped.data["fromOriginKind"])
         assertEquals("true", grouped.data["examplesTruncated"])
-        assertEquals(20, grouped.data.getValue("examples").split(',').size)
+        assertEquals(
+            20,
+            grouped.data
+                .getValue("examples")
+                .split(',')
+                .size,
+        )
         assertEquals("app.Source1", grouped.classFqn)
         val one = findings.single { it.data["toOriginPath"] == "lib.jar" }
         assertEquals("app.Source1 -> fallback.Target", one.data["examples"])

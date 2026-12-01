@@ -238,8 +238,17 @@ class FactsCliE2ETest {
 
         val blank =
             CliTestProcess.run(
-                "facts", "--path", path.toString(), "--class", " ", "--package", " ",
-                "--edge-from", " ", "--edge-to", " ",
+                "facts",
+                "--path",
+                path.toString(),
+                "--class",
+                " ",
+                "--package",
+                " ",
+                "--edge-from",
+                " ",
+                "--edge-to",
+                " ",
             )
         assertEquals(0, blank.exitCode, blank.stderr)
         assertFalse(blank.stdout.contains(" -> "), blank.stdout)
