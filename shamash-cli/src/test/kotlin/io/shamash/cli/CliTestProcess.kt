@@ -1,0 +1,62 @@
+/*
+ * Copyright © 2025-2026 | Shamash
+ *
+ * Author: @aalsanie
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+package io.shamash.cli
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+
+internal object CliTestProcess {
+    data class Result(
+        val exitCode: Int,
+        val stdout: String,
+        val stderr: String,
+    )
+
+    @Synchronized
+    fun run(vararg args: String): Result {
+        val executable = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
+        val java = Path.of(System.getProperty("java.home"), "bin", executable)
+        val command = arrayListOf(java.toString(), "-Dfile.encoding=UTF-8")
+        val agent = System.getProperty("shamash.cli.coverage.agent")
+        val settings = System.getProperty("shamash.cli.coverage.settings")
+        check((agent == null) == (settings == null)) { "Incomplete CLI coverage configuration" }
+        if (agent != null) {
+            command.add("-javaagent:$agent=file:$settings")
+        }
+        command.addAll(listOf("-cp", System.getProperty("java.class.path"), "io.shamash.cli.MainKt"))
+        command.addAll(args)
+
+        val temp = Files.createTempDirectory("shamash-cli-process-")
+        try {
+            val stdout = temp.resolve("stdout.txt")
+            val stderr = temp.resolve("stderr.txt")
+            val process =
+                ProcessBuilder(command)
+                    .redirectOutput(stdout.toFile())
+                    .redirectError(stderr.toFile())
+                    .start()
+            try {
+                check(process.waitFor(60, TimeUnit.SECONDS)) { "CLI timed out: ${args.joinToString(" ")}" }
+                return Result(
+                    process.exitValue(),
+                    Files.readString(stdout, StandardCharsets.UTF_8),
+                    Files.readString(stderr, StandardCharsets.UTF_8),
+                )
+            } finally {
+                if (process.isAlive) {
+                    process.destroyForcibly()
+                    check(process.waitFor(10, TimeUnit.SECONDS)) { "CLI process did not terminate" }
+                }
+            }
+        } finally {
+            temp.toFile().deleteRecursively()
+        }
+    }
+}

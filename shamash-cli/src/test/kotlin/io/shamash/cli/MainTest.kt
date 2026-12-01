@@ -9,11 +9,9 @@ package io.shamash.cli
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.test.assertContentEquals
@@ -22,12 +20,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MainTest {
-    data class ProcResult(
-        val exitCode: Int,
-        val stdout: String,
-        val stderr: String,
-    )
-
     @Test
     fun `license command exits successfully`() {
         val result = runCli("license")
@@ -681,39 +673,9 @@ class MainTest {
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")
             .replace("maxMethods: 1", "token: accepted")
 
-    private fun diagnostics(r: ProcResult) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
+    private fun diagnostics(r: CliTestProcess.Result) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
 
-    private fun runCli(vararg args: String): ProcResult {
-        val javaExe = resolveJavaExecutable()
-        val cp = System.getProperty("java.class.path")
-        val cmd = arrayListOf(javaExe.toString(), "-Dfile.encoding=UTF-8", "-cp", cp, "io.shamash.cli.MainKt").apply { addAll(args) }
-        val process = ProcessBuilder(cmd).redirectErrorStream(false).start()
-        val stdout = ByteArrayOutputStream()
-        val stderr = ByteArrayOutputStream()
-        val outThread =
-            Thread { process.inputStream.use { it.copyTo(stdout) } }.apply {
-                isDaemon = true
-                start()
-            }
-        val errThread =
-            Thread { process.errorStream.use { it.copyTo(stderr) } }.apply {
-                isDaemon = true
-                start()
-            }
-        if (!process.waitFor(60, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            error("CLI timed out: ${args.joinToString(" ")}")
-        }
-        outThread.join(1000)
-        errThread.join(1000)
-        return ProcResult(process.exitValue(), stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8))
-    }
-
-    private fun resolveJavaExecutable(): Path {
-        val bin = Path.of(System.getProperty("java.home"), "bin")
-        val name = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
-        return bin.resolve(name)
-    }
+    private fun runCli(vararg args: String): CliTestProcess.Result = CliTestProcess.run(*args)
 
     private fun compileJava(
         tmp: Path,

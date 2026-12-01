@@ -16,17 +16,19 @@ import io.shamash.asm.core.facts.model.OriginKind
 import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.query.FactIndex
-import org.junit.Test
-import java.io.BufferedReader
-import java.io.File
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class FactsCliE2ETest {
     @Test
-    fun `facts subcommand reads jsonl gz and prints summaries`() {
-        val tmp = Files.createTempDirectory("shamash-facts-cli-").toAbsolutePath().normalize()
+    fun `facts subcommand reads jsonl gz and prints summaries`(
+        @TempDir tmp: Path,
+    ) {
         val factsPath = tmp.resolve("facts.jsonl.gz")
 
         FactsExporter.export(
@@ -39,23 +41,22 @@ class FactsCliE2ETest {
             generatedAtEpochMillis = System.currentTimeMillis(),
         )
 
-        val res = runCli("facts", "--path", factsPath.toString())
-        assert(res.exitCode == 0) {
-            "Expected exitCode=0 but was ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}"
-        }
+        val res = CliTestProcess.run("facts", "--path", factsPath.toString())
+        assertEquals(0, res.exitCode, res.stderr)
 
-        assert(res.stdout.contains("Classes")) { res.stdout }
-        assert(res.stdout.contains("Edges")) { res.stdout }
-        assert(res.stdout.contains("Total")) { res.stdout }
+        assertTrue(res.stdout.contains("Classes"), res.stdout)
+        assertTrue(res.stdout.contains("Edges"), res.stdout)
+        assertTrue(res.stdout.contains("Project     : e2e"), res.stdout)
 
-        assert(res.stdout.contains("Top packages")) { res.stdout }
-        assert(res.stdout.contains("Top fan-out")) { res.stdout }
-        assert(res.stdout.contains("Top fan-in")) { res.stdout }
+        assertTrue(res.stdout.contains("Top packages"), res.stdout)
+        assertTrue(res.stdout.contains("Top fan-out"), res.stdout)
+        assertTrue(res.stdout.contains("Top fan-in"), res.stdout)
     }
 
     @Test
-    fun `facts subcommand supports class filter`() {
-        val tmp = Files.createTempDirectory("shamash-facts-cli-").toAbsolutePath().normalize()
+    fun `facts subcommand supports class filter`(
+        @TempDir tmp: Path,
+    ) {
         val factsPath = tmp.resolve("facts.jsonl.gz")
 
         FactsExporter.export(
@@ -68,56 +69,57 @@ class FactsCliE2ETest {
             generatedAtEpochMillis = System.currentTimeMillis(),
         )
 
-        val res = runCli("facts", "--path", factsPath.toString(), "--class", "com.example.A")
-        assert(res.exitCode == 0) {
-            "Expected exitCode=0 but was ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}"
-        }
-        assert(res.stdout.contains("com.example.A")) { res.stdout }
-        assert(res.stdout.contains("->")) { res.stdout }
+        val res = CliTestProcess.run("facts", "--path", factsPath.toString(), "--class", "com.example.A")
+        assertEquals(0, res.exitCode, res.stderr)
+        assertTrue(res.stdout.contains("com.example.A"), res.stdout)
+        assertTrue(res.stdout.contains("->"), res.stdout)
     }
 
-    private data class CliRun(
-        val exitCode: Int,
-        val stdout: String,
-        val stderr: String,
-    )
-
-    private fun runCli(vararg args: String): CliRun {
-        val classpath = System.getProperty("java.class.path")
-        val java = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java"
-
-        val cmd = mutableListOf(java, "-cp", classpath, "io.shamash.cli.Main")
-        cmd.addAll(args)
-
-        val pb = ProcessBuilder(cmd)
-        pb.redirectErrorStream(false)
-
-        val p = pb.start()
-
-        val out = StringBuilder()
-        val err = StringBuilder()
-
-        val outThread = Thread { readAll(p.inputStream, out) }
-        val errThread = Thread { readAll(p.errorStream, err) }
-        outThread.start()
-        errThread.start()
-
-        val code = p.waitFor()
-        outThread.join(10_000)
-        errThread.join(10_000)
-
-        return CliRun(exitCode = code, stdout = out.toString(), stderr = err.toString())
-    }
-
-    private fun readAll(
-        stream: java.io.InputStream,
-        into: StringBuilder,
+    @Test
+    fun `facts filters select matching edges and report missing classes`(
+        @TempDir tmp: Path,
     ) {
-        BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).useLines { lines ->
-            lines.forEach {
-                into.append(it).append('\n')
-            }
-        }
+        val factsPath = tmp.resolve("facts.jsonl.gz")
+        FactsExporter.export(
+            facts = sampleFactsIndex(),
+            outputPath = factsPath,
+            format = ExportFactsFormat.JSONL_GZ,
+            toolName = "shamash",
+            toolVersion = "test",
+            projectName = "e2e",
+            generatedAtEpochMillis = 0,
+        )
+        val matching = CliTestProcess.run(
+            "facts", "--path", factsPath.toString(), "--edge-from", "com.example.A", "--edge-to", "com.example.B",
+        )
+        assertEquals(0, matching.exitCode, matching.stderr)
+        assertTrue(matching.stdout.contains("com.example.A -> com.example.B"), matching.stdout)
+        val unmatched = CliTestProcess.run("facts", "--path", factsPath.toString(), "--package", "other")
+        assertEquals(0, unmatched.exitCode, unmatched.stderr)
+        assertFalse(unmatched.stdout.contains("com.example.A -> com.example.B"), unmatched.stdout)
+        val missing = CliTestProcess.run("facts", "--path", factsPath.toString(), "--class", "com.example.Missing")
+        assertEquals(0, missing.exitCode, missing.stderr)
+        assertTrue(missing.stderr.contains("Class not found in facts: com.example.Missing"), missing.stderr)
+    }
+
+    @Test
+    fun `facts validates arguments before reading and rejects corrupt input`(
+        @TempDir tmp: Path,
+    ) {
+        val missing = CliTestProcess.run("facts")
+        assertEquals(2, missing.exitCode, missing.stderr)
+        assertTrue(missing.stderr.contains("Missing --path"), missing.stderr)
+        val path = tmp.resolve("corrupt.jsonl.gz")
+        val absent = CliTestProcess.run("facts", "--path", path.toString())
+        assertEquals(2, absent.exitCode, absent.stderr)
+        assertTrue(absent.stderr.contains("Facts file not found"), absent.stderr)
+        Files.write(path, byteArrayOf(1, 2, 3))
+        val limit = CliTestProcess.run("facts", "--path", path.toString(), "--max-keys", "0")
+        assertEquals(2, limit.exitCode, limit.stderr)
+        assertTrue(limit.stderr.contains("--max-keys"), limit.stderr)
+        val corrupt = CliTestProcess.run("facts", "--path", path.toString())
+        assertEquals(3, corrupt.exitCode, corrupt.stderr)
+        assertTrue(corrupt.stderr.contains("Failed to read facts"), corrupt.stderr)
     }
 
     private fun sampleFactsIndex(): FactIndex {
