@@ -14,7 +14,6 @@ import io.shamash.psi.core.config.intellij.ResourceBaseLookup
 import io.shamash.psi.core.intellij.ShamashProjectUtil
 import java.nio.file.Path
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -33,7 +32,7 @@ class ProjectRootLookupTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
     }
 
     fun testProjectDirectoryAndFallbackPathsAreConsistent() {
-        val directory = assertNotNull(ShamashProjectUtil.guessProjectDir(project))
+        val directory = kotlin.test.assertNotNull(ShamashProjectUtil.guessProjectDir(project))
         assertTrue(directory.isDirectory)
         assertEquals(Path.of(directory.path), ShamashProjectUtil.guessProjectDirPath(project))
         val base = Path.of(directory.path)
