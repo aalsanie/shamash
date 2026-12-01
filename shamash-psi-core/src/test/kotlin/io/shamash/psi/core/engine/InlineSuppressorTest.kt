@@ -179,6 +179,47 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         assertKept("Sample.kt", "class Sample")
     }
 
+    fun testKotlinAnnotationFallbackUsesAnchorWhenFindingHasNoNamedOwner() {
+        val source = "@Suppress(\"shamash:arch.rule\")\nclass Sample\nclass Other"
+        val file = myFixture.configureByText("Sample.kt", source)
+        val first = Finding(
+            ruleId = "arch.rule",
+            message = "first",
+            filePath = "Sample.kt",
+            severity = FindingSeverity.ERROR,
+            startOffset = source.indexOf("Sample"),
+        )
+        val other = first.copy(message = "other", startOffset = source.indexOf("Other"))
+        val unmatched = first.copy(ruleId = "arch.other")
+        val unknown = first.copy(message = "unknown", startOffset = null)
+        assertEquals(listOf(other, unmatched, unknown), InlineSuppressor.apply(listOf(first, other, unmatched, unknown), file))
+    }
+
+    fun testMultilineBlockDirectiveAppliesToNearbyButNotDistantDeclaration() {
+        val source = """
+            class Sample {
+                /*
+                 * shamash:ignore arch.rule
+                 */
+                void nearby() {}
+
+
+                void distant() {}
+            }
+        """.trimIndent()
+        val file = myFixture.configureByText("Sample.java", source)
+        val near = Finding(
+            ruleId = "arch.rule",
+            message = "near",
+            filePath = "Sample.java",
+            severity = FindingSeverity.ERROR,
+            classFqn = "Sample",
+            memberName = "nearby",
+        )
+        val far = near.copy(message = "far", memberName = "distant")
+        assertEquals(listOf(far), InlineSuppressor.apply(listOf(near, far), file))
+    }
+
     private fun assertKept(
         name: String,
         source: String,

@@ -836,6 +836,78 @@ class MainTest {
         assertEquals(22, full.stdout.lineSequence().count { it.contains("metrics.maxMethodsPerClass") })
     }
 
+    @Test
+    fun explicitConfigSupportsDiscoveryOverridesAndRejectsEmptyBaseline(
+        @TempDir tmp: Path,
+    ) {
+        val config = tmp.resolve("custom.yml")
+        assertEquals(0, runCli("init", "--project", tmp.toString(), "--path", config.toString()).exitCode)
+        val before = Files.readString(config)
+        val empty = runCli("baseline", "create", "--project", tmp.toString(), "--config", config.toString())
+        assertEquals(2, empty.exitCode, diagnostics(empty))
+        assertEquals(before, Files.readString(config))
+
+        compileJava(tmp, "App", "public class App {}")
+        val result =
+            runCli(
+                "scan",
+                "--project",
+                tmp.toString(),
+                "--config",
+                config.toString(),
+                "--scope",
+                "ALL_SOURCES",
+                "--verbose",
+                "--print-analysis-summary",
+                "--export-facts",
+                "--fail-on",
+                "NONE",
+            )
+        assertEquals(0, result.exitCode, diagnostics(result))
+        assertTrue(result.stdout.contains("scope=ALL_SOURCES"), diagnostics(result))
+        assertTrue(result.stdout.contains("Graphs"), diagnostics(result))
+        assertTrue(result.stdout.contains("Hotspots"), diagnostics(result))
+        assertEquals(before, Files.readString(config))
+    }
+
+    @Test
+    fun registryActionAndReferenceAliasHaveStableExitCodes() {
+        val invalid = runCli("registry", "invalid")
+        assertEquals(2, invalid.exitCode, diagnostics(invalid))
+        val reference = runCli("init", "--stdout", "--preset", "reference")
+        val full = runCli("init", "--stdout", "--preset", "full")
+        assertEquals(0, reference.exitCode, diagnostics(reference))
+        assertEquals(0, full.exitCode, diagnostics(full))
+        assertEquals(reference.stdout, full.stdout)
+    }
+
+    @Test
+    fun groovyBuildFilesProvideGradleHintsWithoutWrappers(
+        @TempDir tmp: Path,
+    ) {
+        for (name in listOf("build.gradle", "settings.gradle")) {
+            val file = Files.writeString(tmp.resolve(name), "")
+            assertEquals(BuildHint("Gradle", "gradle classes"), ProjectBuildDetector.detect(tmp))
+            Files.delete(file)
+        }
+        assertEquals(null, ProjectBuildDetector.detect(tmp))
+    }
+
+    @Test
+    fun verboseIncompleteScanPrintsFactDiagnosticsAndDoesNotClaimSuccess(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "demo.App", "package demo; public class App {}")
+        writeConfig(tmp, discoveryLikeConfig(100))
+        Files.write(tmp.resolve("build/classes/java/main/Broken.class"), byteArrayOf(1, 2, 3))
+        val result = runCli("scan", "--project", tmp.toString(), "--verbose", "--fail-on", "NONE")
+        assertEquals(3, result.exitCode, diagnostics(result))
+        assertTrue(result.stderr.contains("Facts errors:"), diagnostics(result))
+        assertTrue(result.stderr.contains("Broken.class"), diagnostics(result))
+        assertTrue(result.stdout.contains("No findings in the incomplete analysis."), diagnostics(result))
+        assertFalse(result.stdout.contains("No architecture issues found."), diagnostics(result))
+    }
+
     private fun customRegistryConfig(): String =
         discoveryLikeConfig(1)
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")
