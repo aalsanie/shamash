@@ -378,7 +378,12 @@ class AsmSemanticValidationBoundaryTest {
         val failure = ConfigValidation.loadAndValidateV1(discoveryYaml().reader(), schemaValidator = unavailable)
         assertFalse(failure.ok)
         assertNull(failure.config)
-        assertTrue(failure.errors.single().message.contains("schema unavailable"))
+        assertTrue(
+            failure.errors
+                .single()
+                .message
+                .contains("schema unavailable"),
+        )
 
         val permissive =
             object : SchemaValidator {
@@ -388,7 +393,12 @@ class AsmSemanticValidationBoundaryTest {
         assertFalse(invalid.ok)
         assertNull(invalid.config)
         assertEquals("version", invalid.errors.single().path)
-        assertTrue(invalid.errors.single().message.contains("Failed to bind schema"))
+        assertTrue(
+            invalid.errors
+                .single()
+                .message
+                .contains("Failed to bind schema"),
+        )
 
         val warnings = discoveryYaml().replace("unknownRule: ERROR", "unknownRule: WARN")
         val missing = ConfigValidation.loadAndValidateV1(warnings.reader(), engineRuleIdsProvider = { error("no registry") })

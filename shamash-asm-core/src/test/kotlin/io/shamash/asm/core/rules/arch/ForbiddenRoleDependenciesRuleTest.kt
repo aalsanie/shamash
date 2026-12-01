@@ -11,6 +11,7 @@ import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.SchemaResources
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
+import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
 import io.shamash.asm.core.engine.rules.arch.ForbiddenRoleDependenciesRule
 import io.shamash.asm.core.facts.model.ClassFact
 import io.shamash.asm.core.facts.model.DependencyEdge
@@ -20,7 +21,6 @@ import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.query.FactIndex
 import java.io.StringReader
-import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -182,8 +182,19 @@ class ForbiddenRoleDependenciesRuleTest {
         val allowedFinding = AllowedRoleDependenciesRule().evaluate(index, allowed, config).single()
         for (finding in listOf(forbiddenFinding, allowedFinding)) {
             assertEquals("true", finding.data["examplesTruncated"])
-            assertEquals(10, finding.data.getValue("examples").split(',').size)
-            assertTrue(finding.data.getValue("examples").split(',').all { it.endsWith("->$REPOSITORY") })
+            assertEquals(
+                10,
+                finding.data
+                    .getValue("examples")
+                    .split(',')
+                    .size,
+            )
+            assertTrue(
+                finding.data
+                    .getValue("examples")
+                    .split(',')
+                    .all { it.endsWith("->$REPOSITORY") },
+            )
             assertEquals("demo.Controller1", finding.classFqn)
         }
         val permitted = allowed.copy(params = mapOf("allow" to listOf("controller -> repository")))

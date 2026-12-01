@@ -109,25 +109,28 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
         val file = myFixture.configureByText("BadAction.java", "package example; class BadAction {}")
         val role = Role(null, 50, Matcher.ClassNameEndsWith("Action"))
         val base = config().copy(roles = mapOf("app" to role), shamashExceptions = emptyList())
-        val rule = RuleDef(
-            "naming",
-            "bannedSuffixes",
-            listOf(" app ", "app", " "),
-            true,
-            Severity.WARNING,
-            null,
-            mapOf("banned" to listOf("action")),
-        )
+        val rule =
+            RuleDef(
+                "naming",
+                "bannedSuffixes",
+                listOf(" app ", "app", " "),
+                true,
+                Severity.WARNING,
+                null,
+                mapOf("banned" to listOf("action")),
+            )
         val engine = ShamashPsiEngine()
-        val configured = base.copy(
-            rules = listOf(
-                rule.copy(severity = Severity.INFO),
-                rule.copy(severity = Severity.ERROR),
-                rule,
-                rule,
-                rule.copy(roles = emptyList()),
-            ),
-        )
+        val configured =
+            base.copy(
+                rules =
+                    listOf(
+                        rule.copy(severity = Severity.INFO),
+                        rule.copy(severity = Severity.ERROR),
+                        rule,
+                        rule,
+                        rule.copy(roles = emptyList()),
+                    ),
+            )
         val result = engine.analyzeFileResult(file, configured)
         assertTrue(result.errors.isEmpty(), result.errors.toString())
         assertEquals(listOf("ERROR", "WARNING", "INFO"), result.findings.map { it.severity.name })

@@ -9,6 +9,7 @@ package io.shamash.asm.core
 
 import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.schema.v1.model.BaselineMode
+import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import io.shamash.asm.core.scan.RunOverrides
 import io.shamash.asm.core.scan.RunnerOverrides
 import io.shamash.asm.core.scan.ScanError
@@ -21,7 +22,6 @@ import org.objectweb.asm.Opcodes
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.tools.ToolProvider
-import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

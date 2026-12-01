@@ -408,10 +408,11 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     }
 
     fun testArchitectureFiltersKindsAndUsesFirstMatchingCustomMessage() {
-        val file = myFixture.configureByText(
-            "Controller.java",
-            "package example; class Controller {} class Repository {} class Service {}",
-        )
+        val file =
+            myFixture.configureByText(
+                "Controller.java",
+                "package example; class Controller {} class Repository {} class Service {}",
+            )
         val extracted = FactExtractor.extractResult(file)
         assertTrue(extracted.errors.isEmpty(), extracted.errors.toString())
         val owner = "example.Controller"
