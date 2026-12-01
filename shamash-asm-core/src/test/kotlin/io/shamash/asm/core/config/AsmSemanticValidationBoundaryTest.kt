@@ -28,6 +28,8 @@ import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
 import io.shamash.asm.core.config.validation.v1.ConfigSemanticValidatorV1
 import io.shamash.asm.core.config.validation.v1.specs.ArchForbiddenRoleDependenciesSpec
 import io.shamash.asm.core.config.validation.v1.specs.OriginForbiddenJarDependenciesSpec
+import io.shamash.asm.core.config.validation.v1.specs.ApiForbiddenAnnotationUsageSpec
+import io.shamash.asm.core.config.validation.v1.specs.ArchAllowedRoleDependenciesSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -404,6 +406,52 @@ class AsmSemanticValidationBoundaryTest {
         val missing = ConfigValidation.loadAndValidateV1(warnings.reader(), engineRuleIdsProvider = { error("no registry") })
         assertTrue(missing.ok)
         assertEquals(ValidationSeverity.WARNING, missing.errors.single().severity)
+    }
+
+    @Test
+    fun allowedRoleDependencySpecRejectsMalformedAndUnknownRoles() {
+        val role = RoleDef(1, null, Matcher.PackageRegex(".*"))
+        val cfg = validConfig().copy(roles = mapOf("app" to role, "data" to role))
+        val spec = ArchAllowedRoleDependenciesSpec()
+        val base = rule("arch", "allowedRoleDependencies")
+        assertTrue(spec.validate("rule", base.copy(params = mapOf("allow" to listOf(" app -> data "))), cfg).isEmpty())
+        val invalid =
+            listOf(
+                emptyMap<String, Any?>() to "allow",
+                mapOf("allow" to emptyList<String>()) to "allow",
+                mapOf("allow" to listOf(1)) to "allow[0]",
+                mapOf("allow" to listOf(" ")) to "allow[0]",
+                mapOf("allow" to listOf("app")) to "allow[0]",
+                mapOf("allow" to listOf(" -> data")) to "allow[0]",
+                mapOf("allow" to listOf("app -> ")) to "allow[0]",
+                mapOf("allow" to listOf("missing -> data")) to "allow[0]",
+                mapOf("allow" to listOf("app -> missing")) to "allow[0]",
+                mapOf("allow" to listOf("app -> data"), "extra" to true) to "extra",
+            )
+        for ((params, expected) in invalid) {
+            assertEquals("rule.params.$expected", spec.validate("rule", base.copy(params = params), cfg).single().path)
+        }
+    }
+
+    @Test
+    fun forbiddenAnnotationSpecRejectsInvalidListsAndRegexes() {
+        val spec = ApiForbiddenAnnotationUsageSpec()
+        val cfg = validConfig()
+        val base = rule("api", "forbiddenAnnotationUsage")
+        assertTrue(spec.validate("rule", base.copy(params = mapOf("forbid" to listOf(" app.* "))), cfg).isEmpty())
+        val invalid =
+            listOf(
+                emptyMap<String, Any?>() to "forbid",
+                mapOf("forbid" to "bad") to "forbid",
+                mapOf("forbid" to emptyList<String>()) to "forbid",
+                mapOf("forbid" to listOf(1)) to "forbid[0]",
+                mapOf("forbid" to listOf(" ")) to "forbid[0]",
+                mapOf("forbid" to listOf("[")) to "forbid[0]",
+                mapOf("forbid" to listOf("app.*"), "extra" to true) to "extra",
+            )
+        for ((params, expected) in invalid) {
+            assertEquals("rule.params.$expected", spec.validate("rule", base.copy(params = params), cfg).single().path)
+        }
     }
 
     private fun rule(
