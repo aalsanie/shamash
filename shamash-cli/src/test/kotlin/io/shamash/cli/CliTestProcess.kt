@@ -7,6 +7,7 @@
  */
 package io.shamash.cli
 
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,7 +21,18 @@ internal object CliTestProcess {
     )
 
     @Synchronized
-    fun run(vararg args: String): Result {
+    fun run(vararg args: String): Result = runProcess(null, *args)
+
+    @Synchronized
+    fun runWithAdditionalClasspath(
+        root: Path,
+        vararg args: String,
+    ): Result = runProcess(root, *args)
+
+    private fun runProcess(
+        additionalClasspath: Path?,
+        vararg args: String,
+    ): Result {
         val executable = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
         val java = Path.of(System.getProperty("java.home"), "bin", executable)
         val command = arrayListOf(java.toString(), "-Dfile.encoding=UTF-8")
@@ -33,7 +45,8 @@ internal object CliTestProcess {
         if (agent != null) {
             command.add("-javaagent:$agent=file:$settings")
         }
-        command.addAll(listOf("-cp", System.getProperty("java.class.path"), "io.shamash.cli.MainKt"))
+        val classpath = System.getProperty("java.class.path") + (additionalClasspath?.let { File.pathSeparator + it } ?: "")
+        command.addAll(listOf("-cp", classpath, "io.shamash.cli.MainKt"))
         command.addAll(args)
 
         val temp = Files.createTempDirectory("shamash-cli-process-")
