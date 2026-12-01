@@ -222,8 +222,12 @@ class GraphAndTypeScopeTest {
         val facts =
             graph(
                 listOf(
-                    "a.A" to "b.B", "a.A" to "b.B", "a.A" to "a.C",
-                    "a.A" to "outside.X", "b.B" to "a.A", "a.C" to "a.A",
+                    "a.A" to "b.B",
+                    "a.A" to "b.B",
+                    "a.A" to "a.C",
+                    "a.A" to "outside.X",
+                    "b.B" to "a.A",
+                    "a.C" to "a.A",
                 ),
             )
         val cfg = config()

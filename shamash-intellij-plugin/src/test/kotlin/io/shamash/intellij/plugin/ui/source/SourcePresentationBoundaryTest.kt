@@ -48,17 +48,18 @@ class SourcePresentationBoundaryTest {
     private val relation = SourceRelationship(a.id, b.id, setOf(SourceDependencyKind.CALL), 1, listOf(evidence))
     private val left = SourcePackageId("left", "shared")
     private val right = SourcePackageId("right", "shared")
-    private val graph = SourceGraphAnalyzer().analyze(
-        ProjectSourceSnapshot(
-            SourceAnalysisProfile(),
-            listOf(a, b),
-            listOf(occurrence, occurrence.copy(target = SourceTarget.External("library.Target"))),
-            listOf(relation),
-            emptyList(),
-            SourceCoverage(2, 2, 0, 2, 0, 0, false),
-            true,
-        ),
-    )
+    private val graph =
+        SourceGraphAnalyzer().analyze(
+            ProjectSourceSnapshot(
+                SourceAnalysisProfile(),
+                listOf(a, b),
+                listOf(occurrence, occurrence.copy(target = SourceTarget.External("library.Target"))),
+                listOf(relation),
+                emptyList(),
+                SourceCoverage(2, 2, 0, 2, 0, 0, false),
+                true,
+            ),
+        )
 
     @Test
     fun signatureSearchAndExternalSamplesRespectModuleIdentity() {
@@ -110,7 +111,12 @@ class SourcePresentationBoundaryTest {
         assertTrue(lifecycle.snapshot().currentComplete)
     }
 
-    private fun entity(module: String, pkg: String, name: String, signature: String): SourceEntity =
+    private fun entity(
+        module: String,
+        pkg: String,
+        name: String,
+        signature: String,
+    ): SourceEntity =
         SourceEntity(
             SourceEntityId(module, "file:///src/$module", "file:///src/$module/$name.kt", SourceEntityKind.METHOD, signature),
             pkg,

@@ -79,27 +79,39 @@ class KotlinCallOwnerCompatibilityTest {
         fun singleCallOrNull(): Any? = call
     }
 
-    class DirectCall(private val symbol: Any?) {
+    class DirectCall(
+        private val symbol: Any?,
+    ) {
         fun getSymbol(): Any? = symbol
     }
 
-    class PartialCall(private val partial: Any?) {
+    class PartialCall(
+        private val partial: Any?,
+    ) {
         fun getPartiallyAppliedSymbol(): Any? = partial
     }
 
-    class ContainingClass(private val classId: Any?) {
+    class ContainingClass(
+        private val classId: Any?,
+    ) {
         fun getContainingClassId(): Any? = classId
     }
 
-    class ClassId(private val fqName: Any?) {
+    class ClassId(
+        private val fqName: Any?,
+    ) {
         fun asSingleFqName(): Any? = fqName
     }
 
-    class FqName(private val value: Any?) {
+    class FqName(
+        private val value: Any?,
+    ) {
         fun asString(): Any? = value
     }
 
-    class OwnerId(private val classId: Any?) {
+    class OwnerId(
+        private val classId: Any?,
+    ) {
         fun getClassId(): Any? = classId
     }
 
@@ -112,31 +124,41 @@ class KotlinCallOwnerCompatibilityTest {
         fun getContainingDeclaration(): Any? = declaration
     }
 
-    class ThrowingFunctionCall(private val call: Any) {
+    class ThrowingFunctionCall(
+        private val call: Any,
+    ) {
         fun singleFunctionCallOrNull(): Any = error("Unavailable function API")
 
         fun singleConstructorCallOrNull(): Any = call
     }
 
-    class OverloadedFunctionCall(private val call: Any) {
+    class OverloadedFunctionCall(
+        private val call: Any,
+    ) {
         fun singleFunctionCallOrNull(index: Int): Int = index
 
         fun singleCallOrNull(): Any = call
     }
 
-    class ThrowingDirectCall(private val partial: Any) {
+    class ThrowingDirectCall(
+        private val partial: Any,
+    ) {
         fun getSymbol(): Any = error("Unavailable symbol API")
 
         fun getPartiallyAppliedSymbol(): Any = partial
     }
 
-    class ThrowingContainingClass(private val callable: Any) {
+    class ThrowingContainingClass(
+        private val callable: Any,
+    ) {
         fun getContainingClassId(): Any = error("Unavailable class API")
 
         fun getCallableIdIfNonLocal(): Any = callable
     }
 
-    class ThrowingCallableId(private val declaration: Any) {
+    class ThrowingCallableId(
+        private val declaration: Any,
+    ) {
         fun getCallableIdIfNonLocal(): Any = error("Unavailable callable API")
 
         fun getContainingDeclaration(): Any = declaration

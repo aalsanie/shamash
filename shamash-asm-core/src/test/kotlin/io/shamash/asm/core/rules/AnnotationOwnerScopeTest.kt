@@ -101,7 +101,12 @@ class AnnotationOwnerScopeTest {
         for (pattern in listOf("^flag\\.Forbidden$", "^flag/Forbidden$", "^Lflag/Forbidden;$")) {
             val definition =
                 RuleDef(
-                    "api", "forbiddenAnnotationUsage", null, true, FindingSeverity.ERROR, null,
+                    "api",
+                    "forbiddenAnnotationUsage",
+                    null,
+                    true,
+                    FindingSeverity.ERROR,
+                    null,
                     mapOf("forbid" to listOf("^other$", pattern)),
                 )
             val findings = evaluator.evaluate(enriched, definition, cfg)

@@ -34,12 +34,13 @@ class SourceGraphBoundaryMatrixTest {
     @Test
     fun eachCoverageDeficitIndependentlyPreventsCompleteConclusions() {
         val coverage = snapshot.coverage
-        val deficits = listOf(
-            coverage.copy(truncated = true),
-            coverage.copy(failedFiles = 1),
-            coverage.copy(unresolvedOccurrences = 1),
-            coverage.copy(analyzedFiles = 1),
-        )
+        val deficits =
+            listOf(
+                coverage.copy(truncated = true),
+                coverage.copy(failedFiles = 1),
+                coverage.copy(unresolvedOccurrences = 1),
+                coverage.copy(analyzedFiles = 1),
+            )
         for (deficit in deficits) {
             val graph = analyzer.analyze(snapshot.copy(coverage = deficit))
             assertFalse(graph.complete, deficit.toString())
@@ -105,13 +106,14 @@ class SourceGraphBoundaryMatrixTest {
         val extraReference = SourceReference(c.id.fileUrl, 20, 5, 1)
         val extra = SourceDependency(c.id, SourceTarget.Internal(d.id), SourceDependencyKind.TYPE, extraReference)
         val extraRelation = SourceRelationship(c.id, d.id, setOf(SourceDependencyKind.TYPE), 6, listOf(extraReference))
-        val expanded = snapshot.copy(
-            profile = snapshot.profile.copy(maxWitnesses = 1),
-            entities = listOf(a, b, c, d, a),
-            references = listOf(occurrence, extra),
-            relationships = listOf(relationship, extraRelation),
-            coverage = snapshot.coverage.copy(eligibleFiles = 4, analyzedFiles = 4, resolvedOccurrences = 7),
-        )
+        val expanded =
+            snapshot.copy(
+                profile = snapshot.profile.copy(maxWitnesses = 1),
+                entities = listOf(a, b, c, d, a),
+                references = listOf(occurrence, extra),
+                relationships = listOf(relationship, extraRelation),
+                coverage = snapshot.coverage.copy(eligibleFiles = 4, analyzedFiles = 4, resolvedOccurrences = 7),
+            )
         val graph = analyzer.analyze(expanded)
         assertTrue(graph.complete)
         assertEquals(4, graph.entities.size)
@@ -133,15 +135,19 @@ class SourceGraphBoundaryMatrixTest {
         }
         val c = entity("c", "Three")
         val second = occurrence.copy(target = SourceTarget.Internal(c.id))
-        val overflowing = snapshot.copy(
-            entities = listOf(a, b, c),
-            references = listOf(occurrence, second),
-            relationships = listOf(relationship.copy(occurrences = Long.MAX_VALUE), relationship.copy(target = c.id)),
-        )
+        val overflowing =
+            snapshot.copy(
+                entities = listOf(a, b, c),
+                references = listOf(occurrence, second),
+                relationships = listOf(relationship.copy(occurrences = Long.MAX_VALUE), relationship.copy(target = c.id)),
+            )
         assertFailsWith<ArithmeticException> { analyzer.analyze(overflowing) }
     }
 
-    private fun entity(pkg: String, name: String): SourceEntity =
+    private fun entity(
+        pkg: String,
+        name: String,
+    ): SourceEntity =
         SourceEntity(
             SourceEntityId("module", "file:///src", "file:///src/$pkg/$name.kt", SourceEntityKind.CLASS, "$pkg.$name"),
             pkg,
