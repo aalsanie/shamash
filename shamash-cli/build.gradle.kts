@@ -48,6 +48,7 @@ tasks.test {
         )
         systemProperty("shamash.cli.coverage.agent", cliCoverageAgent.singleFile.absolutePath)
         systemProperty("shamash.cli.coverage.settings", settings.absolutePath)
+        systemProperty("shamash.cli.coverage.report", report.absolutePath)
     }
 }
 

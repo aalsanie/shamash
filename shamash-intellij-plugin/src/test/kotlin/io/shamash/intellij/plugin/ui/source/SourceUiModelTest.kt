@@ -256,6 +256,39 @@ class SourceUiModelTest {
         assertEquals(0, noSource.getChildCount("unknown"))
     }
 
+    @Test
+    fun missingSelectionsRemainEmptyAndDoNotInventRelationships() {
+        val model = SourceUiModel(graph(listOf("alpha", "beta"), listOf(0 to 1, 1 to 0)))
+        val pkg = SourcePackageId("missing", "other")
+        val declaration = model.graph.entities.first().id.copy(moduleId = "missing")
+        for (selection in listOf(SourceSelection.Module("missing"), SourceSelection.Package(pkg), SourceSelection.Declaration(declaration))) {
+            assertTrue(model.uses(selection).isEmpty())
+            assertTrue(model.usedBy(selection).isEmpty())
+            assertTrue(model.external(selection).isEmpty())
+            assertTrue(model.relatedCycles(selection).isEmpty())
+            assertTrue(model.summary(selection).startsWith("0 "))
+        }
+        assertTrue(model.filteredPackages("missing", "alpha").isEmpty())
+        assertTrue(model.filteredEntities(pkg, "other").isEmpty())
+        assertTrue(model.filteredEntities(pkg, "").isEmpty())
+        assertTrue(model.scopeLabel(SourceSelection.Declaration(declaration)).startsWith(declaration.signature))
+    }
+
+    @Test
+    fun cycleSummaryShowsOnlyThreeNamesAndCountsRemainingPackages() {
+        val model =
+            SourceUiModel(
+                graph(
+                    listOf("alpha", "beta", "gamma", "delta", "epsilon"),
+                    listOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 4 to 0),
+                ),
+            )
+        val finding = model.findings.single()
+        assertEquals(5, finding.cycle.members.size)
+        assertTrue(finding.summary.endsWith(" · +2 more packages"))
+        assertEquals(3, finding.summary.substringBefore(" · ").split(", ").size)
+    }
+
     private fun graph(
         packages: List<String>,
         arcs: List<Pair<Int, Int>>,

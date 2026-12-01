@@ -122,6 +122,30 @@ class FactsCliE2ETest {
         assertTrue(corrupt.stderr.contains("Failed to read facts"), corrupt.stderr)
     }
 
+    @Test
+    fun `plain JSON and gzip exports expose equivalent CLI facts`(
+        @TempDir tmp: Path,
+    ) {
+        val outputs =
+            listOf(ExportFactsFormat.JSON to "facts.json", ExportFactsFormat.JSONL_GZ to "facts.jsonl.gz").map { (format, name) ->
+                val path = tmp.resolve(name)
+                FactsExporter.export(
+                    facts = sampleFactsIndex(),
+                    outputPath = path,
+                    format = format,
+                    toolName = "shamash",
+                    toolVersion = "test",
+                    projectName = "e2e",
+                    generatedAtEpochMillis = 0,
+                )
+                val result = CliTestProcess.run("facts", "--path", path.toString(), "--package", "com.example")
+                assertEquals(0, result.exitCode, result.stderr)
+                assertTrue(result.stdout.contains("com.example.A -> com.example.B"), result.stdout)
+                result.stdout
+            }
+        assertEquals(outputs[0], outputs[1])
+    }
+
     private fun sampleFactsIndex(): FactIndex {
         val a = TypeRef.fromInternalName("com/example/A")
         val b = TypeRef.fromInternalName("com/example/B")

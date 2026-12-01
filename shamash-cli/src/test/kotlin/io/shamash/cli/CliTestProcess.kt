@@ -26,7 +26,10 @@ internal object CliTestProcess {
         val command = arrayListOf(java.toString(), "-Dfile.encoding=UTF-8")
         val agent = System.getProperty("shamash.cli.coverage.agent")
         val settings = System.getProperty("shamash.cli.coverage.settings")
-        check((agent == null) == (settings == null)) { "Incomplete CLI coverage configuration" }
+        val report = System.getProperty("shamash.cli.coverage.report")
+        check(listOf(agent, settings, report).all { it == null } || listOf(agent, settings, report).all { it != null }) {
+            "Incomplete CLI coverage configuration"
+        }
         if (agent != null) {
             command.add("-javaagent:$agent=file:$settings")
         }
@@ -44,6 +47,12 @@ internal object CliTestProcess {
                     .start()
             try {
                 check(process.waitFor(60, TimeUnit.SECONDS)) { "CLI timed out: ${args.joinToString(" ")}" }
+                if (report != null) {
+                    val coverageFile = Path.of(report)
+                    check(Files.isRegularFile(coverageFile) && Files.size(coverageFile) > 0) {
+                        "CLI process did not produce coverage: ${Files.readString(stderr, StandardCharsets.UTF_8)}"
+                    }
+                }
                 return Result(
                     process.exitValue(),
                     Files.readString(stdout, StandardCharsets.UTF_8),
