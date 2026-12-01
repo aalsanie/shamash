@@ -153,6 +153,56 @@ class FactsCliE2ETest {
         assertEquals(outputs[0], outputs[1])
     }
 
+    @Test
+    fun factsCounterCapAndCombinedFiltersPreserveCounts(
+        @TempDir tmp: Path,
+    ) {
+        val index = sampleFactsIndex()
+        val a = index.classes[0].type
+        val b = index.classes[1].type
+        val loc = index.edges.single().location
+        val c = TypeRef.fromInternalName("C")
+        val extra = index.classes.first().copy(type = c)
+        val edges =
+            listOf(
+                index.edges.single(),
+                DependencyEdge(a, c, DependencyKind.TYPE_INSTRUCTION, loc, null),
+                DependencyEdge(b, c, DependencyKind.TYPE_INSTRUCTION, loc, null),
+            )
+        val path = tmp.resolve("facts.json")
+        FactsExporter.export(
+            facts = index.copy(classes = index.classes + extra, edges = edges),
+            outputPath = path,
+            format = ExportFactsFormat.JSON,
+            toolName = "shamash",
+            toolVersion = "test",
+            projectName = "bounded",
+            generatedAtEpochMillis = 0,
+        )
+        val capped = CliTestProcess.run("facts", "--path", path.toString(), "--max-keys", "1", "--top", "0")
+        assertEquals(0, capped.exitCode, capped.stderr)
+        assertTrue(capped.stdout.contains("Classes     : 3"), capped.stdout)
+        assertTrue(capped.stdout.contains("Edges       : 3"), capped.stdout)
+        assertTrue(capped.stderr.contains("dropped increments due to --max-keys cap"), capped.stderr)
+
+        val selected =
+            CliTestProcess.run(
+                "facts",
+                "--path",
+                path.toString(),
+                "--edge-from",
+                "com.example.A",
+                "--edge-to",
+                "C",
+                "--package",
+                "com.example",
+            )
+        assertEquals(0, selected.exitCode, selected.stderr)
+        assertTrue(selected.stdout.contains("com.example.A -> C ["), selected.stdout)
+        assertFalse(selected.stdout.contains("com.example.B -> C"), selected.stdout)
+        assertFalse(selected.stdout.contains("com.example.A -> com.example.B"), selected.stdout)
+    }
+
     private fun sampleFactsIndex(): FactIndex {
         val a = TypeRef.fromInternalName("com/example/A")
         val b = TypeRef.fromInternalName("com/example/B")
