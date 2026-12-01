@@ -10,6 +10,12 @@ package io.shamash.psi.core
 import io.shamash.psi.core.config.ConfigValidation
 import io.shamash.psi.core.config.SchemaResources
 import java.io.StringReader
+import io.shamash.psi.core.config.SchemaValidator
+import io.shamash.psi.core.config.ValidationError
+import io.shamash.psi.core.config.ValidationSeverity
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -25,4 +31,33 @@ class ConfigValidationTest {
         assertNotNull(result.config)
         assertTrue(result.errors.isEmpty(), "reference yaml should have no validation errors: ${'$'}{result.errors}")
     }
+    @Test
+    fun malformedYamlAndStructuralFailuresStopBeforeBinding() {
+        val malformed = ConfigValidation.loadAndValidateV1("version: [".reader())
+        assertFalse(malformed.ok)
+        assertNull(malformed.config)
+        assertTrue(malformed.errors.single().message.contains("Failed to parse YAML"))
+
+        val error = ValidationError("version", "invalid version", ValidationSeverity.ERROR)
+        val structural = object : SchemaValidator {
+            override fun validate(raw: Any?): List<ValidationError> = listOf(error)
+        }
+        val rejected = ConfigValidation.loadAndValidateV1("version: 2".reader(), structural)
+        assertFalse(rejected.ok)
+        assertNull(rejected.config)
+        assertEquals(listOf(error), rejected.errors)
+    }
+
+    @Test
+    fun bindingFailurePreservesPrecisePathWhenStructuralValidationAllowsInput() {
+        val permissive = object : SchemaValidator {
+            override fun validate(raw: Any?): List<ValidationError> = emptyList()
+        }
+        val result = ConfigValidation.loadAndValidateV1("version: 'one'".reader(), permissive)
+        assertFalse(result.ok)
+        assertNull(result.config)
+        assertEquals("version", result.errors.single().path)
+        assertTrue(result.errors.single().message.contains("Failed to bind schema"))
+    }
+
 }

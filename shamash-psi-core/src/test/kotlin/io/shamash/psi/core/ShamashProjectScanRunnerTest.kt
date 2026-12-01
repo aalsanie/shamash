@@ -1,0 +1,74 @@
+/*
+ * Copyright © 2025-2026 | Shamash
+ *
+ * Author: @aalsanie
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+package io.shamash.psi.core
+
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
+import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
+import io.shamash.psi.core.scan.ShamashProjectScanRunner
+import io.shamash.psi.core.scan.ShamashScanOptions
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
+    fun testInvalidConfigurationDoesNotScanOrPublish() {
+        val result =
+            ShamashProjectScanRunner().scanProject(
+                project,
+                "version: [".reader(),
+                ShamashScanOptions.ide("test"),
+                EmptyProgressIndicator(),
+            )
+        assertFalse(result.isComplete)
+        assertTrue(result.configErrors.isNotEmpty())
+        assertTrue(result.findings.isEmpty())
+        assertNull(result.exportedReport)
+        assertNull(result.outputDir)
+        assertFalse(result.baselineWritten)
+    }
+
+    fun testReportOnlyScanHonorsSourceGlobsAndReturnsFindings() {
+        myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")
+        myFixture.addFileToProject("src/main/java/example/GoodService.java", "package example; class GoodService {}")
+        myFixture.addFileToProject("src/main/java/example/ExcludedAction.java", "package example; class ExcludedAction {}")
+        myFixture.addFileToProject("src/main/resources/Notes.txt", "class NotesAction {}")
+        val yaml =
+            """
+            version: 1
+            project:
+              validation:
+                unknownRule: ERROR
+              sourceGlobs:
+                include: ["**/*.java"]
+                exclude: ["**/ExcludedAction.java"]
+            roles: {}
+            rules:
+              - type: naming
+                name: bannedSuffixes
+                roles: null
+                enabled: true
+                severity: WARNING
+                params: { banned: ["Action"] }
+            exceptions: []
+            """.trimIndent()
+        val result =
+            ShamashProjectScanRunner().scanProject(
+                project,
+                yaml.reader(),
+                ShamashScanOptions.ide("test", exportReports = false),
+                EmptyProgressIndicator(),
+            )
+        assertTrue(result.isComplete, (result.configErrors + result.engineErrors).toString())
+        assertEquals(listOf("example.BadAction"), result.findings.map { it.classFqn })
+        assertNull(result.exportedReport)
+        assertNull(result.outputDir)
+        assertFalse(result.baselineWritten)
+    }
+}

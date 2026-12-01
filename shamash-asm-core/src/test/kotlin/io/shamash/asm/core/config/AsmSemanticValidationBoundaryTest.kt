@@ -369,6 +369,33 @@ class AsmSemanticValidationBoundaryTest {
         }
     }
 
+    @Test
+    fun schemaAndBindingFailuresPreserveDiagnostics() {
+        val unavailable =
+            object : SchemaValidator {
+                override fun validate(raw: Any?): List<ValidationError> = error("schema unavailable")
+            }
+        val failure = ConfigValidation.loadAndValidateV1(discoveryYaml().reader(), schemaValidator = unavailable)
+        assertFalse(failure.ok)
+        assertNull(failure.config)
+        assertTrue(failure.errors.single().message.contains("schema unavailable"))
+
+        val permissive =
+            object : SchemaValidator {
+                override fun validate(raw: Any?): List<ValidationError> = emptyList()
+            }
+        val invalid = ConfigValidation.loadAndValidateV1("version: 'one'".reader(), schemaValidator = permissive)
+        assertFalse(invalid.ok)
+        assertNull(invalid.config)
+        assertEquals("version", invalid.errors.single().path)
+        assertTrue(invalid.errors.single().message.contains("Failed to bind schema"))
+
+        val warnings = discoveryYaml().replace("unknownRule: ERROR", "unknownRule: WARN")
+        val missing = ConfigValidation.loadAndValidateV1(warnings.reader(), engineRuleIdsProvider = { error("no registry") })
+        assertTrue(missing.ok)
+        assertEquals(ValidationSeverity.WARNING, missing.errors.single().severity)
+    }
+
     private fun rule(
         type: String = "graph",
         name: String = "noCycles",

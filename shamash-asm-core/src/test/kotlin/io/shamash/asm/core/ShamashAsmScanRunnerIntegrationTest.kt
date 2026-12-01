@@ -21,6 +21,7 @@ import org.objectweb.asm.Opcodes
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.tools.ToolProvider
+import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -415,6 +416,63 @@ class ShamashAsmScanRunnerIntegrationTest {
             assertNull(scan.engine)
         } finally {
             project.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unchangedOverridesAreNotReportedAsApplied() {
+        withBytecodeProject { project ->
+            val options = ScanOptions(project)
+            val overrides =
+                RunOverrides(
+                    scan = ScanOverrides(scope = ScanScope.PROJECT_ONLY, followSymlinks = false),
+                    runner = RunnerOverrides(baselineMode = BaselineMode.NONE, exportEnabled = false),
+                )
+            val result = ShamashAsmScanRunner().run(options, overrides)
+            assertTrue(result.isSuccess, result.toString())
+            assertNull(result.appliedOverrides)
+            assertEquals(1, result.classUnits)
+        }
+    }
+
+    @Test
+    fun changedOverridesAndExplicitConfigArePreservedInResult() {
+        withBytecodeProject { project ->
+            val config = project.resolve("shamash/configs/asm.yml")
+            val custom = Files.move(config, project.resolve("custom.yml"))
+            val options = ScanOptions(project, configPath = custom, includeFactsInResult = true)
+            val scan =
+                ScanOverrides(
+                    scope = ScanScope.ALL_SOURCES,
+                    followSymlinks = true,
+                    maxClasses = 10,
+                    maxJarBytes = 100000,
+                    maxClassBytes = 10000,
+                )
+            val overrides = RunOverrides(scan = scan)
+            val result = ShamashAsmScanRunner().run(options, overrides)
+            assertTrue(result.isSuccess, result.toString())
+            assertEquals(custom, result.configPath)
+            assertEquals(overrides, result.appliedOverrides)
+            val effective = assertNotNull(result.config).project.scan
+            assertEquals(scan.scope, effective.scope)
+            assertEquals(scan.maxClasses, effective.maxClasses)
+            assertEquals(scan.maxJarBytes, effective.maxJarBytes)
+            assertEquals(scan.maxClassBytes, effective.maxClassBytes)
+            assertTrue(effective.followSymlinks)
+        }
+    }
+
+    @Test
+    fun missingExplicitConfigDoesNotFallBackToDiscovery() {
+        withBytecodeProject { project ->
+            val missing = project.resolve("missing.yml")
+            val result = ShamashAsmScanRunner().run(ScanOptions(project, configPath = missing))
+            assertFalse(result.isSuccess)
+            assertEquals(missing, result.configPath)
+            assertEquals(ScanError.Phase.CONFIG_READ, result.scanErrors.single().phase)
+            assertNull(result.engine)
+            assertEquals(0, result.classUnits)
         }
     }
 
