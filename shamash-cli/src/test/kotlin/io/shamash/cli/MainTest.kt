@@ -942,13 +942,21 @@ class MainTest {
                 listOf("--export-facts", "--facts-format", "JSONL_GZ"),
                 listOf("--include-facts", "--print-analysis-summary", "--verbose"),
             )
+        val factsPath = tmp.resolve(".shamash/out/asm/facts.jsonl.gz")
         for (args in variants) {
             val result = runCli("scan", "--project", tmp.toString(), "--config", "custom.yml", "--fail-on", "NONE", *args.toTypedArray())
             assertEquals(0, result.exitCode, diagnostics(result))
             assertTrue(result.stdout.contains("1 classes scanned"), diagnostics(result))
             assertEquals(original, Files.readString(config))
+            if ("--export-facts" in args) {
+                assertTrue(Files.isRegularFile(factsPath), diagnostics(result))
+                val facts = runCli("facts", "--path", factsPath.toString())
+                assertEquals(0, facts.exitCode, diagnostics(facts))
+                assertTrue(facts.stdout.contains("Classes     : 1"), diagnostics(facts))
+            } else {
+                assertFalse(Files.exists(factsPath), diagnostics(result))
+            }
         }
-        assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/facts.jsonl.gz")))
     }
 
     private fun customRegistryConfig(): String =
