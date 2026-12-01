@@ -202,7 +202,7 @@ class AsmFactsContractTest {
             edges.filter { it.kind == DependencyKind.CONST_TYPE }.map { it.to.internalName to it.detail }.toSet(),
         )
         assertEquals(
-            setOf("fixture/Other", "fixture/Outer$Inner", "fixture/Outer", "fixture/Peer"),
+            setOf("fixture/Other", "fixture/Outer" + '$' + "Inner", "fixture/Outer", "fixture/Peer"),
             edges.filter { it.kind == DependencyKind.GENERIC_TYPE }.map { it.to.internalName }.toSet(),
         )
         assertTrue(edges.none { it.to.internalName == "fixture/Constants" })
