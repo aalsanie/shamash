@@ -33,14 +33,15 @@ class RuleUtilBoundaryTest {
         val base = RuleDef(" graph ", " noCycles ", listOf(" service ", " "), true, FindingSeverity.ERROR, null, emptyMap())
         assertEquals("graph.noCycles", RuleUtil.canonicalRuleId(base, " "))
         assertEquals("graph.noCycles.service", RuleUtil.canonicalRuleId(base, " service "))
-        val scope = RuleScope(
-            listOf(" service ", " "),
-            listOf("excluded"),
-            listOf(" ", "^app\\.service$"),
-            listOf("^app\\.legacy"),
-            listOf(" ", "**/Owner.class"),
-            listOf("**/generated/**"),
-        )
+        val scope =
+            RuleScope(
+                listOf(" service ", " "),
+                listOf("excluded"),
+                listOf(" ", "^app\\.service$"),
+                listOf("^app\\.legacy"),
+                listOf(" ", "**/Owner.class"),
+                listOf("**/generated/**"),
+            )
         val compiled = RuleUtil.compileScope(scope)
         val roles = mapOf(owner.fqName to "service")
         assertTrue(RuleUtil.ownerAllowed(owner, base, compiled, roles))
@@ -63,7 +64,10 @@ class RuleUtilBoundaryTest {
         assertEquals("", RuleUtil.filePathOf(null))
         assertEquals("build/classes/A.class", RuleUtil.filePathOf(SourceLocation(OriginKind.DIR_CLASS, "build\\classes\\A.class")))
         assertEquals("lib/a.jar", RuleUtil.filePathOf(SourceLocation(OriginKind.JAR_ENTRY, "lib/a.jar")))
-        assertEquals("lib/a.jar!/pkg/A.class", RuleUtil.filePathOf(SourceLocation(OriginKind.JAR_ENTRY, "other", "lib\\a.jar", "/pkg\\A.class")))
+        assertEquals(
+            "lib/a.jar!/pkg/A.class",
+            RuleUtil.filePathOf(SourceLocation(OriginKind.JAR_ENTRY, "other", "lib\\a.jar", "/pkg\\A.class")),
+        )
     }
 
     @Test
@@ -74,15 +78,22 @@ class RuleUtilBoundaryTest {
         val default = TypeRef.fromInternalName("External")
         val ext = TypeRef.fromInternalName("other/ext/External")
         val incoming = TypeRef.fromInternalName("outsider/Incoming")
-        val facts = FactIndex.empty().copy(
-            classes = listOf(a, b, c),
-            edges = listOf(
-                edge(a.type, b.type), edge(a.type, c.type), edge(a.type, c.type),
-                edge(b.type, c.type), edge(a.type, ext), edge(a.type, default),
-                edge(incoming, a.type), edge(c.type, a.type),
-            ),
-            classToRole = mapOf(a.fqName to "service", b.fqName to "service", c.fqName to "repository"),
-        )
+        val facts =
+            FactIndex.empty().copy(
+                classes = listOf(a, b, c),
+                edges =
+                    listOf(
+                        edge(a.type, b.type),
+                        edge(a.type, c.type),
+                        edge(a.type, c.type),
+                        edge(b.type, c.type),
+                        edge(a.type, ext),
+                        edge(a.type, default),
+                        edge(incoming, a.type),
+                        edge(c.type, a.type),
+                    ),
+                classToRole = mapOf(a.fqName to "service", b.fqName to "service", c.fqName to "repository"),
+            )
         val classGraph = RuleUtil.buildDependencyGraph(facts, Granularity.CLASS, true)
         assertEquals(setOf(b.fqName, c.fqName, "__external__:other.ext", "__external__"), classGraph.successors(a.fqName))
         assertEquals(6, classGraph.edgeCount)
@@ -106,9 +117,22 @@ class RuleUtilBoundaryTest {
         assertNull(RuleUtil.toClassOfEdge(facts, edge(a.type, ext)))
     }
 
-    private fun clazz(name: String, path: String): ClassFact =
-        ClassFact(TypeRef.fromInternalName(name), Opcodes.ACC_PUBLIC, null, emptySet(), emptySet(), false, SourceLocation(OriginKind.DIR_CLASS, path))
+    private fun clazz(
+        name: String,
+        path: String,
+    ): ClassFact =
+        ClassFact(
+            TypeRef.fromInternalName(name),
+            Opcodes.ACC_PUBLIC,
+            null,
+            emptySet(),
+            emptySet(),
+            false,
+            SourceLocation(OriginKind.DIR_CLASS, path),
+        )
 
-    private fun edge(from: TypeRef, to: TypeRef): DependencyEdge =
-        DependencyEdge(from, to, DependencyKind.METHOD_CALL, SourceLocation(OriginKind.DIR_CLASS, "A.class"))
+    private fun edge(
+        from: TypeRef,
+        to: TypeRef,
+    ): DependencyEdge = DependencyEdge(from, to, DependencyKind.METHOD_CALL, SourceLocation(OriginKind.DIR_CLASS, "A.class"))
 }
