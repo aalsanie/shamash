@@ -84,7 +84,11 @@ class AsmFactBoundaryTest {
         objectWriter.visitEnd()
         val root = FactExtractor.extractResult(unit("Object", objectWriter))
         assertTrue(root.errors.isEmpty(), root.errors.toString())
-        assertNull(root.facts.classes.single().superType)
+        assertNull(
+            root.facts.classes
+                .single()
+                .superType,
+        )
         assertTrue(root.facts.edges.isEmpty())
         val nested = ClassWriter(0)
         nested.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "fixture/OuterNested", null, "java/lang/Object", null)
@@ -94,7 +98,11 @@ class AsmFactBoundaryTest {
         nested.visitEnd()
         val result = FactExtractor.extractResult(unit("Nested", nested))
         assertTrue(result.errors.isEmpty(), result.errors.toString())
-        assertTrue(result.facts.classes.single().isNestedType)
+        assertTrue(
+            result.facts.classes
+                .single()
+                .isNestedType,
+        )
         assertFalse(result.facts.edges.any { it.to.fqName == "fixture.Outer" })
     }
 
@@ -104,10 +112,11 @@ class AsmFactBoundaryTest {
         good.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "fixture/Good", null, "java/lang/Object", null)
         good.visitEnd()
         val valid = unit("Good", good)
-        val malformed = listOf(
-            valid.copy(bytes = byteArrayOf(), originId = "empty"),
-            valid.copy(bytes = byteArrayOf(0, 1, 2), originId = "truncated"),
-        )
+        val malformed =
+            listOf(
+                valid.copy(bytes = byteArrayOf(), originId = "empty"),
+                valid.copy(bytes = byteArrayOf(0, 1, 2), originId = "truncated"),
+            )
         val units = malformed + valid
         val forward = FactExtractor.extractAll(units.asSequence())
         val backward = FactExtractor.extractAll(units.asReversed().asSequence())
@@ -117,6 +126,8 @@ class AsmFactBoundaryTest {
         assertTrue(forward.errors.all { it.phase == "ClassReader" && it.message.isNotBlank() })
     }
 
-    private fun unit(name: String, writer: ClassWriter): BytecodeUnit =
-        BytecodeUnit(writer.toByteArray(), SourceLocation(OriginKind.DIR_CLASS, "$name.class"), "$name.class")
+    private fun unit(
+        name: String,
+        writer: ClassWriter,
+    ): BytecodeUnit = BytecodeUnit(writer.toByteArray(), SourceLocation(OriginKind.DIR_CLASS, "$name.class"), "$name.class")
 }

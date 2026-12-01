@@ -39,9 +39,14 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         assertTrue(setOf("example.Owner", "example.Owner#run()", "example.Owner#peer", "example.Peer").all { it in entities })
         assertTrue(entities.none { it.contains("Local") || it.contains("hidden") }, entities.toString())
         val references = result.references.filter { it.target is SourceTarget.Internal }
-        fun target(kind: SourceDependencyKind, signature: String): Boolean = references.any {
-            it.kind == kind && (it.target as SourceTarget.Internal).entity.signature == signature
-        }
+
+        fun target(
+            kind: SourceDependencyKind,
+            signature: String,
+        ): Boolean =
+            references.any {
+                it.kind == kind && (it.target as SourceTarget.Internal).entity.signature == signature
+            }
         assertTrue(target(SourceDependencyKind.INHERITANCE, "example.Contract"), references.toString())
         assertTrue(target(SourceDependencyKind.ANNOTATION, "example.Marker"), references.toString())
         assertTrue(target(SourceDependencyKind.CALL, "example.Peer#work()"), references.toString())

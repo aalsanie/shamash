@@ -18,81 +18,85 @@ import kotlin.test.assertTrue
 
 class CliCoverageBoundaryTest {
     @Test
-    fun wrapperHintsChooseTheCommandForEachOperatingSystem() = withProject { project ->
-        val previous = System.getProperty("os.name")
-        try {
-            for ((os, gradle, maven) in listOf(
-                Triple("Windows 11", "gradlew.bat", "mvnw.cmd"),
-                Triple("Linux", "gradlew", "mvnw"),
-            )) {
-                System.setProperty("os.name", os)
-                val gradleFile = Files.writeString(project.resolve(gradle), "wrapper")
-                val mavenFile = Files.writeString(project.resolve(maven), "wrapper")
-                val prefix = if (os.startsWith("Windows")) ".\\" else "./"
-                assertEquals(BuildHint("Gradle", prefix + gradle + " classes"), ProjectBuildDetector.detect(project))
-                Files.delete(gradleFile)
-                assertEquals(BuildHint("Maven", prefix + maven + " package"), ProjectBuildDetector.detect(project))
-                Files.delete(mavenFile)
+    fun wrapperHintsChooseTheCommandForEachOperatingSystem() =
+        withProject { project ->
+            val previous = System.getProperty("os.name")
+            try {
+                for ((os, gradle, maven) in listOf(
+                    Triple("Windows 11", "gradlew.bat", "mvnw.cmd"),
+                    Triple("Linux", "gradlew", "mvnw"),
+                )) {
+                    System.setProperty("os.name", os)
+                    val gradleFile = Files.writeString(project.resolve(gradle), "wrapper")
+                    val mavenFile = Files.writeString(project.resolve(maven), "wrapper")
+                    val prefix = if (os.startsWith("Windows")) ".\\" else "./"
+                    assertEquals(BuildHint("Gradle", prefix + gradle + " classes"), ProjectBuildDetector.detect(project))
+                    Files.delete(gradleFile)
+                    assertEquals(BuildHint("Maven", prefix + maven + " package"), ProjectBuildDetector.detect(project))
+                    Files.delete(mavenFile)
+                }
+            } finally {
+                if (previous == null) System.clearProperty("os.name") else System.setProperty("os.name", previous)
             }
-        } finally {
-            if (previous == null) System.clearProperty("os.name") else System.setProperty("os.name", previous)
         }
-    }
 
     @Test
-    fun disabledExportsAndAnalysisRemainExplicitInVerboseOutput() = withProject { project ->
-        val init = CliTestProcess.run("init", "--project", project.toString())
-        assertEquals(0, init.exitCode, init.stderr)
-        val config = project.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
-        val original = Files.readString(config)
-        val yaml =
-            original.replace("graphs: { enabled: true", "graphs: { enabled: false")
-                .replace("hotspots: { enabled: true", "hotspots: { enabled: false")
-                .replace("export: { enabled: true", "export: { enabled: false")
-        Files.writeString(config, yaml)
-        val source = Files.writeString(project.resolve("App.java"), "public class App {}")
-        val output = Files.createDirectories(project.resolve("build/classes/java/main"))
-        val compiler = requireNotNull(ToolProvider.getSystemJavaCompiler())
-        assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
-        val scan =
-            CliTestProcess.run(
-                "scan",
-                "--project",
-                project.toString(),
-                "--verbose",
-                "--print-analysis-summary",
-                "--fail-on",
-                "NONE",
-            )
-        assertEquals(0, scan.exitCode, scan.stderr + scan.stdout)
-        assertTrue(scan.stdout.contains("Analysis: (none)"), scan.stdout)
-        assertTrue(scan.stdout.contains("Export dir  : (disabled)"), scan.stdout)
-        assertEquals(yaml, Files.readString(config))
-        assertFalse(Files.exists(project.resolve(".shamash/out/asm")))
-    }
+    fun disabledExportsAndAnalysisRemainExplicitInVerboseOutput() =
+        withProject { project ->
+            val init = CliTestProcess.run("init", "--project", project.toString())
+            assertEquals(0, init.exitCode, init.stderr)
+            val config = project.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
+            val original = Files.readString(config)
+            val yaml =
+                original
+                    .replace("graphs: { enabled: true", "graphs: { enabled: false")
+                    .replace("hotspots: { enabled: true", "hotspots: { enabled: false")
+                    .replace("export: { enabled: true", "export: { enabled: false")
+            Files.writeString(config, yaml)
+            val source = Files.writeString(project.resolve("App.java"), "public class App {}")
+            val output = Files.createDirectories(project.resolve("build/classes/java/main"))
+            val compiler = requireNotNull(ToolProvider.getSystemJavaCompiler())
+            assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
+            val scan =
+                CliTestProcess.run(
+                    "scan",
+                    "--project",
+                    project.toString(),
+                    "--verbose",
+                    "--print-analysis-summary",
+                    "--fail-on",
+                    "NONE",
+                )
+            assertEquals(0, scan.exitCode, scan.stderr + scan.stdout)
+            assertTrue(scan.stdout.contains("Analysis: (none)"), scan.stdout)
+            assertTrue(scan.stdout.contains("Export dir  : (disabled)"), scan.stdout)
+            assertEquals(yaml, Files.readString(config))
+            assertFalse(Files.exists(project.resolve(".shamash/out/asm")))
+        }
 
     @Test
-    fun missingConfigAndUnreadableBytecodeHaveDistinctExitCodes() = withProject { project ->
-        val missing = CliTestProcess.run("validate", "--project", project.toString())
-        assertEquals(2, missing.exitCode, missing.stderr)
-        assertTrue(missing.stderr.contains("ASM config not found"), missing.stderr)
-        val cfg = project.resolve("missing.yml")
-        val scan = CliTestProcess.run("scan", "--project", project.toString(), "--config", cfg.toString())
-        assertEquals(2, scan.exitCode, scan.stderr)
-        val init = CliTestProcess.run("init", "--project", project.toString())
-        assertEquals(0, init.exitCode, init.stderr)
-        val config = project.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
-        val original = Files.readString(config).replace("include: []", "include: [\"**/*.jar\"]")
-        Files.writeString(config, original)
-        val jar = project.resolve("lib/broken.jar")
-        Files.createDirectories(jar.parent)
-        Files.write(jar, byteArrayOf(1, 2, 3))
-        val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
-        assertEquals(3, baseline.exitCode, baseline.stderr + baseline.stdout)
-        assertTrue(baseline.stderr.contains("Failed to read jar"), baseline.stderr)
-        assertEquals(original, Files.readString(config))
-        assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
-    }
+    fun missingConfigAndUnreadableBytecodeHaveDistinctExitCodes() =
+        withProject { project ->
+            val missing = CliTestProcess.run("validate", "--project", project.toString())
+            assertEquals(2, missing.exitCode, missing.stderr)
+            assertTrue(missing.stderr.contains("ASM config not found"), missing.stderr)
+            val cfg = project.resolve("missing.yml")
+            val scan = CliTestProcess.run("scan", "--project", project.toString(), "--config", cfg.toString())
+            assertEquals(2, scan.exitCode, scan.stderr)
+            val init = CliTestProcess.run("init", "--project", project.toString())
+            assertEquals(0, init.exitCode, init.stderr)
+            val config = project.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
+            val original = Files.readString(config).replace("include: []", "include: [\"**/*.jar\"]")
+            Files.writeString(config, original)
+            val jar = project.resolve("lib/broken.jar")
+            Files.createDirectories(jar.parent)
+            Files.write(jar, byteArrayOf(1, 2, 3))
+            val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
+            assertEquals(3, baseline.exitCode, baseline.stderr + baseline.stdout)
+            assertTrue(baseline.stderr.contains("Failed to read jar"), baseline.stderr)
+            assertEquals(original, Files.readString(config))
+            assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
+        }
 
     private fun withProject(action: (Path) -> Unit) {
         val project = Files.createTempDirectory("shamash-cli-coverage-boundary")

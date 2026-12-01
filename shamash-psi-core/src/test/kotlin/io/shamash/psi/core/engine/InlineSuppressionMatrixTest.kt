@@ -30,22 +30,24 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
             }
             """.trimIndent()
         val file = myFixture.configureByText("Sample.java", source)
-        val suppressed = listOf(
-            finding(owner = null, member = "ignored", rule = "arch.other"),
-            finding(owner = "Sample", member = "ignored"),
-        )
-        val retained = listOf(
-            finding(owner = "Sample"),
-            finding(owner = "Sample", member = "absent"),
-            finding(owner = "Sample", member = "retained"),
-            finding(owner = "Sample", member = "unrelated"),
-            finding(owner = "missing", member = "absent"),
-            finding(owner = "example.", member = null),
-            finding(owner = " ", member = " "),
-            finding(owner = null, member = null, offset = -1),
-            finding(owner = null, member = null, offset = source.length + 1),
-            finding(owner = "Sample", rule = "arch.other"),
-        )
+        val suppressed =
+            listOf(
+                finding(owner = null, member = "ignored", rule = "arch.other"),
+                finding(owner = "Sample", member = "ignored"),
+            )
+        val retained =
+            listOf(
+                finding(owner = "Sample"),
+                finding(owner = "Sample", member = "absent"),
+                finding(owner = "Sample", member = "retained"),
+                finding(owner = "Sample", member = "unrelated"),
+                finding(owner = "missing", member = "absent"),
+                finding(owner = "example.", member = null),
+                finding(owner = " ", member = " "),
+                finding(owner = null, member = null, offset = -1),
+                finding(owner = null, member = null, offset = source.length + 1),
+                finding(owner = "Sample", rule = "arch.other"),
+            )
         assertEquals(retained, InlineSuppressor.apply(suppressed + retained, file))
     }
 
@@ -60,16 +62,18 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
             }
             """.trimIndent()
         val file = myFixture.configureByText("Sample.java", source)
-        val suppressed = listOf(
-            finding(owner = "Sample"),
-            finding(owner = "Sample", member = "missing"),
-            finding(member = "ignored", rule = "arch.other"),
-        )
-        val retained = listOf(
-            finding(owner = "Sample", member = "retained"),
-            finding(owner = "Sample", member = "unrelated"),
-            finding(owner = "Sample", rule = "arch.other"),
-        )
+        val suppressed =
+            listOf(
+                finding(owner = "Sample"),
+                finding(owner = "Sample", member = "missing"),
+                finding(member = "ignored", rule = "arch.other"),
+            )
+        val retained =
+            listOf(
+                finding(owner = "Sample", member = "retained"),
+                finding(owner = "Sample", member = "unrelated"),
+                finding(owner = "Sample", rule = "arch.other"),
+            )
         assertEquals(retained, InlineSuppressor.apply(suppressed + retained, file))
     }
 
@@ -88,19 +92,21 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
         val selected = source.indexOf("selected()")
         val property = source.indexOf("property =")
         val other = source.indexOf("retained()")
-        val suppressed = listOf(
-            finding(offset = selected),
-            finding(offset = selected, rule = "arch.other"),
-            finding(member = "selected", rule = "arch.other"),
-            finding(offset = property, rule = "arch.unrelated"),
-        )
-        val retained = listOf(
-            finding(offset = other),
-            finding(offset = selected, rule = "arch.file"),
-            finding(offset = other, rule = "arch.file"),
-            finding(member = "retained"),
-            finding(member = "missing"),
-        )
+        val suppressed =
+            listOf(
+                finding(offset = selected),
+                finding(offset = selected, rule = "arch.other"),
+                finding(member = "selected", rule = "arch.other"),
+                finding(offset = property, rule = "arch.unrelated"),
+            )
+        val retained =
+            listOf(
+                finding(offset = other),
+                finding(offset = selected, rule = "arch.file"),
+                finding(offset = other, rule = "arch.file"),
+                finding(member = "retained"),
+                finding(member = "missing"),
+            )
         assertEquals(retained, InlineSuppressor.apply(suppressed + retained, file))
     }
 
@@ -146,13 +152,14 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
         member: String? = null,
         offset: Int? = null,
         rule: String = "arch.rule",
-    ): Finding = Finding(
-        ruleId = rule,
-        message = "fixture",
-        filePath = "Sample",
-        severity = FindingSeverity.ERROR,
-        classFqn = owner,
-        memberName = member,
-        startOffset = offset,
-    )
+    ): Finding =
+        Finding(
+            ruleId = rule,
+            message = "fixture",
+            filePath = "Sample",
+            severity = FindingSeverity.ERROR,
+            classFqn = owner,
+            memberName = member,
+            startOffset = offset,
+        )
 }
