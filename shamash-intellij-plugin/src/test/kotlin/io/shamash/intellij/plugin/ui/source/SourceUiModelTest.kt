@@ -32,6 +32,7 @@ import io.shamash.psi.core.source.SourcePackageId
 import io.shamash.psi.core.source.SourceReference
 import io.shamash.psi.core.source.SourceRelationship
 import io.shamash.psi.core.source.SourceTarget
+import kotlin.test.assertFailsWith
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -301,6 +302,26 @@ class SourceUiModelTest {
                 .split(", ")
                 .size,
         )
+    }
+
+    @Test
+    fun treeModelRejectsInvalidChildrenAndFilteredDeclarations() {
+        val source = SourceUiModel(graph(listOf("alpha", "alpha", "beta"), listOf(0 to 2, 1 to 2)))
+        val tree = SourceExploreTreeModel(source, "T0")
+        val module = tree.getChild(tree.root, 0)
+        val pkg = tree.getChild(module, 0)
+        val visible = tree.getChild(pkg, 0)
+        val hidden = SourceSelection.Declaration(source.graph.entities.single { it.displayName == "T1" }.id)
+        assertEquals(null, tree.pathFor(hidden))
+        assertEquals(-1, tree.getIndexOfChild(pkg, hidden))
+        assertEquals(-1, tree.getIndexOfChild(pkg, "invalid"))
+        assertEquals(-1, tree.getIndexOfChild(module, visible))
+        assertEquals(-1, tree.getIndexOfChild("invalid", visible))
+        assertEquals(0, tree.getChildCount(SourceSelection.Module("missing")))
+        assertEquals(0, tree.getChildCount(SourceSelection.Package(SourcePackageId("module", "missing"))))
+        assertFailsWith<IndexOutOfBoundsException> { tree.getChild(visible, 0) }
+        val noSource = SourceExploreTreeModel(null, "")
+        assertEquals(null, noSource.pathFor(SourceSelection.Module("module")))
     }
 
     private fun graph(

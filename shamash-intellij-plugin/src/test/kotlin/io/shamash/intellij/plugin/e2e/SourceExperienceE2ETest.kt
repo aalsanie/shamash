@@ -45,6 +45,7 @@ import io.shamash.psi.core.source.SourceDependencyKind
 import io.shamash.psi.core.source.SourceEntity
 import io.shamash.psi.core.source.SourceEntityId
 import io.shamash.psi.core.source.SourceEntityKind
+import io.shamash.psi.core.source.SourceExternalReference
 import io.shamash.psi.core.source.SourceGraphAnalyzer
 import io.shamash.psi.core.source.SourcePackageId
 import io.shamash.psi.core.source.SourceReference
@@ -756,6 +757,75 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                 assertEquals(1, evidence.list.model.size)
                 direction.selectedIndex = 2
                 assertEquals(0, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testExploreExternalSamplesRemainSeparateFromInternalRelationships() {
+        val base = sampleGraph(1)
+        val node = base.entities.first().id
+        val external = SourceExternalReference(
+            node,
+            "external.Service",
+            SourceDependencyKind.TYPE,
+            SourceReference(node.fileUrl, 10, 2, 1),
+        )
+        val graph = base.copy(externalEvidence = listOf(external))
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(graph))
+                panel.tabs.selectedIndex = 1
+                val tree = panel.explore.tree
+                val model = tree.model
+                val module = model.getChild(model.root, 0)
+                val pkg = model.getChild(module, 0)
+                tree.selectionPath = TreePath(arrayOf(model.root, module, pkg))
+                assertEquals(1, panel.explore.relationList.model.size)
+                val direction =
+                    descendants(panel.explore)
+                        .filterIsInstance<JComboBox<*>>()
+                        .single { it.accessibleContext?.accessibleName == "Dependency direction" }
+                direction.selectedIndex = 2
+                val sample = panel.explore.relationList.model.getElementAt(0)
+                assertTrue(sample.sampled)
+                assertEquals("external.Service (external sample)", sample.label)
+                panel.explore.relationList.selectedIndex = 0
+                val evidence = descendants(panel.explore).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(1, evidence.list.model.size)
+                direction.selectedIndex = 1
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertEquals(0, evidence.list.model.size)
+                direction.selectedIndex = 0
+                assertEquals(1, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testPackageFilterAndGraphReplacementNeverRetainInvalidEvidence() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(sampleGraph(3)))
+                val filters = descendants(panel.findings.filterPopup).filterIsInstance<JComboBox<*>>()
+                val modules = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by IDE module" }
+                val packages = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by package" }
+                modules.selectedIndex = 1
+                packages.selectedIndex = 1
+                assertEquals(1, panel.findings.findingList.model.size)
+                val selected = panel.findings.findingList.model.getElementAt(0)
+                panel.render(presentation(sampleGraph(3)))
+                assertEquals(1, panel.findings.findingList.model.size)
+                assertEquals(selected.id, panel.findings.findingList.model.getElementAt(0).id)
+                panel.render(presentation(sampleGraph(1)))
+                assertEquals(0, panel.findings.findingList.model.size)
+                assertEquals(0, panel.findings.edgeList.model.size)
+                val evidence = descendants(panel.findings).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(0, evidence.list.model.size)
             } finally {
                 Disposer.dispose(panel)
             }
