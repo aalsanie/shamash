@@ -54,7 +54,16 @@ class CliCoverageBoundaryTest {
         val output = Files.createDirectories(project.resolve("build/classes/java/main"))
         val compiler = requireNotNull(ToolProvider.getSystemJavaCompiler())
         assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
-        val scan = CliTestProcess.run("scan", "--project", project.toString(), "--verbose", "--print-analysis-summary", "--fail-on", "NONE")
+        val scan =
+            CliTestProcess.run(
+                "scan",
+                "--project",
+                project.toString(),
+                "--verbose",
+                "--print-analysis-summary",
+                "--fail-on",
+                "NONE",
+            )
         assertEquals(0, scan.exitCode, scan.stderr + scan.stdout)
         assertTrue(scan.stdout.contains("Analysis: (none)"), scan.stdout)
         assertTrue(scan.stdout.contains("Export dir  : (disabled)"), scan.stdout)

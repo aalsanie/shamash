@@ -105,7 +105,8 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
     }
 
     fun testTextualFallbackNeverTreatsPlainTextAsSuppression() {
-        val declarations = listOf("class", "object", "interface", "enum class", "data class", "sealed class", "annotation class")
+        val declarations =
+            listOf("class", "object", "interface", "enum class", "data class", "sealed class", "annotation class")
         for (keyword in declarations) {
             val file = myFixture.configureByText("Notes.txt", "// shamash:ignore all\n$keyword Sample")
             val findings = listOf(finding(owner = "example.Sample"), finding(owner = "example.Missing"))

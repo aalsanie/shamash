@@ -81,7 +81,11 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         assertEquals(SourceEntityKind.PROPERTY, entities["Owner.extension"])
         assertEquals(SourceEntityKind.FUNCTION, entities["Owner.extend(Int)"])
         assertTrue(result.entities.all { it.packageName.isEmpty() })
-        assertTrue(entities.keys.none { it.contains("local", ignoreCase = true) || it.contains("hidden") || it.contains("anonymous") })
+        assertTrue(
+            entities.keys.none {
+                it.contains("local", ignoreCase = true) || it.contains("hidden") || it.contains("anonymous")
+            },
+        )
     }
 
     fun testUnsupportedScopeKeepsResolvedTargetsExternalAndMissingTargetsUnresolved() {
