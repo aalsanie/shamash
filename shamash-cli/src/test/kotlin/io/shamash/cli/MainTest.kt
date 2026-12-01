@@ -175,41 +175,33 @@ class MainTest {
         assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), a.toString(), b.toString()))
 
         val base = discoveryLikeConfig(maxMethods = 10)
-        val ruleLine = Regex("(?m)^  - \\{ type: metrics,.*$")
+
+        fun graphConfig(
+            name: String,
+            key: String,
+            limit: String,
+        ): String {
+            val rule = "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $limit } }"
+            return base.substringBefore("rules:\n") + "rules:\n" + rule + "\nexceptions:" +
+                base.substringAfter("\nexceptions:")
+        }
+
         for ((name, key) in listOf(
             "maxCycles" to "maxCycles",
             "maxEdgeCount" to "maxEdges",
             "maxDependencyDensity" to "maxDensity",
         )) {
             val max = if (name == "maxDependencyDensity") "0.0" else "0"
-            writeConfig(
-                tmp,
-                base.replace(
-                    ruleLine,
-                    "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $max } }",
-                ),
-            )
+            writeConfig(tmp, graphConfig(name, key, max))
             val violating = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
             assertEquals(4, violating.exitCode, diagnostics(violating))
             assertTrue(violating.stdout.contains(name), diagnostics(violating))
         }
-        writeConfig(
-            tmp,
-            base.replace(
-                ruleLine,
-                "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { maxCycles: 2 } }",
-            ),
-        )
+        writeConfig(tmp, graphConfig("maxCycles", "maxCycles", "2"))
         val allowed = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(0, allowed.exitCode, diagnostics(allowed))
 
-        writeConfig(
-            tmp,
-            base.replace(
-                ruleLine,
-                "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { max: 0 } }",
-            ),
-        )
+        writeConfig(tmp, graphConfig("maxCycles", "max", "0"))
         val invalid = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(2, invalid.exitCode, diagnostics(invalid))
         assertTrue(invalid.stderr.contains("max") || invalid.stdout.contains("max"), diagnostics(invalid))
