@@ -21,6 +21,8 @@ import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.model.Visibility
 import io.shamash.asm.core.facts.query.FactIndex
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Handle
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
 import java.nio.file.Files
@@ -179,6 +181,88 @@ class AsmFactsContractTest {
         assertTrue(array.isArray)
         assertFalse(array.isPrimitive)
         assertEquals("java.lang.String", array.fqName)
+    }
+
+    @Test
+    fun constantPoolHandlesBootstrapArgumentsAndNestedGenericTypesAreExtracted() {
+        val unit = constantsFixture()
+        val result = FactExtractor.extractResult(unit)
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        val edges = result.facts.edges
+        val expectedConstants =
+            setOf(
+                "fixture/Bootstrap" to "invokedynamic:bsm:link",
+                "fixture/Other" to "invokedynamic:arg:type",
+                "fixture/Peer" to "invokedynamic:arg:handle:call",
+                "fixture/Peer" to "ldc:handle:call",
+                "fixture/Peer" to "ldc:type",
+            )
+        assertEquals(
+            expectedConstants,
+            edges.filter { it.kind == DependencyKind.CONST_TYPE }.map { it.to.internalName to it.detail }.toSet(),
+        )
+        assertEquals(
+            setOf("fixture/Other", "fixture/Outer$Inner", "fixture/Outer", "fixture/Peer"),
+            edges.filter { it.kind == DependencyKind.GENERIC_TYPE }.map { it.to.internalName }.toSet(),
+        )
+        assertTrue(edges.none { it.to.internalName == "fixture/Constants" })
+        assertEquals(result.facts, FactExtractor.extract(unit))
+    }
+
+    @Test
+    fun truncatedClassVisitorFailurePreservesOtherUnitsAndStableDiagnostics() {
+        val unit = constantsFixture()
+        val truncated = unit.copy(bytes = unit.bytes.copyOf(unit.bytes.size - 1), originId = "truncated.class")
+        val result = FactExtractor.extractAll(sequenceOf(truncated, unit))
+        assertEquals("ClassReader.accept", result.errors.single().phase)
+        assertEquals("truncated.class", result.errors.single().originId)
+        assertEquals("fixture.Constants", result.facts.classes.single().fqName)
+        assertEquals(FactExtractor.extractResult(unit).facts, result.facts)
+        assertEquals(result, FactExtractor.extractAll(sequenceOf(unit, truncated)))
+    }
+
+    private fun constantsFixture(): BytecodeUnit {
+        val writer = ClassWriter(0)
+        val owner = "fixture/Constants"
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object", null)
+        writer.visitSource("Constants.java", null)
+        writer.visitField(
+            Opcodes.ACC_PRIVATE,
+            "nested",
+            "Ljava/util/List;",
+            "Ljava/util/List<Lfixture/Outer<Lfixture/Peer;>.Inner<Lfixture/Other;>;>;",
+            null,
+        ).visitEnd()
+        val method = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "collect", "()V", null, null)
+        val peer = Handle(Opcodes.H_INVOKESTATIC, "fixture/Peer", "call", "()V", false)
+        val self = Handle(Opcodes.H_INVOKESTATIC, owner, "collect", "()V", false)
+        val bootstrap = Handle(Opcodes.H_INVOKESTATIC, "fixture/Bootstrap", "link", "()Ljava/lang/invoke/CallSite;", false)
+        method.visitCode()
+        for (constant in listOf(
+            peer,
+            self,
+            Type.getObjectType(owner),
+            Type.getMethodType("()V"),
+            Type.getObjectType("fixture/Peer"),
+        )) {
+            method.visitLdcInsn(constant)
+            method.visitInsn(Opcodes.POP)
+        }
+        method.visitInvokeDynamicInsn(
+            "call",
+            "()V",
+            bootstrap,
+            Type.getObjectType("fixture/Other"),
+            Type.getObjectType(owner),
+            Type.getMethodType("()V"),
+            peer,
+            self,
+        )
+        method.visitInsn(Opcodes.RETURN)
+        method.visitMaxs(1, 0)
+        method.visitEnd()
+        writer.visitEnd()
+        return BytecodeUnit(writer.toByteArray(), SourceLocation(OriginKind.DIR_CLASS, "Constants.class"), "Constants.class")
     }
 
     private fun withFixture(block: (FactIndex, Path) -> Unit) {
