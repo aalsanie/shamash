@@ -232,6 +232,59 @@ class AsmEngineBoundaryTest {
         }
     }
 
+    @Test
+    fun `exception matching distinguishes missing metadata and unscoped rules`() {
+        val full =
+            Finding(
+                "raw",
+                "full",
+                "src/app/Service.java",
+                FindingSeverity.ERROR,
+                "app.Service",
+                null,
+                mapOf("classInternalName" to "app/Service", "originPath" to "build/Service.class"),
+                1,
+                2,
+            )
+        val noMetadata = full.copy(message = "no metadata", data = emptyMap())
+        val noClass = noMetadata.copy(message = "no class", classFqn = null)
+        val engine = ShamashAsmEngine(registry(rule { listOf(full, noMetadata, noClass) }))
+        val base = config().copy(rules = listOf(definition()))
+        val all = setOf("full", "no metadata", "no class")
+        val cases =
+            listOf(
+                match().copy(ruleId = " fixture.check ") to emptySet(),
+                match().copy(ruleId = "fixture.other") to all,
+                match().copy(ruleType = " fixture ") to emptySet(),
+                match().copy(ruleType = "other") to all,
+                match().copy(roles = listOf("service")) to all,
+                match().copy(roles = listOf(" ")) to all,
+                match().copy(classInternalName = "app/Service") to setOf("no metadata", "no class"),
+                match().copy(classNameRegex = "^app\\.Service$") to setOf("no class"),
+                match().copy(packageRegex = "^app$") to setOf("no class"),
+                match().copy(originPathRegex = "^src/") to setOf("full"),
+                match().copy(originPathRegex = "^build/") to setOf("no metadata", "no class"),
+                match().copy(glob = "**/Service.java") to emptySet(),
+                match().copy(
+                    ruleId = " ",
+                    ruleType = " ",
+                    ruleName = " ",
+                    classInternalName = " ",
+                    classNameRegex = " ",
+                    packageRegex = " ",
+                    originPathRegex = " ",
+                    glob = " ",
+                ) to emptySet(),
+            )
+        for ((matcher, expected) in cases) {
+            val exception = ExceptionDef("reviewed", true, matcher, "reviewed")
+            val config = base.copy(exceptions = listOf(exception))
+            val result = engine.analyze(Path.of("."), "fixture", config, FactIndex.empty())
+            assertTrue(result.isSuccess, result.errors.toString())
+            assertEquals(expected, result.findings.map { it.message }.toSet(), matcher.toString())
+        }
+    }
+
     private fun config(): ShamashAsmConfigV1 {
         val yaml =
             checkNotNull(javaClass.getResourceAsStream("/shamash/asm/schema/v1/shamash-asm.discovery.yml")).bufferedReader().use {
