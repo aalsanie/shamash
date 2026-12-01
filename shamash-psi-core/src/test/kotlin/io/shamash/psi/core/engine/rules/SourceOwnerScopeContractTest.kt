@@ -367,6 +367,38 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         val findings = evaluator.evaluate(file, facts, base, config())
         assertEquals(setOf("orphan", "orphanMethod", "UnusedNested"), findings.map { it.memberName }.toSet())
         assertEquals(setOf("field", "method", "class"), findings.map { it.data["memberKind"] }.toSet())
+        val expectedByKind = mapOf("fields" to "orphan", "methods" to "orphanMethod", "classes" to "UnusedNested")
+        for ((kind, member) in expectedByKind) {
+            val checks = expectedByKind.keys.associateWith { it == kind }
+            val selected = base.copy(params = params + ("check" to checks))
+            assertEquals(setOf(member), evaluator.evaluate(file, facts, selected, config()).map { it.memberName }.toSet())
+        }
+        val defaults = base.copy(params = params - "check")
+        assertEquals(
+            setOf("orphan", "orphanMethod"),
+            evaluator.evaluate(file, facts, defaults, config()).map { it.memberName }.toSet(),
+        )
+        val prefixParams =
+            params - "ignoreIfAnnotatedWithExact" - "ignoreIfContainingClassAnnotatedWithPrefix" +
+                mapOf(
+                    "ignoreIfAnnotatedWithPrefix" to listOf("example.Ke"),
+                    "ignoreIfContainingClassAnnotatedWithExact" to listOf("example.Keep"),
+                )
+        val prefix = base.copy(params = prefixParams)
+        assertEquals(
+            findings.map { it.memberName }.toSet(),
+            evaluator.evaluate(file, facts, prefix, config()).map { it.memberName }.toSet(),
+        )
+        val annotated = base.copy(
+            params = params - "ignoreIfAnnotatedWithExact" - "ignoreIfContainingClassAnnotatedWithPrefix",
+        )
+        val exposed = evaluator.evaluate(file, facts, annotated, config()).map { it.memberName }.toSet()
+        assertTrue(exposed.containsAll(setOf("kept", "keptMethod", "KeptNested", "ignoredField", "ignoredMethod")), exposed.toString())
+        val onlyMembers = facts.copy(classes = facts.classes.filter { it.fqName == "example.Members" })
+        assertEquals(
+            setOf("orphan", "orphanMethod"),
+            evaluator.evaluate(file, onlyMembers, base, config()).map { it.memberName }.toSet(),
+        )
         val disabled = base.copy(params = mapOf("check" to mapOf("fields" to false, "methods" to false, "classes" to false)))
         assertTrue(evaluator.evaluate(file, facts, disabled, config()).isEmpty())
         assertTrue(evaluator.evaluate(file, facts.copy(classes = emptyList()), base, config()).isEmpty())

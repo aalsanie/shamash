@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.zip.GZIPOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -201,6 +202,52 @@ class FactsCliE2ETest {
         assertTrue(selected.stdout.contains("com.example.A -> C ["), selected.stdout)
         assertFalse(selected.stdout.contains("com.example.B -> C"), selected.stdout)
         assertFalse(selected.stdout.contains("com.example.A -> com.example.B"), selected.stdout)
+    }
+
+    @Test
+    fun missingMetadataDefaultPackageAndTrimmedFiltersRemainTruthful(
+        @TempDir tmp: Path,
+    ) {
+        val path = tmp.resolve("facts.jsonl.gz")
+        val records =
+            """
+            {"recordType":"class","fqName":"A","packageName":"","visibility":"PUBLIC","originKind":"DIR_CLASS"}
+            {"recordType":"class","fqName":"other.B","packageName":"other","visibility":"PUBLIC","originKind":"DIR_CLASS"}
+            {"recordType":"class","fqName":"demo.C","packageName":"demo","role":"api","visibility":"PUBLIC","originKind":"DIR_CLASS"}
+            {"recordType":"edge","from":"A","to":"demo.C","kind":"EXTENDS","originKind":"DIR_CLASS"}
+            {"recordType":"edge","from":"other.B","to":"demo.C","kind":"EXTENDS","detail":"parent","originKind":"DIR_CLASS"}
+            {"recordType":"edge","from":"other.B","to":"A","kind":"EXTENDS","originKind":"DIR_CLASS"}
+            """.trimIndent()
+        GZIPOutputStream(Files.newOutputStream(path)).bufferedWriter().use { it.write(records) }
+        val root = CliTestProcess.run("facts", "--path", path.toString(), "--class", " A ")
+        assertEquals(0, root.exitCode, root.stderr)
+        assertTrue(root.stdout.contains("Project     : ?"), root.stdout)
+        assertTrue(root.stdout.contains("A -> demo.C [EXTENDS]"), root.stdout)
+        assertTrue(root.stdout.contains("other.B -> A [EXTENDS]"), root.stdout)
+        assertFalse(root.stdout.contains("other.B -> demo.C"), root.stdout)
+        assertTrue(root.stdout.contains("Fan-out     : 1"), root.stdout)
+        assertTrue(root.stdout.contains("Fan-in      : 1"), root.stdout)
+
+        val incoming =
+            CliTestProcess.run("facts", "--path", path.toString(), "--class", "demo.C", "--package", "demo")
+        assertEquals(0, incoming.exitCode, incoming.stderr)
+        assertTrue(incoming.stdout.contains("Role        : api"), incoming.stdout)
+        assertTrue(incoming.stdout.contains("Fan-out     : 0"), incoming.stdout)
+        assertTrue(incoming.stdout.contains("other.B -> demo.C [EXTENDS:parent]"), incoming.stdout)
+        assertFalse(incoming.stdout.contains("other.B -> A"), incoming.stdout)
+
+        val blank =
+            CliTestProcess.run(
+                "facts", "--path", path.toString(), "--class", " ", "--package", " ",
+                "--edge-from", " ", "--edge-to", " ",
+            )
+        assertEquals(0, blank.exitCode, blank.stderr)
+        assertFalse(blank.stdout.contains(" -> "), blank.stdout)
+        assertTrue(blank.stdout.contains("Classes     : 3"), blank.stdout)
+        assertTrue(blank.stdout.contains("Edges       : 3"), blank.stdout)
+        val invalid = CliTestProcess.run("facts", "--path", path.toString(), "--top", "-1")
+        assertEquals(2, invalid.exitCode, invalid.stderr)
+        assertTrue(invalid.stderr.contains("--top"), invalid.stderr)
     }
 
     private fun sampleFactsIndex(): FactIndex {

@@ -23,6 +23,7 @@ import io.shamash.asm.core.engine.rules.graph.MaxCyclesRule
 import io.shamash.asm.core.engine.rules.graph.MaxDependencyDensityRule
 import io.shamash.asm.core.engine.rules.graph.MaxEdgeCountRule
 import io.shamash.asm.core.engine.rules.origin.AllowOnlyRootRule
+import io.shamash.asm.core.engine.rules.origin.ForbiddenJarDependenciesRule
 import io.shamash.asm.core.facts.model.ClassFact
 import io.shamash.asm.core.facts.model.DependencyEdge
 import io.shamash.asm.core.facts.model.DependencyKind
@@ -188,6 +189,79 @@ class RuleContractTest {
             assertEquals(3, result.findings.size)
         } finally {
             base.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun originPairsAreDeduplicatedAndEvidenceIsBounded() {
+        val app = SourceLocation(OriginKind.JAR_ENTRY, "app.jar!/A.class", "libs/app.jar")
+        val lib = SourceLocation(OriginKind.JAR_ENTRY, "lib.jar!/B.class", "libs/lib.jar")
+        fun owner(name: String, location: SourceLocation) =
+            ClassFact(TypeRef.fromInternalName(name), 0, null, emptySet(), emptySet(), false, location)
+
+        fun edge(from: ClassFact, to: ClassFact) =
+            DependencyEdge(from.type, to.type, DependencyKind.METHOD_CALL, from.location)
+
+        val target = owner("lib/Target", lib)
+        val sources = (1..22).map { owner("app/Source$it", app) }
+        val unrelated = owner("other/Other", SourceLocation(OriginKind.DIR_CLASS, "other/Other.class"))
+        val missing = owner("missing/Missing", app)
+        val blank = owner("blank/Blank", SourceLocation(OriginKind.DIR_CLASS, ""))
+        val fallback = owner("fallback/Target", SourceLocation(OriginKind.JAR_ENTRY, "lib.jar"))
+        val edges =
+            sources.map { edge(it, target) } +
+                listOf(
+                    edge(sources.first(), target),
+                    edge(unrelated, target),
+                    edge(sources.first(), unrelated),
+                    edge(missing, target),
+                    edge(sources.first(), missing),
+                    edge(blank, target),
+                    edge(sources.first(), blank),
+                    edge(sources.first(), fallback),
+                )
+        val facts =
+            FactIndex(
+                sources + listOf(target, unrelated, blank, fallback),
+                emptyList(),
+                emptyList(),
+                edges,
+                emptyMap(),
+                emptyMap(),
+            )
+        val pair = mapOf("from" to "^app\\.jar$", "to" to "^lib\\.jar$")
+        val definition = rule("origin", "forbiddenJarDependencies", mapOf("forbid" to listOf(pair, pair)))
+        val evaluator = ForbiddenJarDependenciesRule()
+        val findings = evaluator.evaluate(facts, definition, baseConfig)
+        assertEquals(2, findings.size)
+        val grouped = findings.single { it.data["toOriginPath"] == "libs/lib.jar" }
+        assertEquals("libs/app.jar", grouped.data["fromOriginPath"])
+        assertEquals("JAR_ENTRY", grouped.data["fromOriginKind"])
+        assertEquals("true", grouped.data["examplesTruncated"])
+        assertEquals(20, grouped.data.getValue("examples").split(',').size)
+        assertEquals("app.Source1", grouped.classFqn)
+        val one = findings.single { it.data["toOriginPath"] == "lib.jar" }
+        assertEquals("app.Source1 -> fallback.Target", one.data["examples"])
+        assertEquals(null, one.data["examplesTruncated"])
+        assertEquals(findings, evaluator.evaluate(facts.copy(edges = edges.reversed()), definition, baseConfig))
+        assertTrue(evaluator.evaluate(facts.copy(edges = emptyList()), definition, baseConfig).isEmpty())
+        assertTrue(evaluator.evaluate(facts.copy(classes = emptyList()), definition, baseConfig).isEmpty())
+
+        val malformed =
+            listOf(
+                emptyMap<String, Any?>(),
+                mapOf("forbid" to "bad"),
+                mapOf("forbid" to emptyList<Any>()),
+                mapOf("forbid" to listOf(1)),
+                mapOf("forbid" to listOf(mapOf(null to 1))),
+                mapOf("forbid" to listOf(pair - "from")),
+                mapOf("forbid" to listOf(pair - "to")),
+                mapOf("forbid" to listOf(pair + ("from" to " "))),
+                mapOf("forbid" to listOf(pair + ("to" to " "))),
+                mapOf("forbid" to listOf(pair + ("from" to "["))),
+            )
+        for (params in malformed) {
+            assertTrue(evaluator.evaluate(facts, definition.copy(params = params), baseConfig).isEmpty(), params.toString())
         }
     }
 
