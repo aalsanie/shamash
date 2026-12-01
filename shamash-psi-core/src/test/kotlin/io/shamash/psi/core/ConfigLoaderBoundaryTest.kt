@@ -67,7 +67,8 @@ class ConfigLoaderBoundaryTest {
         assertEquals(mapOf("limit" to 5), cfg.rules[0].params)
         assertNull(cfg.rules[1].roles)
         assertTrue(cfg.rules[1].params.isEmpty())
-        assertEquals(listOf(LocalDate.of(2030, 1, 2), null, null), cfg.shamashExceptions.map { it.expiresOn })
+        assertEquals(listOf(LocalDate.of(2030, 1, 2), null, null),
+            cfg.shamashExceptions.map { it.expiresOn })
         assertEquals("app.Marker", cfg.shamashExceptions.first().match.hasAnnotation)
         val defaults = ConfigLoader.bindV1(base())
         assertNull(defaults.project.rootPackage)
@@ -115,16 +116,22 @@ class ConfigLoaderBoundaryTest {
         val invalidMatchers = listOf(
             null to "roles.service.match",
             "bad" to "roles.service.match",
-            emptyMap<String, Any?>() to "roles.service.match",
-            mapOf("anyOf" to "bad") to "roles.service.match.anyOf",
-            mapOf("allOf" to listOf(null)) to "roles.service.match.allOf[0]",
-            mapOf("classNameEndsWithAny" to "bad") to "roles.service.match.classNameEndsWithAny",
-            mapOf("classNameEndsWithAny" to listOf(1)) to "roles.service.match.classNameEndsWithAny[0]",
+            emptyMap<String, Any?>() to
+                    "roles.service.match",
+            mapOf("anyOf" to "bad") to
+                    "roles.service.match.anyOf",
+            mapOf("allOf" to listOf(null)) to
+                    "roles.service.match.allOf[0]",
+            mapOf("classNameEndsWithAny" to "bad") to
+                    "roles.service.match.classNameEndsWithAny",
+            mapOf("classNameEndsWithAny" to listOf(1)) to
+                    "roles.service.match.classNameEndsWithAny[0]",
             mapOf("annotation" to true) to "annotation",
         )
         for ((matcher, path) in invalidMatchers) {
             val input = base() + ("roles" to mapOf("service" to role(matcher)))
-            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(input) }.path)
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException>
+            { ConfigLoader.bindV1(input) }.path)
         }
         val invalidProject = listOf(
             (project() + ("validation" to "bad")) to "validation",
