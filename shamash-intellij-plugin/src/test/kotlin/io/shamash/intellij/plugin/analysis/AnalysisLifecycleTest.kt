@@ -328,13 +328,15 @@ class AnalysisLifecycleTest {
         assertEquals("old", lifecycle.snapshot().visibleResult?.payload)
         assertEquals(ResultRelation.PREVIOUS, lifecycle.snapshot().resultRelation)
     }
+
     @Test
     fun inconsistentCountsAndStaleRevisionsCannotPublishAsCurrent() {
-        val bad = listOf(
-            AnalysisCoverage(eligibleFiles = -1, analyzedFiles = 1),
-            AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, unresolvedOccurrences = -1),
-            AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, resolvedOccurrences = -1),
-        )
+        val bad =
+            listOf(
+                AnalysisCoverage(eligibleFiles = -1, analyzedFiles = 1),
+                AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, unresolvedOccurrences = -1),
+                AnalysisCoverage(eligibleFiles = 1, analyzedFiles = 1, resolvedOccurrences = -1),
+            )
         for (coverage in bad) {
             val lifecycle = AnalysisLifecycle<String>()
             val request = requireNotNull(lifecycle.begin())
@@ -365,5 +367,4 @@ class AnalysisLifecycleTest {
         assertFalse(lifecycle.cancel())
         assertEquals(disposed, lifecycle.snapshot())
     }
-
 }

@@ -8,13 +8,13 @@
 package io.shamash.psi.core
 
 import io.shamash.psi.core.config.ValidationSeverity
-import io.shamash.psi.core.config.schema.v1.model.Role
+import io.shamash.psi.core.config.schema.v1.model.ExceptionMatch
 import io.shamash.psi.core.config.schema.v1.model.Matcher
+import io.shamash.psi.core.config.schema.v1.model.ProjectConfigV1
+import io.shamash.psi.core.config.schema.v1.model.Role
+import io.shamash.psi.core.config.schema.v1.model.RuleDef
 import io.shamash.psi.core.config.schema.v1.model.RuleKey
 import io.shamash.psi.core.config.schema.v1.model.RuleScope
-import io.shamash.psi.core.config.schema.v1.model.ExceptionMatch
-import io.shamash.psi.core.config.schema.v1.model.ProjectConfigV1
-import io.shamash.psi.core.config.schema.v1.model.RuleDef
 import io.shamash.psi.core.config.schema.v1.model.Severity
 import io.shamash.psi.core.config.schema.v1.model.ShamashException
 import io.shamash.psi.core.config.schema.v1.model.ShamashPsiConfigV1
@@ -176,31 +176,63 @@ class ConfigSemanticValidatorV1Test {
 
     @Test
     fun invalidScopesAndExceptionsReportTheirOwnPaths() {
-        val badScope = RuleScope(
-            listOf("missing"), listOf("missing"), listOf("["), listOf("["), listOf(" "), listOf(" "),
-        )
+        val badScope =
+            RuleScope(
+                listOf("missing"),
+                listOf("missing"),
+                listOf("["),
+                listOf("["),
+                listOf(" "),
+                listOf(" "),
+            )
         val rule = RuleDef(" ", " ", listOf(" ", "unknown", "unknown"), false, Severity.WARNING, badScope, emptyMap())
         val empty = ExceptionMatch(null, null, null, null, null, null, null, null)
-        val invalid = empty.copy(fileGlob = " ", packageRegex = "[", classNameRegex = "[", methodNameRegex = "[",
-            fieldNameRegex = "[", role = "missing")
-        val config = minimalConfig(UnknownRulePolicyV1.ERROR, listOf(rule)).copy(
-            shamashExceptions = listOf(
-                ShamashException(" ", " ", null, empty, emptyList()),
-                ShamashException("bad", "reason", null, invalid, listOf(" ", "*", "ALL")),
-            ),
-        )
+        val invalid =
+            empty.copy(
+                fileGlob = " ",
+                packageRegex = "[",
+                classNameRegex = "[",
+                methodNameRegex = "[",
+                fieldNameRegex = "[",
+                role = "missing",
+            )
+        val config =
+            minimalConfig(UnknownRulePolicyV1.ERROR, listOf(rule)).copy(
+                shamashExceptions =
+                    listOf(
+                        ShamashException(" ", " ", null, empty, emptyList()),
+                        ShamashException("bad", "reason", null, invalid, listOf(" ", "*", "ALL")),
+                    ),
+            )
         val errors = ConfigSemanticValidatorV1.validateSemantic(config)
-        val expected = setOf(
-            "rules[0].type", "rules[0].name", "rules[0].roles[0]", "rules[0].roles[1]", "rules[0].roles[2]", "rules[0]",
-            "rules[0].scope.includeRoles[0]", "rules[0].scope.excludeRoles[0]", "rules[0].scope.includePackages[0]",
+        val expected =
+            setOf(
+                "rules[0].type",
+                "rules[0].name",
+                "rules[0].roles[0]",
+                "rules[0].roles[1]",
+                "rules[0].roles[2]",
+                "rules[0]",
+                "rules[0].scope.includeRoles[0]",
+                "rules[0].scope.excludeRoles[0]",
+                "rules[0].scope.includePackages[0]",
                 "rules[0].scope.excludePackages[0]",
-            "rules[0].scope.includeGlobs[0]", "rules[0].scope.excludeGlobs[0]", "exceptions[0].id",
-                "exceptions[0].reason", "exceptions[0].suppress", "exceptions[0].match",
-            "exceptions[1].suppress", "exceptions[1].suppress[1]", "exceptions[1].suppress[2]",
-                "exceptions[1].match.fileGlob", "exceptions[1].match.packageRegex",
-            "exceptions[1].match.classNameRegex", "exceptions[1].match.methodNameRegex",
-                "exceptions[1].match.fieldNameRegex", "exceptions[1].match.role",
-        )
+                "rules[0].scope.includeGlobs[0]",
+                "rules[0].scope.excludeGlobs[0]",
+                "exceptions[0].id",
+                "exceptions[0].reason",
+                "exceptions[0].suppress",
+                "exceptions[0].match",
+                "exceptions[1].suppress",
+                "exceptions[1].suppress[1]",
+                "exceptions[1].suppress[2]",
+                "exceptions[1].match.fileGlob",
+                "exceptions[1].match.packageRegex",
+                "exceptions[1].match.classNameRegex",
+                "exceptions[1].match.methodNameRegex",
+                "exceptions[1].match.fieldNameRegex",
+                "exceptions[1].match.role",
+            )
         assertEquals(expected, errors.map { it.path }.toSet())
         assertTrue(errors.all { it.severity == ValidationSeverity.ERROR })
         assertEquals("version", ConfigSemanticValidatorV1.validateSemantic(config.copy(version = 2)).single().path)

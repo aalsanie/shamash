@@ -109,16 +109,28 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
             }
             """.trimIndent()
         val file = myFixture.configureByText("Second.java", source)
-        fun finding(rule: String, member: String, offset: Int?) =
-            Finding(ruleId = rule, message = member, filePath = "Second.java", severity = FindingSeverity.ERROR,
-                classFqn = "Second", memberName = member, startOffset = offset)
-        val findings = listOf(
-            finding("arch.one", "distant", null),
-            finding("arch.two", "distant", null),
-            finding("arch.other", "near", null),
-            finding("arch.other", "distant", null),
-            finding("arch.other", "missing", source.indexOf("class First")),
+
+        fun finding(
+            rule: String,
+            member: String,
+            offset: Int?,
+        ) = Finding(
+            ruleId = rule,
+            message = member,
+            filePath = "Second.java",
+            severity = FindingSeverity.ERROR,
+            classFqn = "Second",
+            memberName = member,
+            startOffset = offset,
         )
+        val findings =
+            listOf(
+                finding("arch.one", "distant", null),
+                finding("arch.two", "distant", null),
+                finding("arch.other", "near", null),
+                finding("arch.other", "distant", null),
+                finding("arch.other", "missing", source.indexOf("class First")),
+            )
         assertEquals(listOf(findings[3], findings[4]), InlineSuppressor.apply(findings, file))
         assertEquals(emptyList<Finding>(), InlineSuppressor.apply(emptyList(), file))
     }
@@ -136,15 +148,25 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
             }
             """.trimIndent()
         val file = myFixture.configureByText("Example.java", source)
-        fun finding(rule: String, name: String) =
-            Finding(ruleId = rule, message = name, filePath = "Example.java", severity = FindingSeverity.ERROR,
-                classFqn = "Example", memberName = name)
-        val findings = listOf(
-            finding("arch.rule", "ignored"),
-            finding("arch.other", "ignored"),
-            finding("arch.other", "ignoredField"),
-            finding("arch.rule", "retained"),
+
+        fun finding(
+            rule: String,
+            name: String,
+        ) = Finding(
+            ruleId = rule,
+            message = name,
+            filePath = "Example.java",
+            severity = FindingSeverity.ERROR,
+            classFqn = "Example",
+            memberName = name,
         )
+        val findings =
+            listOf(
+                finding("arch.rule", "ignored"),
+                finding("arch.other", "ignored"),
+                finding("arch.other", "ignoredField"),
+                finding("arch.rule", "retained"),
+            )
         assertEquals(listOf(findings[1], findings[3]), InlineSuppressor.apply(findings, file))
     }
 

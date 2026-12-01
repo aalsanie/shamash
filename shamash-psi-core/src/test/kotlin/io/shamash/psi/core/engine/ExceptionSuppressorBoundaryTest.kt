@@ -26,39 +26,46 @@ import kotlin.test.assertTrue
 class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
     fun testAllConfiguredMatchersMustAgreeAndExpiredExceptionsDoNotSuppress() {
         val file = myFixture.addFileToProject("demo/Service.java", "package demo; class Service { void work() {} }")
-        val finding = Finding(
-            ruleId = "fixture.rule.service",
-            message = "reviewed finding",
-            filePath = file.virtualFile.path,
-            severity = FindingSeverity.WARNING,
-            classFqn = "demo.Service",
-            memberName = "work",
-        )
-        val index = ProjectRoleIndexSnapshot(
-            mapOf("service" to setOf("demo.Service")),
-            mapOf("demo.Service" to "service"),
-            mapOf("demo.Service" to setOf("demo.Keep")),
-            mapOf("demo.Service" to file.virtualFile.path),
-        )
+        val finding =
+            Finding(
+                ruleId = "fixture.rule.service",
+                message = "reviewed finding",
+                filePath = file.virtualFile.path,
+                severity = FindingSeverity.WARNING,
+                classFqn = "demo.Service",
+                memberName = "work",
+            )
+        val index =
+            ProjectRoleIndexSnapshot(
+                mapOf("service" to setOf("demo.Service")),
+                mapOf("demo.Service" to "service"),
+                mapOf("demo.Service" to setOf("demo.Keep")),
+                mapOf("demo.Service" to file.virtualFile.path),
+            )
         val match = ExceptionMatch("**/Service.java", "^demo$", "^Service$", "^work$", "^work$", "demo.Keep", null, "service")
         val exception = ShamashException("reviewed", "intentional", LocalDate.MAX, match, listOf(finding.ruleId))
-        fun apply(ex: ShamashException, f: Finding = finding, roles: ProjectRoleIndexSnapshot = index): List<Finding> =
-            ExceptionSuppressor.apply(listOf(f), config(listOf(ex)), roles, file)
+
+        fun apply(
+            ex: ShamashException,
+            f: Finding = finding,
+            roles: ProjectRoleIndexSnapshot = index,
+        ): List<Finding> = ExceptionSuppressor.apply(listOf(f), config(listOf(ex)), roles, file)
         assertTrue(apply(exception).isEmpty())
         assertTrue(apply(exception.copy(expiresOn = null)).isEmpty())
         assertTrue(apply(exception.copy(match = match.copy(hasAnnotation = null, hasAnnotationPrefix = "demo."))).isEmpty())
         assertEquals(listOf(finding), apply(exception.copy(expiresOn = LocalDate.MIN)))
         assertEquals(listOf(finding), apply(exception.copy(suppress = listOf("unrelated"))))
-        val mismatches = listOf(
-            match.copy(fileGlob = "**/Missing.java"),
-            match.copy(role = "other"),
-            match.copy(packageRegex = "^outside$"),
-            match.copy(classNameRegex = "^Other$"),
-            match.copy(methodNameRegex = "^other$"),
-            match.copy(fieldNameRegex = "^other$"),
-            match.copy(hasAnnotation = "demo.Missing"),
-            match.copy(hasAnnotation = null, hasAnnotationPrefix = "outside."),
-        )
+        val mismatches =
+            listOf(
+                match.copy(fileGlob = "**/Missing.java"),
+                match.copy(role = "other"),
+                match.copy(packageRegex = "^outside$"),
+                match.copy(classNameRegex = "^Other$"),
+                match.copy(methodNameRegex = "^other$"),
+                match.copy(fieldNameRegex = "^other$"),
+                match.copy(hasAnnotation = "demo.Missing"),
+                match.copy(hasAnnotation = null, hasAnnotationPrefix = "outside."),
+            )
         for (mismatch in mismatches) {
             assertEquals(listOf(finding), apply(exception.copy(match = mismatch)), mismatch.toString())
         }
@@ -73,23 +80,25 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
     }
 
     fun testMemberAnnotationMatchesMethodOrFieldButNotUnannotatedMember() {
-        val file = myFixture.addFileToProject(
-            "demo/Annotated.java",
-            """
-            package demo;
-            @interface Keep {}
-            class Annotated {
-                @Keep int markedField;
-                @Keep void markedMethod() {}
-                int unmarkedField;
-                void unmarkedMethod() {}
-            }
-            """.trimIndent(),
-        )
+        val file =
+            myFixture.addFileToProject(
+                "demo/Annotated.java",
+                """
+                package demo;
+                @interface Keep {}
+                class Annotated {
+                    @Keep int markedField;
+                    @Keep void markedMethod() {}
+                    int unmarkedField;
+                    void unmarkedMethod() {}
+                }
+                """.trimIndent(),
+            )
         val index = ProjectRoleIndexSnapshot(emptyMap(), emptyMap(), mapOf("demo.Annotated" to emptySet()), emptyMap())
-        val findings = listOf("markedField", "markedMethod", "unmarkedField", "unmarkedMethod").map {
-            Finding("fixture.rule", it, file.virtualFile.path, FindingSeverity.ERROR, "demo.Annotated", it)
-        }
+        val findings =
+            listOf("markedField", "markedMethod", "unmarkedField", "unmarkedMethod").map {
+                Finding("fixture.rule", it, file.virtualFile.path, FindingSeverity.ERROR, "demo.Annotated", it)
+            }
         for (match in listOf(emptyMatch().copy(hasAnnotation = "demo.Keep"), emptyMatch().copy(hasAnnotationPrefix = "demo."))) {
             val exception = ShamashException("reviewed", "intentional", null, match, listOf("fixture.rule"))
             val retained = ExceptionSuppressor.apply(findings, config(listOf(exception)), index, file)
