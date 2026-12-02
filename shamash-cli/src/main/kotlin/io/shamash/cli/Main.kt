@@ -77,8 +77,8 @@ internal fun executeCli(
         return ExitCode.CONFIG_ERROR.code
     }
 
-    val invoked = commands.firstOrNull { it.wasInvoked }
-    return (invoked?.exitCode ?: ExitCode.OK).code
+    val invoked = commands.firstOrNull { it.wasInvoked } ?: return ExitCode.OK.code
+    return invoked.exitCode.code
 }
 
 private object Console {

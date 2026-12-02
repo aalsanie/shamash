@@ -21,6 +21,27 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
+    fun testConstructorDefaultsPreserveInvalidConfigurationHandling() {
+        val runners =
+            listOf(
+                ShamashProjectScanRunner(engine = io.shamash.psi.core.engine.ShamashPsiEngine()),
+                ShamashProjectScanRunner(exportService = io.shamash.export.service.ShamashReportExportService()),
+            )
+        for (runner in runners) {
+            val result =
+                runner.scanProject(
+                    project,
+                    "version: [".reader(),
+                    ShamashScanOptions.ide("test"),
+                    EmptyProgressIndicator(),
+                )
+            assertFalse(result.isComplete)
+            assertTrue(result.configErrors.isNotEmpty())
+            assertTrue(result.findings.isEmpty())
+            assertNull(result.exportedReport)
+        }
+    }
+
     fun testInvalidConfigurationDoesNotScanOrPublish() {
         val result =
             ShamashProjectScanRunner().scanProject(

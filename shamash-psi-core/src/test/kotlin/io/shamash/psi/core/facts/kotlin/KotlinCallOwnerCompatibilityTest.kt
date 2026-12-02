@@ -12,16 +12,37 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class KotlinCallOwnerCompatibilityTest {
+    private val resolver = KotlinAnalysisCallOwnerResolver
+    private val extractSymbol =
+        resolver.javaClass.getDeclaredMethod("extractSymbolReflectively", Any::class.java).apply { isAccessible = true }
+    private val ownerFromSymbol =
+        resolver.javaClass.getDeclaredMethod("ownerFqnFromSymbol", Any::class.java).apply { isAccessible = true }
+    private val invokeNoArg =
+        resolver.javaClass.getDeclaredMethod("invokeNoArg", Any::class.java, String::class.java).apply { isAccessible = true }
+
+    private fun ownerOfCall(call: Any): String? {
+        val symbol = extractSymbol.invoke(resolver, call) ?: return null
+        return ownerFromSymbol.invoke(resolver, symbol) as String?
+    }
+
+    private fun callInfoMember(info: Any, name: String): Any? = invokeNoArg.invoke(resolver, info, name)
+
     @Test
-    fun selectsFirstUsableCallShapeAndResolvesDirectSymbol() {
+    fun readsCompatibleCallInfoMembersAndResolvesTheirSymbols() {
         val first = DirectCall(ContainingClass(ClassId(FqName("demo.First"))))
         val second = DirectCall(ContainingClass(ClassId(FqName("demo.Second"))))
-        assertEquals("demo.First", KotlinCallOwnerCompatibility.ownerFqn(CallInfo(first, second, second)))
-        assertEquals("demo.Second", KotlinCallOwnerCompatibility.ownerFqn(CallInfo(Any(), second, first)))
-        assertEquals("demo.First", KotlinCallOwnerCompatibility.ownerFqn(CallInfo(null, null, first)))
-        assertEquals("demo.First", KotlinCallOwnerCompatibility.ownerFqn(first))
-        assertEquals("demo.First", KotlinCallOwnerCompatibility.ownerFqn(ThrowingFunctionCall(first)))
-        assertEquals("demo.First", KotlinCallOwnerCompatibility.ownerFqn(OverloadedFunctionCall(first)))
+        val info = CallInfo(first, second, second)
+        assertEquals(first, callInfoMember(info, "singleFunctionCallOrNull"))
+        assertEquals(second, callInfoMember(info, "singleConstructorCallOrNull"))
+        assertEquals(second, callInfoMember(info, "singleCallOrNull"))
+        assertNull(callInfoMember(info, "unknown"))
+        assertNull(callInfoMember(CallInfo(null, null, null), "singleCallOrNull"))
+        assertNull(callInfoMember(ThrowingFunctionCall(first), "singleFunctionCallOrNull"))
+        assertEquals(first, callInfoMember(ThrowingFunctionCall(first), "singleConstructorCallOrNull"))
+        assertNull(callInfoMember(OverloadedFunctionCall(first), "singleFunctionCallOrNull"))
+        assertEquals(first, callInfoMember(OverloadedFunctionCall(first), "singleCallOrNull"))
+        assertEquals("demo.First", ownerOfCall(first))
+        assertEquals("demo.Second", ownerOfCall(second))
     }
 
     @Test
@@ -29,11 +50,11 @@ class KotlinCallOwnerCompatibilityTest {
         val classId = ClassId(FqName("demo.Owner"))
         val callable = CallableOwner(OwnerId(classId), null)
         val declaration = CallableOwner(OwnerId(null), OwnerId(classId))
-        assertEquals("demo.Owner", KotlinCallOwnerCompatibility.ownerFqn(PartialCall(DirectCall(callable))))
-        assertEquals("demo.Owner", KotlinCallOwnerCompatibility.ownerFqn(DirectCall(declaration)))
-        assertEquals("demo.Owner", KotlinCallOwnerCompatibility.ownerFqn(ThrowingDirectCall(DirectCall(declaration))))
-        assertEquals("demo.Owner", KotlinCallOwnerCompatibility.ownerFqn(DirectCall(ThrowingContainingClass(OwnerId(classId)))))
-        assertEquals("demo.Owner", KotlinCallOwnerCompatibility.ownerFqn(DirectCall(ThrowingCallableId(OwnerId(classId)))))
+        assertEquals("demo.Owner", ownerOfCall(PartialCall(DirectCall(callable))))
+        assertEquals("demo.Owner", ownerOfCall(DirectCall(declaration)))
+        assertEquals("demo.Owner", ownerOfCall(ThrowingDirectCall(DirectCall(declaration))))
+        assertEquals("demo.Owner", ownerOfCall(DirectCall(ThrowingContainingClass(OwnerId(classId)))))
+        assertEquals("demo.Owner", ownerOfCall(DirectCall(ThrowingCallableId(OwnerId(classId)))))
     }
 
     @Test
@@ -63,16 +84,16 @@ class KotlinCallOwnerCompatibilityTest {
                 PartialCall(OverloadedSymbol()),
             )
         for (candidate in cases) {
-            assertNull(KotlinCallOwnerCompatibility.ownerFqn(candidate), candidate.javaClass.name)
+            assertNull(ownerOfCall(candidate), candidate.javaClass.name)
         }
     }
 
     @Test
     fun declarationFallbackWorksWithoutCallableClassMetadata() {
         val symbol = CallableOwner(OwnerId(null), OwnerId(ClassId(FqName("demo.Declaration"))))
-        assertEquals("demo.Declaration", KotlinCallOwnerCompatibility.ownerFqn(DirectCall(symbol)))
-        assertNull(KotlinCallOwnerCompatibility.ownerFqn(DirectCall(CallableOwner(OwnerId(null), Any()))))
-        assertNull(KotlinCallOwnerCompatibility.ownerFqn(DirectCall(CallableOwner(OwnerId(null), OwnerId(ClassId(null))))))
+        assertEquals("demo.Declaration", ownerOfCall(DirectCall(symbol)))
+        assertNull(ownerOfCall(DirectCall(CallableOwner(OwnerId(null), Any()))))
+        assertNull(ownerOfCall(DirectCall(CallableOwner(OwnerId(null), OwnerId(ClassId(null))))))
     }
 
     @Test
