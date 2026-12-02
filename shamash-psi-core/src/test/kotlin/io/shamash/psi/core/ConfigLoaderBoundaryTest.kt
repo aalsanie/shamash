@@ -156,6 +156,23 @@ class ConfigLoaderBoundaryTest {
         assertInvalid(base() + ("exceptions" to "bad"), "exceptions")
     }
 
+    @Test
+    fun missingNestedRequiredValuesAndNullMapEntriesRemainExplicit() {
+        val automatic = ConfigLoader.bindV1(withProjectValue("rootPackage", mapOf("mode" to "AUTO")))
+        assertEquals(RootPackageModeV1.AUTO, automatic.project.rootPackage?.mode)
+        assertEquals("", automatic.project.rootPackage?.value)
+        assertInvalid(base() + ("roles" to mapOf("service" to null)), "roles.service")
+        assertInvalid(
+            base() + ("roles" to mapOf("service" to (role(mapOf("annotation" to "app.Marker")) - "match"))),
+            "roles.service.match",
+        )
+        assertInvalid(base() + ("exceptions" to listOf(null)), "exceptions[0]")
+        assertInvalid(base() + ("rules" to listOf(rule() - "type")), "rules[0].type")
+        val params = mapOf<Any?, Any?>(null to "value", 17 to true)
+        val bound = ConfigLoader.bindV1(base() + ("rules" to listOf(rule() + ("params" to params))))
+        assertEquals(mapOf("null" to "value", "17" to true), bound.rules.single().params)
+    }
+
     private fun assertInvalid(
         input: Any?,
         path: String,

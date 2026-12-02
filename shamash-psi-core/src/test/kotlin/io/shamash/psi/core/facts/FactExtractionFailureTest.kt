@@ -325,6 +325,148 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         }
     }
 
+    fun testUnqualifiedDeclarationsAndOrphanMembersDoNotInventOwners() {
+        withJavaPsiFallback {
+            val backing = source()
+            val owner = backing.classes.single()
+            val unqualified = object : PsiClass by owner {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getQualifiedName(): String? = null
+            }
+            val field = owner.fields.single()
+            val orphanField = object : PsiField by field {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getContainingClass(): PsiClass? = null
+            }
+            val method = owner.methods.single()
+            val orphanMethod = object : PsiMethod by method {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getContainingClass(): PsiClass? = null
+            }
+            val localField = object : PsiField by field {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getContainingClass(): PsiClass = unqualified
+            }
+            val localMethod = object : PsiMethod by method {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getContainingClass(): PsiClass = unqualified
+            }
+            val file = object : PsiFile by backing {
+                override fun accept(visitor: PsiElementVisitor) {
+                    val java = visitor as JavaElementVisitor
+                    java.visitClass(unqualified)
+                    java.visitField(orphanField)
+                    java.visitMethod(orphanMethod)
+                    java.visitField(localField)
+                    java.visitMethod(localMethod)
+                    backing.accept(visitor)
+                }
+            }
+            val result = FactExtractor.extractResult(file)
+            assertFalse(result.hasErrors, result.errors.toString())
+            assertEquals(listOf("matrix.Owner"), result.facts.classes.map { it.fqName })
+            assertEquals(listOf("count"), result.facts.fields.map { it.name })
+            assertEquals(listOf("run"), result.facts.methods.map { it.name })
+        }
+    }
+
+    fun testUnavailableClassNameAndModifiersRetainQualifiedIdentity() {
+        withJavaPsiFallback {
+            val backing = source()
+            val owner = backing.classes.single()
+            val declaration = object : PsiClass by owner {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getName(): String? = null
+                override fun getModifierList(): com.intellij.psi.PsiModifierList? = null
+            }
+            val field = owner.fields.single()
+            val wrappedField = object : PsiField by field {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+                override fun getModifierList(): com.intellij.psi.PsiModifierList? = null
+            }
+            val file = object : PsiFile by backing {
+                override fun accept(visitor: PsiElementVisitor) {
+                    val java = visitor as JavaElementVisitor
+                    java.visitClass(declaration)
+                    java.visitField(wrappedField)
+                }
+            }
+            val result = FactExtractor.extractResult(file)
+            assertFalse(result.hasErrors, result.errors.toString())
+            val clazz = result.facts.classes.single()
+            assertEquals("matrix.Owner", clazz.fqName)
+            assertEquals("Owner", clazz.simpleName)
+            assertTrue(clazz.annotationsFqns.isEmpty())
+            assertTrue(result.facts.fields.single().annotationsFqns.isEmpty())
+        }
+    }
+
+    fun testVirtualFileLookupFailureDoesNotDiscardOtherwiseValidFacts() {
+        withJavaPsiFallback {
+            val backing = source()
+            var first = true
+            val file = object : PsiFile by backing {
+                override fun getVirtualFile(): com.intellij.openapi.vfs.VirtualFile? {
+                    if (first) {
+                        first = false
+                        throw IllegalStateException("file identity unavailable")
+                    }
+                    return backing.virtualFile
+                }
+            }
+            val result = FactExtractor.extractResult(file)
+            assertFalse(result.hasErrors, result.errors.toString())
+            assertEquals(listOf("matrix.Owner"), result.facts.classes.map { it.fqName })
+            assertSame(result, FactExtractor.extractResult(file))
+        }
+    }
+
+    fun testEnginePropagatesCancellationAndPreservesPartialExtractionDiagnostics() {
+        withJavaPsiFallback {
+            val backing = source()
+            val base = io.shamash.psi.core.config.SchemaResources.openReferenceYaml().reader().use {
+                requireNotNull(io.shamash.psi.core.config.ConfigValidation.loadAndValidateV1(it).config)
+            }.copy(rules = emptyList(), roles = emptyMap(), shamashExceptions = emptyList())
+            val engine = io.shamash.psi.core.engine.ShamashPsiEngine()
+            var cancel = false
+            val file = object : PsiFile by backing {
+                override fun accept(visitor: PsiElementVisitor) {
+                    if (cancel) throw ProcessCanceledException()
+                    throw IllegalStateException("unavailable traversal")
+                }
+            }
+            val result = engine.analyzeFileResult(file, base)
+            assertTrue(result.hasErrors)
+            assertTrue(result.findings.isEmpty())
+            assertEquals("facts:computeFacts", result.errors.single().phase)
+            assertEquals("unavailable traversal", result.errors.single().message)
+            assertFailsWith<IllegalStateException> { engine.analyzeFile(file, base) }
+            cancel = true
+            assertFailsWith<ProcessCanceledException> { engine.analyzeFileResult(file, base) }
+        }
+    }
+
+    fun testInlineSuppressionCancellationPropagatesWithoutPublishingFindings() {
+        withJavaPsiFallback {
+            val backing = source()
+            val base = io.shamash.psi.core.config.SchemaResources.openReferenceYaml().reader().use {
+                requireNotNull(io.shamash.psi.core.config.ConfigValidation.loadAndValidateV1(it).config)
+            }
+            val rule = io.shamash.psi.core.config.schema.v1.model.RuleDef(
+                "naming", "bannedSuffixes", null, true,
+                io.shamash.psi.core.config.schema.v1.model.Severity.ERROR, null,
+                mapOf("banned" to listOf("Owner")),
+            )
+            val config = base.copy(rules = listOf(rule), roles = emptyMap(), shamashExceptions = emptyList())
+            val file = object : PsiFile by backing {
+                override fun getText(): String = throw ProcessCanceledException()
+            }
+            assertFailsWith<ProcessCanceledException> {
+                io.shamash.psi.core.engine.ShamashPsiEngine().analyzeFileResult(file, config)
+            }
+        }
+    }
+
     private fun source(): PsiJavaFile =
         myFixture.configureByText(
             "Owner.java",

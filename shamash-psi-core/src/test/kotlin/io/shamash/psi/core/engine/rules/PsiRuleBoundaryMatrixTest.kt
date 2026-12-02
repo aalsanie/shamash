@@ -104,6 +104,42 @@ class PsiRuleBoundaryMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         }
     }
 
+    fun testBlankSuffixesAndUnclassifiedRoleFilters() {
+        val file = myFixture.configureByText("Sample.java", "class Sample {}")
+        val evaluator = NamingBannedSuffixesRule()
+        val empty = rule("naming", "bannedSuffixes", mapOf("banned" to listOf(" ")))
+        assertTrue(evaluator.evaluate(file, facts(), empty, config()).isEmpty())
+        val base = empty.copy(params = mapOf("banned" to listOf("Action"), "applyToRoles" to listOf(" ")))
+        assertEquals(3, evaluator.evaluate(file, facts(), base, config()).size)
+        val unmatched = base.copy(params = base.params + ("applyToRoles" to listOf("missing")))
+        assertTrue(evaluator.evaluate(file, facts(), unmatched, config()).isEmpty())
+    }
+
+    fun testMethodCountAtLimitIsNotViolation() {
+        val file = myFixture.configureByText("Sample.java", "class Sample {}")
+        val facts = facts().copy(methods = listOf(method("example.ApiAction", "open", Visibility.PUBLIC)))
+        val evaluator = MetricsMaxMethodsByRoleRule()
+        val base = rule("metrics", "maxMethodsByRole", mapOf("limits" to mapOf("api" to 1)))
+        assertTrue(evaluator.evaluate(file, facts, base, config()).isEmpty())
+        val strict = base.copy(params = mapOf("limits" to mapOf(" api " to 0)))
+        assertEquals("1", evaluator.evaluate(file, facts, strict, config()).single().data["actual"])
+    }
+
+    fun testRootPackageHeaderUsesFileNameFallbackAndCrLfOffsets() {
+        val backing = myFixture.configureByText("Sample.java", "package outside; class Sample {}")
+        val header = "/* header */\r\n// header\r\npackage outside;\r\nclass Sample {}"
+        val file = object : com.intellij.psi.PsiFile by backing {
+            override fun getVirtualFile(): com.intellij.openapi.vfs.VirtualFile? = null
+            override fun getText(): String = header
+        }
+        val rule = rule("packages", "rootPackage", mapOf("mode" to "EXPLICIT", "value" to "example"))
+        val finding = PackagesRootPackageRule().evaluate(file, facts(), rule, config()).single()
+        assertEquals("Sample.java", finding.filePath)
+        assertEquals(header.indexOf("package "), finding.startOffset)
+        assertEquals(header.indexOf("package ") + "package".length, finding.endOffset)
+        assertEquals("outside", finding.data["package"])
+    }
+
     private fun facts(): FactsIndex {
         val classes =
             listOf("ApiAction", "OtherAction", "FreeAction").map {
