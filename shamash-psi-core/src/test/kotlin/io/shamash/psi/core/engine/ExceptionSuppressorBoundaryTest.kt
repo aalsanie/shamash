@@ -106,6 +106,36 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
         }
     }
 
+    fun testWildcardRulesAndClassAnnotationWithoutMemberName() {
+        val file = myFixture.addFileToProject("demo/Owner.java", "package demo; class Owner {}")
+        val finding = Finding("fixture.rule", "finding", file.virtualFile.path, FindingSeverity.ERROR, "demo.Owner")
+        val index = ProjectRoleIndexSnapshot(
+            emptyMap(), emptyMap(), mapOf("demo.Owner" to setOf("demo.Keep")), emptyMap(),
+        )
+        val match = emptyMatch().copy(hasAnnotationPrefix = "demo.")
+        for (wildcard in listOf("*", "all")) {
+            val exception = ShamashException("reviewed", "intentional", LocalDate.now(), match, listOf(wildcard))
+            assertTrue(ExceptionSuppressor.apply(listOf(finding), config(listOf(exception)), index, file).isEmpty())
+        }
+        val mismatch = ShamashException("reviewed", "intentional", null, match.copy(hasAnnotationPrefix = "other."), listOf("*"))
+        assertEquals(listOf(finding), ExceptionSuppressor.apply(listOf(finding), config(listOf(mismatch)), index, file))
+        val unknown = finding.copy(classFqn = null)
+        val exception = mismatch.copy(match = match)
+        assertEquals(listOf(unknown), ExceptionSuppressor.apply(listOf(unknown), config(listOf(exception)), index, file))
+    }
+
+    fun testRelativeFileGlobOnlyMatchesWithinProjectBasePath() {
+        val file = myFixture.addFileToProject("demo/Owner.java", "package demo; class Owner {}")
+        val index = ProjectRoleIndexSnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap())
+        val base = requireNotNull(project.basePath).replace('\\', '/')
+        val finding = Finding("fixture.rule", "finding", "$base/demo/Owner.java", FindingSeverity.ERROR, "demo.Owner")
+        val match = emptyMatch().copy(fileGlob = "demo/Owner.java")
+        val exception = ShamashException("reviewed", "intentional", null, match, listOf("*"))
+        assertTrue(ExceptionSuppressor.apply(listOf(finding), config(listOf(exception)), index, file).isEmpty())
+        val outside = finding.copy(filePath = "$base-other/demo/Owner.java")
+        assertEquals(listOf(outside), ExceptionSuppressor.apply(listOf(outside), config(listOf(exception)), index, file))
+    }
+
     private fun emptyMatch(): ExceptionMatch = ExceptionMatch(null, null, null, null, null, null, null, null)
 
     private fun config(exceptions: List<ShamashException>): ShamashPsiConfigV1 =

@@ -38,6 +38,45 @@ class ShamashProjectScanRunnerResultTest {
     }
 
     @Test
+    fun scanOptionsRejectInvalidMetadataAndRetainExplicitTimestamp() {
+        val baseline = io.shamash.artifacts.baseline.BaselineConfig.OFF
+        val options = io.shamash.psi.core.scan.ShamashScanOptions(
+            exportReports = false,
+            baseline = baseline,
+            toolName = "Fixture",
+            toolVersion = "1",
+            generatedAtEpochMillis = 123L,
+        )
+        kotlin.test.assertEquals(123L, options.generatedAtEpochMillis)
+        kotlin.test.assertEquals("Fixture", options.toolName)
+        kotlin.test.assertEquals("1", options.toolVersion)
+        assertFalse(options.exportReports)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { options.copy(toolName = " ") }
+        kotlin.test.assertFailsWith<IllegalArgumentException> { options.copy(toolVersion = "") }
+        for (timestamp in listOf(0L, -1L)) {
+            kotlin.test.assertFailsWith<IllegalArgumentException> { options.copy(generatedAtEpochMillis = timestamp) }
+        }
+    }
+
+    @Test
+    fun warningsDoNotMakeAResultIncompleteButErrorsDo() {
+        val warning = io.shamash.psi.core.config.ValidationError(
+            "rules[0]", "unknown optional rule", io.shamash.psi.core.config.ValidationSeverity.WARNING,
+        )
+        val result = ShamashProjectScanRunner.ScanResult(
+            findings = emptyList(),
+            exportedReport = null,
+            outputDir = null,
+            baselineWritten = false,
+            configErrors = listOf(warning),
+        )
+        assertTrue(result.isComplete)
+        assertFalse(result.copy(configErrors = listOf(warning.copy(
+            severity = io.shamash.psi.core.config.ValidationSeverity.ERROR,
+        ))).isComplete)
+    }
+
+    @Test
     fun `scan without config or engine errors is complete`() {
         val result =
             ShamashProjectScanRunner.ScanResult(
