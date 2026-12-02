@@ -29,9 +29,15 @@ class CliFailureMatrixTest {
             assertTrue(listed.stderr.contains("ServiceLoader error: IllegalStateException"), listed.stderr)
             val factory = provider(project.resolve("factory"), BrokenFactoryProvider::class.java.name)
             for (command in listOf(listOf("validate"), listOf("scan"), listOf("baseline", "create"))) {
-                val result = CliTestProcess.runWithAdditionalClasspath(
-                    factory, *command.toTypedArray(), "--project", project.toString(), "--registry", "matrix-broken-factory",
-                )
+                val result =
+                    CliTestProcess.runWithAdditionalClasspath(
+                        factory,
+                        *command.toTypedArray(),
+                        "--project",
+                        project.toString(),
+                        "--registry",
+                        "matrix-broken-factory",
+                    )
                 assertEquals(2, result.exitCode, result.stderr)
                 assertTrue(result.stderr.contains("failed to initialize: IllegalStateException"), result.stderr)
             }
@@ -43,9 +49,11 @@ class CliFailureMatrixTest {
     fun warningOnlyConfigRemainsUsableForValidateScanAndBaseline() =
         withProject { project ->
             val cfg = init(project)
-            val yaml = Files.readString(cfg)
-                .replace("unknownRule: ERROR", "unknownRule: WARN")
-                .replace("type: graph, name: noCycles", "type: fixture, name: notImplemented")
+            val yaml =
+                Files
+                    .readString(cfg)
+                    .replace("unknownRule: ERROR", "unknownRule: WARN")
+                    .replace("type: graph, name: noCycles", "type: fixture, name: notImplemented")
             Files.writeString(cfg, yaml)
             compileClass(project)
             val validation = CliTestProcess.run("validate", "--project", project.toString())
@@ -101,10 +109,17 @@ class CliFailureMatrixTest {
             for ((severity, count) in listOf("WARNING" to "warnings", "INFO" to "info")) {
                 val yaml = template.replace("severity: ERROR", "severity: $severity")
                 Files.writeString(cfg, yaml)
-                val result = CliTestProcess.runWithAdditionalClasspath(
-                    provider, "baseline", "create", "--project", project.toString(),
-                    "--registry", "matrix-severity", "--force",
-                )
+                val result =
+                    CliTestProcess.runWithAdditionalClasspath(
+                        provider,
+                        "baseline",
+                        "create",
+                        "--project",
+                        project.toString(),
+                        "--registry",
+                        "matrix-severity",
+                        "--force",
+                    )
                 assertEquals(0, result.exitCode, result.stderr + result.stdout)
                 assertTrue(result.stdout.contains("3 $count"), result.stdout)
                 assertEquals(yaml, Files.readString(cfg))
@@ -134,7 +149,10 @@ class CliFailureMatrixTest {
         assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
     }
 
-    private fun provider(root: Path, name: String): Path {
+    private fun provider(
+        root: Path,
+        name: String,
+    ): Path {
         val service = root.resolve("META-INF/services/" + AsmRuleRegistryProvider::class.java.name)
         Files.createDirectories(service.parent)
         Files.writeString(service, name + "\n")

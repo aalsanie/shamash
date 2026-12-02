@@ -110,7 +110,8 @@ class LegacyActionMigrationE2ETest : ShamashPluginE2eTestBase() {
         val coordinator = IdeAnalysisCoordinator.getInstance(project)
         val before = coordinator.state().requestGeneration
         val result =
-            AppExecutorUtil.getAppExecutorService()
+            AppExecutorUtil
+                .getAppExecutorService()
                 .submit<Boolean> { SourceAnalysisActions.analyze(project) }
                 .get(10, TimeUnit.SECONDS)
         assertFalse(result)

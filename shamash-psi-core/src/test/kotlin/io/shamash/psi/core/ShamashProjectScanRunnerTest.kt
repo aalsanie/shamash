@@ -70,7 +70,12 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertTrue(generated.isComplete, (generated.configErrors + generated.engineErrors).toString())
         assertTrue(generated.baselineWritten)
         assertEquals(1, generated.findings.size)
-        assertEquals(1, kotlin.test.assertNotNull(generated.exportedReport).findings.size)
+        assertEquals(
+            1,
+            kotlin.test
+                .assertNotNull(generated.exportedReport)
+                .findings.size,
+        )
         assertTrue(Files.isDirectory(kotlin.test.assertNotNull(generated.outputDir)))
         val verified =
             runner.scanProject(
@@ -82,7 +87,12 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertTrue(verified.isComplete, (verified.configErrors + verified.engineErrors).toString())
         assertFalse(verified.baselineWritten)
         assertEquals(1, verified.findings.size)
-        assertTrue(kotlin.test.assertNotNull(verified.exportedReport).findings.isEmpty())
+        assertTrue(
+            kotlin.test
+                .assertNotNull(verified.exportedReport)
+                .findings
+                .isEmpty(),
+        )
         assertEquals(generated.outputDir, verified.outputDir)
     }
 

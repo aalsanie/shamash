@@ -928,7 +928,8 @@ class IdeAnalysisCoordinatorE2ETest : ShamashPluginE2eTestBase() {
         val coordinator = IdeAnalysisCoordinator.getInstance(project)
         val failures =
             listOf(
-                com.intellij.openapi.progress.ProcessCanceledException(),
+                com.intellij.openapi.progress
+                    .ProcessCanceledException(),
                 InterruptedException(),
             )
         for (failure in failures) {

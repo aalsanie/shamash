@@ -48,20 +48,22 @@ class AsmExecutionMatrixTest {
             val base = config().project.scan
             val options = ScanOptions(project, configPath = config)
             val runner = ShamashAsmScanRunner()
-            val overrides = RunOverrides(
-                scan = ScanOverrides(base.scope, base.followSymlinks, base.maxClasses, base.maxJarBytes, base.maxClassBytes),
-                runner = RunnerOverrides(BaselineMode.VERIFY, true),
-            )
+            val overrides =
+                RunOverrides(
+                    scan = ScanOverrides(base.scope, base.followSymlinks, base.maxClasses, base.maxJarBytes, base.maxClassBytes),
+                    runner = RunnerOverrides(BaselineMode.VERIFY, true),
+                )
             for (value in listOf(RunOverrides(), RunOverrides(scan = ScanOverrides()), overrides)) {
                 val result = runner.run(options, value)
                 assertTrue(result.isSuccess, result.toString())
                 assertNull(result.appliedOverrides)
                 assertEquals(1, result.classUnits)
             }
-            val mixed = RunOverrides(
-                scan = ScanOverrides(base.scope, base.followSymlinks, 1, 4096, 1024),
-                runner = RunnerOverrides(BaselineMode.VERIFY, false),
-            )
+            val mixed =
+                RunOverrides(
+                    scan = ScanOverrides(base.scope, base.followSymlinks, 1, 4096, 1024),
+                    runner = RunnerOverrides(BaselineMode.VERIFY, false),
+                )
             val changed = runner.run(options, mixed)
             assertTrue(changed.isSuccess, changed.toString())
             assertEquals(
@@ -72,14 +74,22 @@ class AsmExecutionMatrixTest {
                 changed.appliedOverrides,
             )
             assertEquals(yaml(), Files.readString(config))
-            val invalidOverrides = listOf(
-                ScanOverrides(maxClasses = 0), ScanOverrides(maxJarBytes = -1), ScanOverrides(maxClassBytes = 0),
-            )
+            val invalidOverrides =
+                listOf(
+                    ScanOverrides(maxClasses = 0),
+                    ScanOverrides(maxJarBytes = -1),
+                    ScanOverrides(maxClassBytes = 0),
+                )
             for (invalid in invalidOverrides) {
                 val result = runner.run(options, RunOverrides(scan = invalid))
                 assertFalse(result.isSuccess)
                 assertNull(result.engine)
-                assertTrue(result.scanErrors.single().message.contains("must be > 0"))
+                assertTrue(
+                    result.scanErrors
+                        .single()
+                        .message
+                        .contains("must be > 0"),
+                )
             }
         }
 
@@ -90,7 +100,12 @@ class AsmExecutionMatrixTest {
             val missing = project.resolve("missing.yml")
             val absent = runner.run(ScanOptions(project, configPath = missing))
             assertFalse(absent.isSuccess)
-            assertEquals("CONFIG_READ", absent.scanErrors.single().phase.name)
+            assertEquals(
+                "CONFIG_READ",
+                absent.scanErrors
+                    .single()
+                    .phase.name,
+            )
             val config = writeConfig(project)
             val empty = runner.run(ScanOptions(project, configPath = config))
             assertFalse(empty.isSuccess)
@@ -128,11 +143,12 @@ class AsmExecutionMatrixTest {
             writeClass(project, "Ignored", "build/classes/excluded")
             writeClass(project, "Retained", "build/classes/main")
             Files.writeString(project.resolve("build/classes/main/readme.txt"), "not bytecode")
-            val layout = BytecodeConfig(
-                roots = listOf(" ", ".", "lib", "missing", project.toString()),
-                outputsGlobs = GlobSet(listOf("build/classes/**"), listOf("**/excluded/**")),
-                jarGlobs = GlobSet(listOf("**/*.jar"), listOf("**/ignored.jar")),
-            )
+            val layout =
+                BytecodeConfig(
+                    roots = listOf(" ", ".", "lib", "missing", project.toString()),
+                    outputsGlobs = GlobSet(listOf("build/classes/**"), listOf("**/excluded/**")),
+                    jarGlobs = GlobSet(listOf("**/*.jar"), listOf("**/ignored.jar")),
+                )
             val scan = config().project.scan
             val result = BytecodeScanner().scan(project, layout, scan)
             assertTrue(result.errors.isEmpty(), result.errors.toString())
@@ -149,7 +165,12 @@ class AsmExecutionMatrixTest {
             val jarOnly = layout.copy(outputsGlobs = GlobSet(emptyList(), emptyList()))
             val size = BytecodeScanner().scan(project, jarOnly, scan.copy(maxJarBytes = 1))
             assertTrue(size.units.isEmpty())
-            assertTrue(size.errors.single().message.contains("maxJarBytes"))
+            assertTrue(
+                size.errors
+                    .single()
+                    .message
+                    .contains("maxJarBytes"),
+            )
             val withLimit = BytecodeScanner().scan(project, jarOnly, scan.copy(maxClassBytes = 1024))
             assertEquals(2, withLimit.units.size)
             assertTrue(withLimit.errors.isEmpty())
@@ -159,30 +180,38 @@ class AsmExecutionMatrixTest {
     fun individualSidecarFlagsControlOnlyTheirOwnPublication() =
         withProject { project ->
             val base = config()
-            val analysis = base.analysis.copy(
-                scoring = base.analysis.scoring.copy(
-                    enabled = true,
-                    godClass = base.analysis.scoring.godClass.copy(enabled = true),
-                    overall = base.analysis.scoring.overall.copy(enabled = true),
-                ),
-            )
-            val engine = ShamashAsmEngine()
-            val cases = listOf(
-                ExportArtifactsConfig(),
-                ExportArtifactsConfig(facts = ExportFactsArtifactConfig(false, ExportFactsFormat.JSON)),
-                ExportArtifactsConfig(roles = ExportToggleArtifactConfig(false)),
-                ExportArtifactsConfig(rulePlan = ExportToggleArtifactConfig(false)),
-                ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(false, true, true, true)),
-                ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, false, false)),
-                ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, true, false, false)),
-                ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, true, false)),
-                ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, false, true)),
-            )
-            for (artifacts in cases) {
-                val cfg = base.copy(
-                    analysis = analysis,
-                    export = base.export.copy(artifacts = artifacts, formats = listOf(ExportFormat.JSON)),
+            val analysis =
+                base.analysis.copy(
+                    scoring =
+                        base.analysis.scoring.copy(
+                            enabled = true,
+                            godClass =
+                                base.analysis.scoring.godClass
+                                    .copy(enabled = true),
+                            overall =
+                                base.analysis.scoring.overall
+                                    .copy(enabled = true),
+                        ),
                 )
+            val engine = ShamashAsmEngine()
+            val cases =
+                listOf(
+                    ExportArtifactsConfig(),
+                    ExportArtifactsConfig(facts = ExportFactsArtifactConfig(false, ExportFactsFormat.JSON)),
+                    ExportArtifactsConfig(roles = ExportToggleArtifactConfig(false)),
+                    ExportArtifactsConfig(rulePlan = ExportToggleArtifactConfig(false)),
+                    ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(false, true, true, true)),
+                    ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, false, false)),
+                    ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, true, false, false)),
+                    ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, true, false)),
+                    ExportArtifactsConfig(analysis = ExportAnalysisArtifactsConfig(true, false, false, true)),
+                )
+            for (artifacts in cases) {
+                val cfg =
+                    base.copy(
+                        analysis = analysis,
+                        export = base.export.copy(artifacts = artifacts, formats = listOf(ExportFormat.JSON)),
+                    )
                 val result = engine.analyze(project, "fixture", cfg, FactIndex.empty())
                 assertTrue(result.isSuccess, result.errors.toString())
                 val export = assertNotNull(result.export)
@@ -207,14 +236,16 @@ class AsmExecutionMatrixTest {
             val original = engine.analyze(project, "original", cfg, FactIndex.empty(), 1)
             val export = assertNotNull(original.export)
             assertTrue(original.isSuccess, original.errors.toString())
-            val originalFiles = Files.list(export.outputDir).use { stream ->
-                stream.filter { Files.isRegularFile(it) }.toList().associateWith { Files.readAllBytes(it).toList() }
-            }
+            val originalFiles =
+                Files.list(export.outputDir).use { stream ->
+                    stream.filter { Files.isRegularFile(it) }.toList().associateWith { Files.readAllBytes(it).toList() }
+                }
             assertTrue(originalFiles.isNotEmpty())
             val blocker = Files.writeString(project.resolve("blocked"), "preserve")
-            val failing = cfg.copy(
-                baseline = cfg.baseline.copy(mode = BaselineMode.GENERATE, path = blocker.resolve("baseline.json").toString()),
-            )
+            val failing =
+                cfg.copy(
+                    baseline = cfg.baseline.copy(mode = BaselineMode.GENERATE, path = blocker.resolve("baseline.json").toString()),
+                )
             val result = engine.analyze(project, "replacement", failing, FactIndex.empty(), 2)
             assertFalse(result.isSuccess)
             assertTrue(result.errors.any { it.code.name == "BASELINE_FAILED" })
@@ -227,17 +258,22 @@ class AsmExecutionMatrixTest {
             assertNull(noExport.export)
         }
 
-    private fun writeClass(project: Path, name: String, directory: String = "build/classes/java/main") {
+    private fun writeClass(
+        project: Path,
+        name: String,
+        directory: String = "build/classes/java/main",
+    ) {
         val file = project.resolve(directory).resolve("$name.class")
         Files.createDirectories(file.parent)
         Files.write(file, classBytes(name))
     }
 
     private fun classBytes(name: String): ByteArray =
-        ClassWriter(0).apply {
-            visit(Opcodes.V17, Opcodes.ACC_PUBLIC, name, null, "java/lang/Object", null)
-            visitEnd()
-        }.toByteArray()
+        ClassWriter(0)
+            .apply {
+                visit(Opcodes.V17, Opcodes.ACC_PUBLIC, name, null, "java/lang/Object", null)
+                visitEnd()
+            }.toByteArray()
 
     private fun writeConfig(project: Path): Path = Files.writeString(project.resolve("matrix.yml"), yaml())
 
