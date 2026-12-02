@@ -10,8 +10,11 @@ package io.shamash.psi.core
 import com.intellij.openapi.progress.EmptyProgressIndicator
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
+import io.shamash.artifacts.baseline.BaselineConfig
+import io.shamash.artifacts.baseline.BaselineMode
 import io.shamash.psi.core.scan.ShamashProjectScanRunner
 import io.shamash.psi.core.scan.ShamashScanOptions
+import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -32,6 +35,55 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertNull(result.exportedReport)
         assertNull(result.outputDir)
         assertFalse(result.baselineWritten)
+    }
+
+    fun testBaselineGenerationAndVerificationPublishConsistentReports() {
+        myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")
+        myFixture.addFileToProject("src/main/java/example/GoodService.java", "package example; class GoodService {}")
+        val yaml =
+            """
+            version: 1
+            project:
+              validation:
+                unknownRule: ERROR
+              sourceGlobs:
+                include: ["**/*.java"]
+                exclude: []
+            roles: {}
+            rules:
+              - type: naming
+                name: bannedSuffixes
+                roles: null
+                enabled: true
+                severity: WARNING
+                params: { banned: ["Action"] }
+            exceptions: []
+            """.trimIndent()
+        val runner = ShamashProjectScanRunner()
+        val generated =
+            runner.scanProject(
+                project,
+                yaml.reader(),
+                ShamashScanOptions.ide("test", baseline = BaselineConfig(BaselineMode.GENERATE)),
+                EmptyProgressIndicator(),
+            )
+        assertTrue(generated.isComplete, (generated.configErrors + generated.engineErrors).toString())
+        assertTrue(generated.baselineWritten)
+        assertEquals(1, generated.findings.size)
+        assertEquals(1, kotlin.test.assertNotNull(generated.exportedReport).findings.size)
+        assertTrue(Files.isDirectory(kotlin.test.assertNotNull(generated.outputDir)))
+        val verified =
+            runner.scanProject(
+                project,
+                yaml.reader(),
+                ShamashScanOptions.ide("test", baseline = BaselineConfig(BaselineMode.USE)),
+                EmptyProgressIndicator(),
+            )
+        assertTrue(verified.isComplete, (verified.configErrors + verified.engineErrors).toString())
+        assertFalse(verified.baselineWritten)
+        assertEquals(1, verified.findings.size)
+        assertTrue(kotlin.test.assertNotNull(verified.exportedReport).findings.isEmpty())
+        assertEquals(generated.outputDir, verified.outputDir)
     }
 
     fun testReportOnlyScanHonorsSourceGlobsAndReturnsFindings() {

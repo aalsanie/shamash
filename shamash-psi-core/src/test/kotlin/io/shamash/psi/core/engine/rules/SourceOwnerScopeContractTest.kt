@@ -580,6 +580,76 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         }
     }
 
+    fun testDeadCodeDefaultsAndStaticMainExclusion() {
+        val file =
+            myFixture.configureByText(
+                "Owner.java",
+                """
+                package matrix;
+                class Owner {
+                    private int orphan;
+                    private static void main(String[] args) {}
+                    private void main() {}
+                    private static class Unused {}
+                    public static class Visible {}
+                }
+                """.trimIndent(),
+            )
+        val facts = FactExtractor.extractResult(file).facts
+        val evaluator = DeadcodeUnusedPrivateMembersRule()
+        val defaults =
+            rule(
+                "deadcode",
+                "unusedPrivateMembers",
+                mapOf(
+                    "check" to emptyMap<String, Boolean>(),
+                    "ignoreRoles" to listOf(" ", "missing"),
+                ),
+            )
+        val findings = evaluator.evaluate(file, facts, defaults, config())
+        assertEquals(setOf("orphan", "main"), findings.map { it.memberName }.toSet())
+        assertEquals(2, findings.size)
+        val onlyClasses =
+            defaults.copy(
+                params = mapOf("check" to mapOf("fields" to false, "methods" to false, "classes" to true)),
+            )
+        val classes = evaluator.evaluate(file, facts, onlyClasses, config())
+        assertEquals(listOf("Unused"), classes.map { it.memberName })
+    }
+
+    fun testDeadCodeDefaultsAndStaticMainExclusionWithJavaFallback() {
+        withJavaPsiFallback {
+            testDeadCodeDefaultsAndStaticMainExclusion()
+        }
+    }
+
+    fun testRootPackageHeaderParserStopsAtDeclarationsAndRecognizesAnnotations() {
+        val anchor = myFixture.configureByText("Anchor.java", "package example; class Anchor {}")
+        val facts = FactExtractor.extractResult(anchor).facts
+        val evaluator = PackagesRootPackageRule()
+        val explicit = rule("packages", "rootPackage", mapOf("mode" to "EXPLICIT", "value" to "example"))
+        val cfg = config()
+        val cases =
+            listOf(
+                "@file:Marker\npackage outside\nobject Thing" to true,
+                "* comment\npackage outside\nclass Thing {}" to true,
+                "package ;\nclass Thing {}" to false,
+                "object Thing\npackage outside" to false,
+                "fun top() {}\npackage outside" to false,
+                "private class Thing {}\npackage outside" to false,
+                "protected class Thing {}\npackage outside" to false,
+                "unexpected token\npackage outside" to false,
+                "" to false,
+                "package example.child\nclass Thing {}" to false,
+            )
+        for ((header, expected) in cases) {
+            val file = myFixture.configureByText("Header.txt", header)
+            val findings = evaluator.evaluate(file, facts, explicit, cfg)
+            assertEquals(expected, findings.isNotEmpty(), header)
+            if (expected) assertEquals("outside", findings.single().data["package"])
+        }
+    }
+
     private fun FactsIndex.withRole(
         classFqn: String,
         role: String,

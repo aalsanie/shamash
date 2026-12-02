@@ -176,6 +176,51 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
         }
     }
 
+    fun testIncompleteJavaCallsAndMainCandidatesRetainOnlyResolvedFacts() {
+        val file =
+            myFixture.configureByText(
+                "Variants.java",
+                """
+                package matrix;
+                class Peer { Peer() {} void work() {} }
+                class InstanceMain { public void main(String[] args) {} }
+                class PrivateMain { private static void main(String[] args) {} }
+                class EmptyMain { public static void main() {} }
+                class Variants {
+                    Peer[] peers;
+                    int[] numbers;
+                    java.util.List<Peer> list;
+                    void work() {
+                        missingMethod();
+                        new Missing();
+                        Peer[] local = new Peer[1];
+                        class Local { int value; void hidden() {} }
+                        Runnable anonymous = new Runnable() { public void run() {} };
+                    }
+                }
+                """.trimIndent(),
+            )
+        val result = FactExtractor.extractResult(file)
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        val facts = result.facts
+        val candidates = facts.classes.filter { it.simpleName.endsWith("Main") }
+        kotlin.test.assertEquals(3, candidates.size)
+        assertTrue(candidates.none { it.hasMainMethod })
+        val fields = facts.fields.filter { it.containingClassFqn == "matrix.Variants" }.associateBy { it.name }
+        kotlin.test.assertEquals("matrix.Peer[]", fields.getValue("peers").typeFqn)
+        kotlin.test.assertEquals("int[]", fields.getValue("numbers").typeFqn)
+        val deps = facts.dependencies.filter { it.fromClassFqn == "matrix.Variants" }
+        assertTrue(deps.any { it.kind == DependencyKind.FIELD_TYPE && it.toTypeFqn == "matrix.Peer" })
+        assertTrue(deps.none { it.kind == DependencyKind.METHOD_CALL && it.toTypeFqn.endsWith(".Missing") })
+        assertTrue(facts.dependencies.none { it.fromClassFqn == it.toTypeFqn })
+    }
+
+    fun testIncompleteJavaCallsAndMainCandidatesWithJavaFallback() {
+        withJavaPsiFallback {
+            testIncompleteJavaCallsAndMainCandidatesRetainOnlyResolvedFacts()
+        }
+    }
+
     fun testUnsupportedTextHasNoInventedFacts() {
         val file = myFixture.configureByText("Notes.txt", "class Pretend { void fake() {} }")
         val result = FactExtractor.extractResult(file)
