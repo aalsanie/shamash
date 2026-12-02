@@ -232,7 +232,7 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
 
     fun testEngineCanonicalizesRuleOutputAndSortsNullAndPresentLocations() {
         val file = myFixture.configureByText("Sample.java", "package example; class Sample {}")
-        val path = file.virtualFile.path.replace('\\', '/')
+        val path = io.shamash.artifacts.util.glob.GlobMatcher.normalizePath(file.virtualFile.path)
         val severity = io.shamash.artifacts.contract.FindingSeverity.ERROR
         val finding =
             io.shamash.artifacts.contract
@@ -249,7 +249,7 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
                     facts: io.shamash.psi.core.facts.model.v1.FactsIndex,
                     rule: RuleDef,
                     config: ShamashPsiConfigV1,
-                ): List<io.shamash.artifacts.contract.Finding> = listOf(member, same, named, finding, member)
+                ): List<io.shamash.artifacts.contract.Finding> = listOf(member, same, named, finding, finding.copy(ruleId = same.ruleId), member)
             }
         val engine = ShamashPsiEngine { id -> evaluator.takeIf { it.id == id } }
         val definition = RuleDef("fixture", "test", null, true, Severity.ERROR, null, emptyMap())
