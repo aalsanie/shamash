@@ -142,6 +142,26 @@ class PsiRuleBoundaryMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         assertEquals("outside", finding.data["package"])
     }
 
+    fun testRootPackageStopsAtEverySupportedDeclarationAndIgnoresLeadingAnnotations() {
+        val backing = myFixture.configureByText("Sample.java", "class Sample {}")
+        val evaluator = PackagesRootPackageRule()
+        val selected = rule("packages", "rootPackage", mapOf("mode" to "EXPLICIT", "value" to "example"))
+        for (header in listOf("interface Item {}", "object Item", "enum Item {}", "fun item() {}", "private class Item {}", "protected class Item {}", "public class Item {}", "unrecognized")) {
+            val file = object : com.intellij.psi.PsiFile by backing {
+                override fun getText(): String = header + "\npackage outside;"
+            }
+            assertTrue(evaluator.evaluate(file, facts(), selected, config()).isEmpty(), header)
+        }
+        val annotated = object : com.intellij.psi.PsiFile by backing {
+            override fun getText(): String = "@file:JvmName(\"Sample\")\npackage outside\nclass Sample"
+        }
+        assertEquals("outside", evaluator.evaluate(annotated, facts(), selected, config()).single().data["package"])
+        val blank = object : com.intellij.psi.PsiFile by backing {
+            override fun getText(): String = ""
+        }
+        assertTrue(evaluator.evaluate(blank, facts(), selected, config()).isEmpty())
+    }
+
     private fun facts(): FactsIndex {
         val classes =
             listOf("ApiAction", "OtherAction", "FreeAction").map {

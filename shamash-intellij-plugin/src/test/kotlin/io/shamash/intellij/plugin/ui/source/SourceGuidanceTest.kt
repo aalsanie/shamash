@@ -256,6 +256,24 @@ class SourceGuidanceTest {
     }
 
     @Test
+    fun completedWithoutGraphAndPartialAttemptDoNotInventSuccess() {
+        val previous = AnalysisSnapshot(
+            AnalysisRequest(1, 0, 0),
+            Completeness.COMPLETE,
+            AnalysisCoverage(1, 1),
+            IdeAnalysisCoordinator.SourcePresentation(),
+            emptyList(),
+        )
+        val complete = state(AnalysisPhase.COMPLETED).copy(visibleResult = previous, resultRelation = ResultRelation.CURRENT)
+        assertEquals("Source analysis complete", SourceGuidance.status(complete))
+        assertEquals("Source analysis complete", SourceGuidance.status(complete.copy(visibleResult = previous.copy(payload = null))))
+        val partial = state(AnalysisPhase.PARTIAL).copy(attemptCoverage = AnalysisCoverage(unresolvedOccurrences = 0, failedFiles = 0))
+        assertTrue(SourceGuidance.detailStatus(partial).isEmpty())
+        val noRelation = complete.copy(resultRelation = null)
+        assertTrue(SourceGuidance.detailStatus(noRelation).contains("Previous analysis evidence"))
+    }
+
+    @Test
     fun installedSourceLinksArePinnedToTheirMatchingCommitAndCannotBeRedirected() {
         val commit = "0123456789abcdef0123456789abcdef01234567"
         val exact = SourceGuidance.sourceRoot(SourceGuidance.REPOSITORY_URL + "/tree/" + commit + "\n")

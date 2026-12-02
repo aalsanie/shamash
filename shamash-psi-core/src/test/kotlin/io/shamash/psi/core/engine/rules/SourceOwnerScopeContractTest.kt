@@ -800,6 +800,23 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertEquals(listOf("orphan"), result.map { it.memberName })
     }
 
+    fun testDeadCodeChecksWithNoEnabledMemberKindsAndMalformedCheckMap() {
+        val file = myFixture.configureByText("Owner.java", "package matrix; class Owner { private int unused; }")
+        val facts = FactExtractor.extractResult(file).facts
+        val evaluator = DeadcodeUnusedPrivateMembersRule()
+        val disabled = rule("deadcode", "unusedPrivateMembers", mapOf(
+            "check" to mapOf("fields" to false, "methods" to false, "classes" to false),
+        ))
+        assertTrue(evaluator.evaluate(file, facts, disabled, config()).isEmpty())
+        for (check in listOf("fields", mapOf(null to true), mapOf("fields" to "invalid"))) {
+            assertFailsWith<ParamError> {
+                evaluator.evaluate(file, facts, disabled.copy(params = mapOf("check" to check)), config())
+            }
+        }
+        val fields = disabled.copy(params = mapOf("check" to mapOf("methods" to false, "classes" to false), "ignoreRoles" to listOf(" ")))
+        assertEquals(listOf("unused"), evaluator.evaluate(file, facts, fields, config()).map { it.memberName })
+    }
+
     private fun FactsIndex.withRole(
         classFqn: String,
         role: String,

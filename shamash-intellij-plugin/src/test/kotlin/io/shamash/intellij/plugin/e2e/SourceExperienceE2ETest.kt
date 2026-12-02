@@ -983,6 +983,31 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         }
     }
 
+    fun testExploreModuleSummaryBoundsCycleSamplesWithoutLosingFindings() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                val graph = sampleGraph(5)
+                val large = graph.cycles.first().copy(members = graph.entities.take(6).map { SourcePackageId(it.id.moduleId, it.packageName) })
+                val expanded = graph.copy(cycles = listOf(large) + graph.cycles.drop(1))
+                panel.render(presentation(expanded))
+                panel.tabs.selectedIndex = 1
+                val tree = panel.explore.tree
+                val root = tree.model.root
+                val module = tree.model.getChild(root, 0)
+                tree.selectionPath = TreePath(arrayOf(root, module))
+                val summary = panel.explore.summaryContent.text
+                assertTrue(summary.contains("Showing 3 of 5"))
+                assertTrue(summary.contains("+1"))
+                assertEquals(5, panel.findings.findingList.model.size)
+                tree.clearSelection()
+                assertEquals(0, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
     private fun presentation(
         graph: io.shamash.psi.core.source.SourceGraphSnapshot,
     ): IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation> {

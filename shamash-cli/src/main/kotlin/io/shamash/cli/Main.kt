@@ -45,8 +45,12 @@ import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
 import kotlin.system.exitProcess
 
-@OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
+    exitProcess(executeCli(args))
+}
+
+@OptIn(ExperimentalCli::class)
+internal fun executeCli(args: Array<String>): Int {
     val parser = ArgParser(programName = "shamash")
     val commands =
         listOf(
@@ -66,11 +70,11 @@ fun main(args: Array<String>) {
         parser.parse(args)
     } catch (t: Throwable) {
         Console.errln(t.message ?: t::class.java.simpleName)
-        exitProcess(ExitCode.CONFIG_ERROR.code)
+        return ExitCode.CONFIG_ERROR.code
     }
 
     val invoked = commands.firstOrNull { it.wasInvoked }
-    exitProcess((invoked?.exitCode ?: ExitCode.OK).code)
+    return (invoked?.exitCode ?: ExitCode.OK).code
 }
 
 private object Console {

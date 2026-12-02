@@ -253,6 +253,44 @@ class AsmConfigLoaderBoundaryTest {
         }
     }
 
+    @Test
+    fun weightsAndThresholdsRejectMissingWrongTypeAndNonfiniteNumbers() {
+        val weights = mapOf("methods" to 1.0, "fields" to 2.0, "fanOut" to 3.0, "fanIn" to 4.0, "packageSpread" to 5.0)
+        val configured = replace(
+            replace(base(), "analysis.scoring.godClass.weights", weights),
+            "analysis.scoring.godClass.thresholds", mapOf("warning" to 0.3, "error" to 0.8),
+        )
+        val result = ConfigLoader.bindV1(configured).analysis.scoring.godClass
+        assertEquals(1.0, result.weights?.methods)
+        assertEquals(0.3, result.thresholds?.warning)
+        assertEquals(0.8, result.thresholds?.error)
+        for (bad in listOf(null, "1.0", Double.NaN, Double.NEGATIVE_INFINITY)) {
+            val path = "analysis.scoring.godClass.weights.methods"
+            assertEquals(path, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(configured, path, bad)) }.path)
+        }
+        val overall = replace(base(), "analysis.scoring.overall.thresholds", mapOf("warning" to 0.25, "error" to 0.75))
+        assertEquals(0.75, ConfigLoader.bindV1(overall).analysis.scoring.overall.thresholds?.error)
+    }
+
+    @Test
+    fun missingOptionalValidationAndMalformedRequiredNestedEntries() {
+        val noValidation = replace(base(), "project.validation", null)
+        assertEquals(io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy.ERROR, ConfigLoader.bindV1(noValidation).project.validation.unknownRule)
+        val cases = listOf(
+            Triple("roles", mapOf("broken" to null), "roles.broken"),
+            Triple("exceptions", listOf(null), "exceptions[0]"),
+            Triple("exceptions", listOf(mapOf("enabled" to true, "reason" to "reason", "match" to emptyMap<String, Any>())), "exceptions[0].id"),
+            Triple("roles", mapOf("broken" to mapOf("priority" to 1, "match" to mapOf("not" to null))), "roles.broken.match.not"),
+        )
+        for ((path, value, expected) in cases) {
+            assertEquals(expected, assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(replace(base(), path, value)) }.path)
+        }
+        val rule = mapOf("type" to "graph", "name" to "noCycles", "enabled" to true, "severity" to "ERROR")
+        assertEquals("rules[0].type", assertFailsWith<ConfigLoader.ConfigBindException> {
+            ConfigLoader.bindV1(replace(base(), "rules", listOf(rule - "type")))
+        }.path)
+    }
+
     private fun base(): Map<String, Any?> =
         mapOf(
             "version" to 1,

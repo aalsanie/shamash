@@ -171,6 +171,54 @@ class CliCoverageBoundaryTest {
         assertEquals(revision, LicenseInfo.sourceUrl((" " + revision + " \nignored").byteInputStream()))
     }
 
+    @Test
+    fun directCommandExecutionDistinguishesBlankOverridesFromExplicitValues() =
+        withProject { project ->
+            fun execute(vararg args: String): Int = executeCli(arrayOf(*args))
+            assertEquals(0, execute("init", "--project", project.toString(), "--path", "custom.yml"))
+            val config = project.resolve("custom.yml")
+            val original = Files.readString(config)
+            val source = Files.writeString(project.resolve("App.java"), "public class App {}")
+            val output = Files.createDirectories(project.resolve("build/classes/java/main"))
+            assertEquals(0, requireNotNull(ToolProvider.getSystemJavaCompiler()).run(null, null, null, "-d", output.toString(), source.toString()))
+            assertEquals(0, execute("validate", "--project", project.toString(), "--config", "custom.yml", "--registry", " "))
+            val scan = arrayOf("scan", "--project", project.toString(), "--config", "custom.yml", "--fail-on", "NONE")
+            assertEquals(0, execute(*scan, "--scope", " ", "--follow-symlinks", " ", "--export-facts", "--facts-format", " ", "--verbose"))
+            assertTrue(Files.isRegularFile(project.resolve(".shamash/out/asm/facts.jsonl.gz")))
+            assertEquals(0, execute(*scan, "--scope", "PROJECT_ONLY", "--follow-symlinks", "false", "--export-facts", "--facts-format", "JSONL.GZ", "--verbose"))
+            assertEquals(0, execute(*scan, "--scope", "ALL_SOURCES", "--follow-symlinks", "true", "--export-facts", "--facts-format", "JSON"))
+            assertTrue(Files.isRegularFile(project.resolve(".shamash/out/asm/facts.json")))
+            for ((option, value) in listOf("--scope" to "bad", "--follow-symlinks" to "bad", "--max-classes" to "0", "--max-jar-bytes" to "0", "--max-class-bytes" to "0")) {
+                assertEquals(2, execute(*scan, option, value), option)
+            }
+            assertEquals(2, execute(*scan, "--export-facts", "--facts-format", "bad"))
+            assertEquals(original, Files.readString(config))
+        }
+
+    @Test
+    fun directFactsCommandKeepsMissingMetadataAndCombinedFiltersUsable() =
+        withProject { project ->
+            val file = project.resolve("facts.jsonl.gz")
+            val records = """
+                {"recordType":"class","fqName":"A","packageName":"","visibility":"PUBLIC","originKind":"DIR_CLASS"}
+                {"recordType":"class","fqName":"demo.B","packageName":"demo","visibility":"PUBLIC","originKind":"DIR_CLASS"}
+                {"recordType":"edge","from":"A","to":"demo.B","kind":"EXTENDS","originKind":"DIR_CLASS"}
+                {"recordType":"edge","from":"demo.B","to":"A","kind":"EXTENDS","detail":"parent","originKind":"DIR_CLASS"}
+            """.trimIndent()
+            java.util.zip.GZIPOutputStream(Files.newOutputStream(file)).bufferedWriter().use { it.write(records) }
+            val command = arrayOf("facts", "--path", file.toString())
+            assertEquals(0, executeCli(arrayOf(*command, "--class", " ", "--package", " ", "--edge-from", " ", "--edge-to", " ")))
+            assertEquals(0, executeCli(arrayOf(*command, "--class", "A", "--package", "demo", "--edge-from", "demo.B", "--edge-to", "A")))
+            assertEquals(0, executeCli(arrayOf(*command, "--class", "demo.B")))
+            assertEquals(0, executeCli(arrayOf(*command, "--class", "missing", "--max-keys", "1")))
+            assertEquals(records, java.util.zip.GZIPInputStream(Files.newInputStream(file)).bufferedReader().use { it.readText() })
+        }
+
+    @Test
+    fun licenseSourcePointerHandlesEndOfStream() {
+        assertEquals("https://github.com/aalsanie/shamash", LicenseInfo.sourceUrl(byteArrayOf().inputStream()))
+    }
+
     private fun withProject(action: (Path) -> Unit) {
         val project = Files.createTempDirectory("shamash-cli-coverage-boundary")
         try {

@@ -516,6 +516,56 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         }
     }
 
+    fun testUastOwnershipFallsBackToActualJavaOrKotlinSourceWhenParentIsUnavailable() {
+        val method = FactExtractor::class.java.getDeclaredMethod("containingClassFqnOfU", org.jetbrains.uast.UElement::class.java)
+            .apply { isAccessible = true }
+        val javaFile = source()
+        val javaField = javaFile.classes.single().fields.single()
+        fun element(
+            source: com.intellij.psi.PsiElement? = null,
+            javaPsi: com.intellij.psi.PsiElement? = null,
+            parent: org.jetbrains.uast.UElement? = null,
+        ): org.jetbrains.uast.UElement =
+            java.lang.reflect.Proxy.newProxyInstance(
+                org.jetbrains.uast.UElement::class.java.classLoader,
+                arrayOf(org.jetbrains.uast.UElement::class.java),
+            ) { _, called, _ ->
+                when (called.name) {
+                    "getSourcePsi" -> source
+                    "getJavaPsi" -> javaPsi
+                    "getUastParent" -> parent
+                    else -> null
+                }
+            } as org.jetbrains.uast.UElement
+
+        fun owner(value: org.jetbrains.uast.UElement): String? = method.invoke(FactExtractor, value) as String?
+        assertNullOwner(owner(element()))
+        assertEquals("matrix.Owner", owner(element(javaPsi = javaField)))
+        assertEquals("matrix.Owner", owner(element(source = javaField, parent = element())))
+        val kotlin = myFixture.configureByText(
+            "Owner.kt",
+            """
+            package matrix
+            class Outer {
+                class Inner { val marker = 1 }
+                val anonymous = object { val hidden = 2 }
+            }
+            """.trimIndent(),
+        )
+        val properties = com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(kotlin, org.jetbrains.kotlin.psi.KtProperty::class.java)
+        val marker = properties.single { it.name == "marker" }
+        val hidden = properties.single { it.name == "hidden" }
+        assertEquals("matrix.Outer.Inner", owner(element(source = requireNotNull(marker.initializer))))
+        assertNullOwner(owner(element(source = requireNotNull(hidden.initializer))))
+        val defaultPackage = myFixture.configureByText("Default.kt", "class Default { val marker = 1 }")
+        val property = com.intellij.psi.util.PsiTreeUtil.findChildOfType(defaultPackage, org.jetbrains.kotlin.psi.KtProperty::class.java)
+        assertEquals("Default", owner(element(source = requireNotNull(requireNotNull(property).initializer))))
+    }
+
+    private fun assertNullOwner(value: String?) {
+        assertEquals(null, value)
+    }
+
     private fun source(): PsiJavaFile =
         myFixture.configureByText(
             "Owner.java",

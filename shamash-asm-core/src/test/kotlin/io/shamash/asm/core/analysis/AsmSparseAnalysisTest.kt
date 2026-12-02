@@ -261,6 +261,29 @@ class AsmSparseAnalysisTest {
         assertEquals(replacement.classToRole, first.merge(replacement).classToRole)
     }
 
+    @Test
+    fun independentCyclesAndDanglingOriginsRetainStableGraphAndRawCounts() {
+        val facts = FactIndex.empty().copy(
+            classes = listOf(cls("a/A"), cls("b/B"), cls("c/C"), cls("d/D"), cls("e/E")),
+            edges = listOf(
+                edge("a/A", "b/B").copy(detail = "second"),
+                edge("a/A", "b/B").copy(detail = "first"),
+                edge("b/B", "a/A"),
+                edge("c/C", "d/D"),
+                edge("d/D", "c/C"),
+                edge("outside/Unknown", "a/A"),
+            ),
+        )
+        val first = AsmAnalysisPipeline.run(facts, config())
+        val second = AsmAnalysisPipeline.run(facts.copy(edges = facts.edges.reversed(), classes = facts.classes.reversed()), config())
+        assertEquals(first, second)
+        assertEquals(listOf(listOf("a", "b"), listOf("c", "d")), assertNotNull(first.graphs).cyclicSccs)
+        val rows = assertNotNull(assertNotNull(first.scoring).godClass).rows.associateBy { it.classFqn }
+        assertEquals(1, rows.getValue("a.A").raw["fanOut"])
+        assertEquals(0, rows.getValue("e.E").raw["fanOut"])
+        assertTrue(rows.keys.none { it.startsWith("outside.") })
+    }
+
     private fun config() =
         AnalysisConfig(
             graphs = GraphsConfig(true, Granularity.PACKAGE, false),
