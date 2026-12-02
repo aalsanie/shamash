@@ -100,6 +100,28 @@ class AsmScopeAndMetricsMatrixTest {
     }
 
     @Test
+    fun packageSpreadReportsBoundedExamplesAndHandlesOptionalParameters() {
+        val facts = graph(listOf("a/A", "b/B"), listOf("a/A" to "b/B", "b/B" to "a/A"))
+        val evaluator = MaxPackageSpreadRule()
+        val cfg = config()
+        val base = rule(evaluator, mapOf("max" to 0))
+        val finding = evaluator.evaluate(facts, base, cfg).single()
+        assertEquals("a:1,b:1", finding.data["examples"])
+        assertEquals("2", finding.data["violators"])
+        val malformed = base.copy(params = base.params + mapOf("includeSelf" to "bad", "includeExternal" to "bad", "top" to "bad"))
+        assertEquals(listOf(finding), evaluator.evaluate(facts, malformed, cfg))
+        for ((top, examples) in listOf(0 to "", 1 to "a:1")) {
+            val limited = evaluator.evaluate(facts, base.copy(params = base.params + ("top" to top)), cfg).single()
+            assertEquals(examples, limited.data["examples"])
+            assertEquals("true", limited.data["examplesTruncated"])
+        }
+        assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 2)), cfg).isEmpty())
+        assertTrue(evaluator.evaluate(facts, base.copy(params = emptyMap()), cfg).isEmpty())
+        assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to -1)), cfg).isEmpty())
+        assertTrue(evaluator.evaluate(facts.copy(edges = emptyList()), base, cfg).isEmpty())
+    }
+
+    @Test
     fun packageSpreadCountsExternalAndSamePackageTargetsOnlyWhenRequested() {
         val facts =
             graph(

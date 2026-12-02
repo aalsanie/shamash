@@ -67,6 +67,14 @@ class KotlinCallOwnerCompatibilityTest {
         }
     }
 
+    @Test
+    fun declarationFallbackWorksWithoutCallableClassMetadata() {
+        val symbol = CallableOwner(OwnerId(null), OwnerId(ClassId(FqName("demo.Declaration"))))
+        assertEquals("demo.Declaration", KotlinCallOwnerCompatibility.ownerFqn(DirectCall(symbol)))
+        assertNull(KotlinCallOwnerCompatibility.ownerFqn(DirectCall(CallableOwner(OwnerId(null), Any()))))
+        assertNull(KotlinCallOwnerCompatibility.ownerFqn(DirectCall(CallableOwner(OwnerId(null), OwnerId(ClassId(null))))))
+    }
+
     class CallInfo(
         private val function: Any?,
         private val constructor: Any?,

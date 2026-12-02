@@ -1000,7 +1000,7 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                 assertTrue(summary.contains("Showing 3 of 5"))
                 assertTrue(summary.contains("+1"))
                 assertEquals(5, panel.findings.findingList.model.size)
-                tree.clearSelection()
+                panel.explore.setGraph(null)
                 assertEquals(0, panel.explore.relationList.model.size)
             } finally {
                 Disposer.dispose(panel)

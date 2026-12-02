@@ -26,7 +26,11 @@ import io.shamash.psi.core.facts.FactExtractor
 import io.shamash.psi.core.facts.FactsResult
 import io.shamash.psi.core.facts.model.v1.FactsIndex
 
-class ShamashPsiEngine {
+class ShamashPsiEngine internal constructor(
+    private val resolveRule: (String) -> EngineRule?,
+) {
+    constructor() : this(RuleRegistry::find)
+
     private val log: Logger = Logger.getInstance(ShamashPsiEngine::class.java)
 
     fun analyzeFile(
@@ -136,7 +140,7 @@ class ShamashPsiEngine {
             if (instanceRoles.isEmpty()) continue
 
             val baseId = "${ruleDef.type}.${ruleDef.name}"
-            val rule = RuleRegistry.find(baseId)
+            val rule = resolveRule(baseId)
             if (rule == null) {
                 val message = "Unknown enabled rule '$baseId' (not implemented)"
                 when (config.project.validation.unknownRule) {
