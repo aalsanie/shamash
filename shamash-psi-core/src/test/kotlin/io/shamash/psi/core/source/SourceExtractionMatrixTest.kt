@@ -114,6 +114,61 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         assertTrue(result.diagnostics.any { it.phase == "resolve" })
     }
 
+    fun testDeclarationNavigationMapsKotlinNameIdentifiersToTheirActualOwners() {
+        val file =
+            myFixture.configureByText(
+                "Declarations.kt",
+                """
+                package matrix
+                class Owner {
+                    val value = 1
+                    fun work(input: Int): Int = input
+                }
+                typealias Alias = Owner
+                """.trimIndent(),
+            )
+        val extractor = SourceDependencyExtractor { location(file) }
+        val declarations =
+            com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(
+                file,
+                org.jetbrains.kotlin.psi.KtNamedDeclaration::class.java,
+            ).filter { it.name in setOf("Owner", "value", "work", "input", "Alias") }
+        assertEquals(5, declarations.size)
+        for (declaration in declarations) {
+            val identifier = requireNotNull(declaration.nameIdentifier)
+            assertEquals(declaration, extractor.declarationOf(identifier))
+            assertEquals(declaration, extractor.declarationOf(declaration))
+        }
+        assertEquals(null, extractor.declarationOf(file))
+    }
+
+    fun testAnonymousJavaDeclarationsDoNotBecomeExternalArchitectureTargets() {
+        val file =
+            myFixture.configureByText(
+                "Owner.java",
+                """
+                package matrix;
+                class Peer {}
+                class Owner {
+                    void run() {
+                        class Local { Peer peer; }
+                        Local local = new Local();
+                        local.peer = new Peer();
+                    }
+                }
+                """.trimIndent(),
+            )
+        val result = SourceDependencyExtractor { null }.extract(file, location(file))
+        assertTrue(result.entities.none { it.id.signature.contains("Local") })
+        assertTrue(result.references.any { it.target == SourceTarget.External("matrix.Peer") })
+        assertTrue(
+            result.references.none {
+                val target = it.target as? SourceTarget.External
+                target?.name?.contains("Local") == true
+            },
+        )
+    }
+
     private fun location(file: PsiFile): SourceDependencyExtractor.SourceLocation =
         SourceDependencyExtractor.SourceLocation("fixture", "file:///src", requireNotNull(file.virtualFile).url)
 

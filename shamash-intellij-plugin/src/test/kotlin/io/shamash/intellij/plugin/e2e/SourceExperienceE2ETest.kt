@@ -842,6 +842,61 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         }
     }
 
+    fun testIncompleteEmptyGraphUsesHonestFindingsAndExploreEmptyStates() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                val graph = sampleGraph(1).copy(complete = false)
+                panel.findings.setGraph(SourceUiModel(graph))
+                val findingsText = descendants(panel.findings).filterIsInstance<JBTextArea>().map { it.text }
+                assertTrue(findingsText.any { it.contains("analysis is incomplete") })
+                assertEquals(0, panel.findings.findingList.model.size)
+                val empty = sampleGraph(0)
+                panel.explore.setGraph(SourceUiModel(empty))
+                assertTrue(
+                    descendants(panel.explore).filterIsInstance<JBTextArea>().any {
+                        it.text == "No supported declarations in this result"
+                    },
+                )
+                panel.findings.setGraph(null)
+                panel.explore.setGraph(null)
+                assertEquals(0, panel.findings.edgeList.model.size)
+                assertEquals(0, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testExploreLosingSelectedDeclarationClearsRelationshipEvidence() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.explore.setGraph(SourceUiModel(sampleGraph(2)))
+                val tree = panel.explore.tree
+                val model = tree.model
+                val module = model.getChild(model.root, 0)
+                val pkg = model.getChild(module, 0)
+                val declaration = model.getChild(pkg, 0)
+                tree.selectionPath = TreePath(arrayOf(model.root, module, pkg, declaration))
+                assertTrue(panel.explore.relationList.model.size > 0)
+                panel.explore.relationList.selectedIndex = 0
+                val evidence = descendants(panel.explore).filterIsInstance<SourceEvidencePanel>().single()
+                assertTrue(evidence.list.model.size > 0)
+                panel.explore.setGraph(SourceUiModel(sampleGraph(0)))
+                assertNull(tree.selectionPath)
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertEquals(0, evidence.list.model.size)
+                val summary =
+                    descendants(panel.explore).filterIsInstance<JButton>().single { it.text == "About selection" }
+                assertFalse(summary.isEnabled)
+                panel.explore.relationList.actionMap.get("backToTree").actionPerformed(null)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
     private fun presentation(
         graph: io.shamash.psi.core.source.SourceGraphSnapshot,
     ): IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation> {

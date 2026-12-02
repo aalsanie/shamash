@@ -136,6 +136,93 @@ class CliFailureMatrixTest {
             assertTrue(Files.isDirectory(root))
         }
 
+    @Test
+    fun snapshotFailureDoesNotReplaceDirectoryOrConfig() =
+        withProject { project ->
+            val cfg = init(project)
+            compileClass(project)
+            val yaml = Files.readString(cfg)
+            val baseline = Files.createDirectories(project.resolve(".shamash/baseline/asm-baseline.json"))
+            val sentinel = Files.writeString(baseline.resolve("keep"), "unchanged")
+            val result = CliTestProcess.run("baseline", "create", "--project", project.toString(), "--force")
+            assertEquals(3, result.exitCode, result.stderr)
+            assertTrue(result.stderr.contains("Cannot safely snapshot existing baseline"), result.stderr)
+            assertTrue(Files.isDirectory(baseline))
+            assertEquals("unchanged", Files.readString(sentinel))
+            assertEquals(yaml, Files.readString(cfg))
+        }
+
+    @Test
+    fun disabledAnalysisAndExportAreExplicitInVerboseOutput() =
+        withProject { project ->
+            val cfg = init(project)
+            compileClass(project)
+            val yaml =
+                Files.readString(cfg)
+                    .replace("export: { enabled: true", "export: { enabled: false")
+                    .replace("graphs: { enabled: true", "graphs: { enabled: false")
+                    .replace("hotspots: { enabled: true", "hotspots: { enabled: false")
+            Files.writeString(cfg, yaml)
+            val result =
+                CliTestProcess.run(
+                    "scan",
+                    "--project",
+                    project.toString(),
+                    "--config",
+                    cfg.toString(),
+                    "--scope",
+                    " ",
+                    "--follow-symlinks",
+                    " ",
+                    "--verbose",
+                    "--print-analysis-summary",
+                )
+            assertEquals(0, result.exitCode, result.stderr)
+            assertTrue(result.stdout.contains("Analysis: (none)"), result.stdout)
+            assertTrue(result.stdout.contains("Export dir  : (disabled)"), result.stdout)
+            assertFalse(result.stdout.contains("Overrides   :"), result.stdout)
+            assertFalse(Files.exists(project.resolve(".shamash/out")))
+        }
+
+    @Test
+    fun malformedBytecodeCannotPublishBaselineAndVerboseShowsExtractionDetails() =
+        withProject { project ->
+            val cfg = init(project)
+            val original = Files.readString(cfg)
+            compileClass(project)
+            Files.write(project.resolve("build/classes/java/main/Broken.class"), byteArrayOf(1, 2, 3))
+            val quiet = CliTestProcess.run("scan", "--project", project.toString())
+            assertEquals(3, quiet.exitCode, quiet.stderr)
+            assertTrue(quiet.stderr.contains("Use --verbose for details."), quiet.stderr)
+            val verbose = CliTestProcess.run("scan", "--project", project.toString(), "--verbose")
+            assertEquals(3, verbose.exitCode, verbose.stderr)
+            assertTrue(verbose.stderr.contains("Broken.class :: ClassReader"), verbose.stderr)
+            val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
+            assertEquals(3, baseline.exitCode, baseline.stderr)
+            assertTrue(baseline.stderr.contains("Baseline generation skipped"), baseline.stderr)
+            assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
+            assertFalse(Files.exists(project.resolve(".shamash/out")))
+            assertEquals(original, Files.readString(cfg))
+        }
+
+    @Test
+    fun explicitMissingConfigAndUneditableBaselineModeAreConfigurationErrors() =
+        withProject { project ->
+            val cfg = init(project)
+            val original = Files.readString(cfg)
+            val missing =
+                CliTestProcess.run("scan", "--project", project.toString(), "--config", "missing.yml")
+            assertEquals(2, missing.exitCode, missing.stderr)
+            assertTrue(missing.stderr.contains("CONFIG_READ"), missing.stderr)
+            val yaml = original.replace("baseline: { mode: VERIFY", "baseline: { mode: GENERATE")
+            Files.writeString(cfg, yaml)
+            val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
+            assertEquals(2, baseline.exitCode, baseline.stderr)
+            assertTrue(baseline.stderr.contains("top-level baseline block not found"), baseline.stderr)
+            assertEquals(yaml, Files.readString(cfg))
+            assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
+        }
+
     private fun init(project: Path): Path {
         val result = CliTestProcess.run("init", "--project", project.toString())
         assertEquals(0, result.exitCode, result.stderr)

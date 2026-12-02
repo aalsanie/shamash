@@ -221,6 +221,24 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
         }
     }
 
+    fun testUnresolvedKotlinCallOwnerFallbackDoesNotInventClassNames() {
+        val factory = org.jetbrains.kotlin.psi.KtPsiFactory(project)
+        val resolver = io.shamash.psi.core.facts.kotlin.KotlinAnalysisCallOwnerResolver
+        val expressions =
+            listOf(
+                "missing()",
+                "unknown.missing()",
+                "(unknown.missing())",
+                "unknown?.missing()",
+                "unknown",
+                "42",
+            )
+        for (expression in expressions) {
+            val psi = factory.createExpression(expression)
+            assertTrue(resolver.resolveOwnerClassFqn(psi) == null, expression)
+        }
+    }
+
     fun testUnsupportedTextHasNoInventedFacts() {
         val file = myFixture.configureByText("Notes.txt", "class Pretend { void fake() {} }")
         val result = FactExtractor.extractResult(file)
