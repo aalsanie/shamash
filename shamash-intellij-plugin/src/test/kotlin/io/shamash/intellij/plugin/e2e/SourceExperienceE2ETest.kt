@@ -710,6 +710,69 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         fail("Background navigation did not reject the missing source reference")
     }
 
+    fun testEvidenceNavigationRejectsOldCallbacksAndNonActivationClicks() {
+        runInEdtAndWait {
+            var requests = 0
+            var expired: (() -> Boolean)? = null
+            var completed: ((Boolean) -> Unit)? = null
+            val panel = SourceEvidencePanel(
+                project,
+                io.shamash.intellij.plugin.ui.source.SourceEvidenceNavigator { _, isExpired, onCompleted ->
+                    requests++
+                    expired = isExpired
+                    completed = onCompleted
+                },
+            )
+            try {
+                val id = SourceEntityId("module", "file:///src", "file:///src/A.kt", SourceEntityKind.CLASS, "A")
+                val witness = SourceEvidence(SourceReference(id.fileUrl, 0, 1, 1), id, "<A>")
+                val open = descendants(panel).filterIsInstance<JButton>().single { it.text == "Open source" }
+                panel.showEvidence(listOf(witness), 1L)
+                val emptyLabel = panel.list.cellRenderer.getListCellRendererComponent(panel.list, null, 0, false, false) as javax.swing.JLabel
+                assertEquals("<html></html>", emptyLabel.text)
+                val label = panel.list.cellRenderer.getListCellRendererComponent(panel.list, witness, 0, false, false) as javax.swing.JLabel
+                assertTrue(label.text.contains("&lt;A&gt;"))
+                panel.list.selectedIndex = 0
+                fun click(count: Int, button: Int) {
+                    val event = java.awt.event.MouseEvent(
+                        panel.list, java.awt.event.MouseEvent.MOUSE_CLICKED, 0L, 0, 1, 1, count, false, button,
+                    )
+                    panel.list.mouseListeners.forEach { it.mouseClicked(event) }
+                }
+                click(1, java.awt.event.MouseEvent.BUTTON1)
+                click(2, java.awt.event.MouseEvent.BUTTON3)
+                assertEquals(0, requests)
+                click(2, java.awt.event.MouseEvent.BUTTON1)
+                assertEquals(1, requests)
+                assertFalse(requireNotNull(expired).invoke())
+                assertFalse(open.isEnabled)
+                requireNotNull(completed).invoke(true)
+                assertTrue(open.isEnabled)
+
+                open.doClick()
+                val oldExpired = requireNotNull(expired)
+                val oldCompleted = requireNotNull(completed)
+                panel.showEvidence(emptyList(), 0L)
+                assertTrue(oldExpired())
+                oldCompleted(false)
+                assertFalse(open.isEnabled)
+                assertTrue(descendants(panel).filterIsInstance<JBTextArea>().none { it.text.contains("Analyze again") })
+
+                panel.showEvidence(listOf(witness), 1L)
+                panel.list.selectedIndex = 0
+                open.doClick()
+                val lastExpired = requireNotNull(expired)
+                val lastCompleted = requireNotNull(completed)
+                panel.dispose()
+                assertTrue(lastExpired())
+                lastCompleted(true)
+                assertFalse(open.isEnabled)
+            } finally {
+                panel.dispose()
+            }
+        }
+    }
+
     fun testPageControlsPreventOverflowAndDisableAtBoundaries() {
         runInEdtAndWait {
             val controls = PageControls()

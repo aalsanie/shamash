@@ -226,6 +226,43 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         assertEquals(listOf(far, unrelated), InlineSuppressor.apply(findings, file))
     }
 
+    fun testEmptyFileAndMissingAnchorsNeverSuppressFindings() {
+        val file = myFixture.configureByText("Empty.java", "")
+        val finding = Finding("arch.rule", "missing", "Empty.java", FindingSeverity.ERROR)
+        val findings = listOf(
+            finding,
+            finding.copy(classFqn = "unknown.Owner"),
+            finding.copy(memberName = "missing"),
+            finding.copy(startOffset = -1),
+        )
+        assertEquals(findings, InlineSuppressor.apply(findings, file))
+    }
+
+    fun testLocalCommentsAndAnnotationsRequireMatchingRuleEvenWithoutClassIdentity() {
+        val source = """
+            class Sample {
+                // shamash:ignore arch.other
+                @SuppressWarnings("shamash:arch.rule")
+                void work() {}
+                void untouched() {}
+            }
+        """.trimIndent()
+        val file = myFixture.configureByText("Sample.java", source)
+        val finding = Finding("arch.rule", "member", "Sample.java", FindingSeverity.ERROR, memberName = "work")
+        val other = finding.copy(ruleId = "arch.unrelated")
+        val untouched = finding.copy(memberName = "untouched")
+        assertEquals(listOf(other, untouched), InlineSuppressor.apply(listOf(finding, other, untouched), file))
+    }
+
+    fun testKotlinFileAnnotationAndUnknownDeclarationDoNotSuppressUnrelatedFindings() {
+        val file = myFixture.configureByText(
+            "Sample.kt",
+            "@file:Suppress(\"shamash:arch.rule\")\nclass Sample",
+        )
+        val finding = Finding("arch.rule", "missing", "Sample.kt", FindingSeverity.ERROR)
+        assertEquals(listOf(finding), InlineSuppressor.apply(listOf(finding), file))
+    }
+
     private fun assertKept(
         name: String,
         source: String,
