@@ -189,6 +189,25 @@ class ProjectRoleIndexTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         assertEquals(before.classToFilePath, after.classToFilePath)
     }
 
+    fun testIncludeGlobsExcludeNonSourceFilesAndUnselectedClasses() {
+        addMixedSources()
+        myFixture.addFileToProject("src/main/java/example/Other.java", "package example; class Other {}")
+        myFixture.addFileToProject("src/main/resources/Notes.txt", "package example; class Fake {}")
+        val base = config()
+        val selected =
+            base.copy(
+                project =
+                    base.project.copy(
+                        sourceGlobs = SourceGlobsV1(include = listOf("**/JavaComponent.java"), exclude = emptyList()),
+                    ),
+                roles = mapOf("component" to role("Component")),
+            )
+        val snapshot = ProjectRoleIndex.getInstance(project).getOrBuild(selected)
+        assertEquals(setOf("example.JavaComponent"), snapshot.classToFilePath.keys)
+        assertEquals(mapOf("example.JavaComponent" to "component"), snapshot.classToRole)
+        assertEquals(setOf("example.JavaComponent"), snapshot.roleToClasses["component"])
+    }
+
     private fun role(suffix: String): Role = Role(description = null, priority = 1, match = Matcher.ClassNameEndsWith(suffix))
 
     private fun addMixedSources() {

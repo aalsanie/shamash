@@ -193,6 +193,34 @@ class RuleContractTest {
     }
 
     @Test
+    fun metricLimitsAndEvidenceCapsPreserveViolationCounts() {
+        val graph = facts(listOf("a.A" to location("a/A.class"), "b.B" to location("b/B.class")), true)
+        val evaluators =
+            listOf(
+                io.shamash.asm.core.engine.rules.metrics.MaxFanInRule(),
+                io.shamash.asm.core.engine.rules.metrics.MaxFanOutRule(),
+                io.shamash.asm.core.engine.rules.metrics.MaxPackageSpreadRule(),
+            )
+        for (evaluator in evaluators) {
+            val definition = rule("metrics", evaluator.id.substringAfter('.'), mapOf("max" to 0))
+            val finding = evaluator.evaluate(graph, definition, baseConfig).single()
+            assertEquals("2", finding.data["violators"])
+            assertEquals("a:1,b:1", finding.data["examples"])
+            for (cap in listOf(-1, 0, 1, 2)) {
+                val capped = definition.copy(params = definition.params + ("top" to cap))
+                val result = evaluator.evaluate(graph, capped, baseConfig).single()
+                assertEquals("2", result.data["violators"])
+                assertEquals(if (cap < 2) "true" else null, result.data["examplesTruncated"])
+                assertEquals(if (cap <= 0) "" else if (cap == 1) "a:1" else "a:1,b:1", result.data["examples"])
+            }
+            for (params in listOf(emptyMap(), mapOf("max" to -1), mapOf("max" to "bad"), mapOf("max" to 1))) {
+                assertTrue(evaluator.evaluate(graph, definition.copy(params = params), baseConfig).isEmpty())
+            }
+            assertTrue(evaluator.evaluate(FactIndex.empty(), definition, baseConfig).isEmpty())
+        }
+    }
+
+    @Test
     fun originPairsAreDeduplicatedAndEvidenceIsBounded() {
         val app = SourceLocation(OriginKind.JAR_ENTRY, "app.jar!/A.class", "libs/app.jar")
         val lib = SourceLocation(OriginKind.JAR_ENTRY, "lib.jar!/B.class", "libs/lib.jar")
