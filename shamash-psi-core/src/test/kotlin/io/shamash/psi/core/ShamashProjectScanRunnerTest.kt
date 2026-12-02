@@ -134,14 +134,17 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
                 params: { banned: ["Action"] }
             exceptions: []
             """.trimIndent()
-        val result = ShamashProjectScanRunner().scanProject(
-            project, yaml.reader(), ShamashScanOptions.ide("test", exportReports = false), EmptyProgressIndicator(),
-        )
+        val result =
+            ShamashProjectScanRunner().scanProject(
+                project,
+                yaml.reader(),
+                ShamashScanOptions.ide("test", exportReports = false),
+                EmptyProgressIndicator(),
+            )
         assertTrue(result.isComplete, (result.configErrors + result.engineErrors).toString())
         assertEquals(listOf("example.BadAction"), result.findings.map { it.classFqn })
         assertNull(result.outputDir)
     }
-
 
     fun testReportOnlyScanHonorsSourceGlobsAndReturnsFindings() {
         myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")

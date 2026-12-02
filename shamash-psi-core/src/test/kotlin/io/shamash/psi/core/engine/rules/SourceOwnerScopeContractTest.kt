@@ -726,33 +726,37 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     }
 
     fun testDeadCodeIgnoredRolesDoNotExcludeUnclassifiedOwners() {
-        val file = myFixture.configureByText(
-            "Owners.java",
-            """
-            package matrix;
-            class Ignored { private int unused; }
-            class Selected {
-                private int unused;
-                void run() {
-                    class Local { private int local; }
-                    Runnable anonymous = new Runnable() { public void run() {} };
+        val file =
+            myFixture.configureByText(
+                "Owners.java",
+                """
+                package matrix;
+                class Ignored { private int unused; }
+                class Selected {
+                    private int unused;
+                    void run() {
+                        class Local { private int local; }
+                        Runnable anonymous = new Runnable() { public void run() {} };
+                    }
                 }
-            }
-            class Unclassified { private int unused; }
-            """.trimIndent(),
-        )
+                class Unclassified { private int unused; }
+                """.trimIndent(),
+            )
         val extracted = FactExtractor.extractResult(file)
         assertTrue(extracted.errors.isEmpty(), extracted.errors.toString())
-        val facts = extracted.facts.copy(
-            classToRole = mapOf("matrix.Ignored" to "ignore", "matrix.Selected" to "selected"),
-        )
-        val rule = rule(
-            "deadcode", "unusedPrivateMembers",
-            mapOf(
-                "ignoreRoles" to listOf(" ignore "),
-                "check" to mapOf("fields" to true, "methods" to false, "classes" to false),
-            ),
-        )
+        val facts =
+            extracted.facts.copy(
+                classToRole = mapOf("matrix.Ignored" to "ignore", "matrix.Selected" to "selected"),
+            )
+        val rule =
+            rule(
+                "deadcode",
+                "unusedPrivateMembers",
+                mapOf(
+                    "ignoreRoles" to listOf(" ignore "),
+                    "check" to mapOf("fields" to true, "methods" to false, "classes" to false),
+                ),
+            )
         val findings = DeadcodeUnusedPrivateMembersRule().evaluate(file, facts, rule, config())
         assertEquals(setOf("matrix.Selected", "matrix.Unclassified"), findings.map { it.classFqn }.toSet())
         assertEquals(2, findings.size)
@@ -764,31 +768,34 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     }
 
     fun testKotlinPrivateMembersRespectNameAndClassAnnotationFilters() {
-        val file = myFixture.configureByText(
-            "Members.kt",
-            """
-            package matrix
-            annotation class Keep
-            @Keep class Excluded { private fun excluded() {} }
-            class Owner {
-                @Keep private fun marked() {}
-                private fun generatedHelper() {}
-                private fun orphan() {}
-                private fun used() {}
-                fun run() { used() }
-            }
-            """.trimIndent(),
-        )
+        val file =
+            myFixture.configureByText(
+                "Members.kt",
+                """
+                package matrix
+                annotation class Keep
+                @Keep class Excluded { private fun excluded() {} }
+                class Owner {
+                    @Keep private fun marked() {}
+                    private fun generatedHelper() {}
+                    private fun orphan() {}
+                    private fun used() {}
+                    fun run() { used() }
+                }
+                """.trimIndent(),
+            )
         val facts = FactExtractor.extractResult(file).facts
-        val rule = rule(
-            "deadcode", "unusedPrivateMembers",
-            mapOf(
-                "check" to mapOf("fields" to false, "methods" to true, "classes" to false),
-                "ignoreNameRegex" to listOf(" ^generated "),
-                "ignoreIfAnnotatedWithExact" to listOf("matrix.Keep"),
-                "ignoreIfContainingClassAnnotatedWithPrefix" to listOf("matrix."),
-            ),
-        )
+        val rule =
+            rule(
+                "deadcode",
+                "unusedPrivateMembers",
+                mapOf(
+                    "check" to mapOf("fields" to false, "methods" to true, "classes" to false),
+                    "ignoreNameRegex" to listOf(" ^generated "),
+                    "ignoreIfAnnotatedWithExact" to listOf("matrix.Keep"),
+                    "ignoreIfContainingClassAnnotatedWithPrefix" to listOf("matrix."),
+                ),
+            )
         val result = DeadcodeUnusedPrivateMembersRule().evaluate(file, facts, rule, config())
         assertEquals(listOf("orphan"), result.map { it.memberName })
     }
