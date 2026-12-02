@@ -208,6 +208,58 @@ class ProjectRoleIndexTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         assertEquals(setOf("example.JavaComponent"), snapshot.roleToClasses["component"])
     }
 
+    fun testMainMethodRoleRequiresPublicStaticMethodWithOneParameter() {
+        myFixture.addFileToProject(
+            "src/main/java/example/Entrypoints.java",
+            """
+            package example;
+            class Entrypoint { public static void main(String[] args) {} }
+            class Hidden { private static void main(String[] args) {} }
+            class Instance { public void main(String[] args) {} }
+            class WrongArity { public static void main() {} }
+            class NoMain { public static void execute(String[] args) {} }
+            """.trimIndent(),
+        )
+        val config =
+            config().copy(
+                roles = mapOf("entrypoint" to Role(description = null, priority = 1, match = Matcher.HasMainMethod(true))),
+            )
+        val snapshot = ProjectRoleIndex.getInstance(project).getOrBuild(config)
+        assertEquals(setOf("example.Entrypoint"), snapshot.roleToClasses["entrypoint"])
+        assertEquals(
+            setOf("example.Entrypoint", "example.Hidden", "example.Instance", "example.WrongArity", "example.NoMain"),
+            snapshot.classToFilePath.keys,
+        )
+    }
+
+    fun testDefaultPackageAndAnnotatedTypesPreserveExactClassNames() {
+        myFixture.addFileToProject(
+            "src/main/java/Types.java",
+            """
+            @interface Marker {}
+            interface Contract {}
+            class Parent {}
+            @Marker class Child extends Parent implements Contract {}
+            """.trimIndent(),
+        )
+        val cfg =
+            config().copy(
+                roles = mapOf(
+                    "child" to Role(
+                        description = null,
+                        priority = 1,
+                        match = Matcher.AllOf(
+                            listOf(Matcher.Annotation("Marker"), Matcher.Extends("Parent"), Matcher.Implements("Contract")),
+                        ),
+                    ),
+                ),
+            )
+        val snapshot = ProjectRoleIndex.getInstance(project).getOrBuild(cfg)
+        assertEquals(setOf("Child"), snapshot.roleToClasses["child"])
+        assertEquals(setOf("Marker"), snapshot.classToAnnotations["Child"])
+        assertEquals(setOf("Marker", "Contract", "Parent", "Child"), snapshot.classToFilePath.keys)
+    }
+
     private fun role(suffix: String): Role = Role(description = null, priority = 1, match = Matcher.ClassNameEndsWith(suffix))
 
     private fun addMixedSources() {

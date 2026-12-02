@@ -224,6 +224,40 @@ class CliFailureMatrixTest {
             assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
         }
 
+    @Test
+    fun analysisCommandAcceptsEachIndependentlyExportedComponent() =
+        withProject { project ->
+            val cfg = init(project)
+            compileClass(project)
+            val yaml =
+                Files.readString(cfg)
+                    .replace("\n    enabled: false\n", "\n    enabled: true\n")
+                    .replace("godClass: { enabled: false", "godClass: { enabled: true")
+                    .replace("overall: { enabled: false", "overall: { enabled: true")
+                    .replace(
+                        "overwrite: true }",
+                        "overwrite: true, artifacts: {analysis: {enabled: true, graphs: true, hotspots: true, scoring: true}} }",
+                    )
+            Files.writeString(cfg, yaml)
+            val scan = CliTestProcess.run("scan", "--project", project.toString(), "--fail-on", "NONE")
+            assertEquals(0, scan.exitCode, scan.stderr)
+            val out = project.resolve(".shamash/out/asm")
+            val components =
+                mapOf(
+                    "analysis-graphs.json" to "Graphs",
+                    "analysis-hotspots.json" to "Hotspots",
+                    "analysis-scores.json" to "Scores",
+                )
+            for ((name, label) in components) {
+                val dir = Files.createDirectories(project.resolve(label))
+                Files.copy(out.resolve(name), dir.resolve(name))
+                val result = CliTestProcess.run("analysis", "--dir", dir.toString())
+                assertEquals(0, result.exitCode, result.stderr)
+                assertTrue(result.stdout.contains(label), result.stdout)
+                assertTrue(components.values.filterNot { it == label }.none { result.stdout.contains(it) }, result.stdout)
+            }
+        }
+
     private fun init(project: Path): Path {
         val result = CliTestProcess.run("init", "--project", project.toString())
         assertEquals(0, result.exitCode, result.stderr)
