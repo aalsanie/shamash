@@ -48,21 +48,23 @@ class AsmSparseAnalysisTest {
     @Test
     fun disabledAnalysisReturnsNoMeasuredComponents() {
         val base = config()
-        val disabled = base.copy(
-            graphs = base.graphs.copy(enabled = false),
-            hotspots = base.hotspots.copy(enabled = false),
-            scoring = base.scoring.copy(enabled = false),
-        )
+        val disabled =
+            base.copy(
+                graphs = base.graphs.copy(enabled = false),
+                hotspots = base.hotspots.copy(enabled = false),
+                scoring = base.scoring.copy(enabled = false),
+            )
         assertFalse(AsmAnalysisPipeline.shouldRun(disabled))
         assertTrue(AsmAnalysisPipeline.run(FactIndex.empty(), disabled).isEmpty)
     }
 
     @Test
     fun packageCycleAndExternalCouplingRetainDifferentDenominators() {
-        val facts = FactIndex.empty().copy(
-            classes = listOf(cls("a/A"), cls("b/B"), cls("c/C")),
-            edges = listOf(edge("a/A", "b/B"), edge("b/B", "a/A"), edge("a/A", "outside/Lib")),
-        )
+        val facts =
+            FactIndex.empty().copy(
+                classes = listOf(cls("a/A"), cls("b/B"), cls("c/C")),
+                edges = listOf(edge("a/A", "b/B"), edge("b/B", "a/A"), edge("a/A", "outside/Lib")),
+            )
         val result = AsmAnalysisPipeline.run(facts, config())
         val graph = assertNotNull(result.graphs)
         assertEquals(listOf(listOf("a", "b")), graph.cyclicSccs)
@@ -78,28 +80,34 @@ class AsmSparseAnalysisTest {
         assertEquals(1, classes.getValue("a.A").raw["packageSpread"])
     }
 
-    private fun config() = AnalysisConfig(
-        graphs = GraphsConfig(true, Granularity.PACKAGE, false),
-        hotspots = HotspotsConfig(true, 5, false),
-        scoring = ScoringConfig(
-            true,
-            ScoreModel.V1,
-            GodClassScoringConfig(true, null, null),
-            OverallScoringConfig(true, null, null),
-        ),
-    )
+    private fun config() =
+        AnalysisConfig(
+            graphs = GraphsConfig(true, Granularity.PACKAGE, false),
+            hotspots = HotspotsConfig(true, 5, false),
+            scoring =
+                ScoringConfig(
+                    true,
+                    ScoreModel.V1,
+                    GodClassScoringConfig(true, null, null),
+                    OverallScoringConfig(true, null, null),
+                ),
+        )
 
-    private fun cls(name: String) = ClassFact(
-        type = TypeRef.fromInternalName(name),
-        access = 1,
-        superType = null,
-        interfaces = emptySet(),
-        annotationsFqns = emptySet(),
-        hasMainMethod = false,
-        location = location(name),
-    )
+    private fun cls(name: String) =
+        ClassFact(
+            type = TypeRef.fromInternalName(name),
+            access = 1,
+            superType = null,
+            interfaces = emptySet(),
+            annotationsFqns = emptySet(),
+            hasMainMethod = false,
+            location = location(name),
+        )
 
-    private fun edge(from: String, to: String) = DependencyEdge(
+    private fun edge(
+        from: String,
+        to: String,
+    ) = DependencyEdge(
         TypeRef.fromInternalName(from),
         TypeRef.fromInternalName(to),
         DependencyKind.METHOD_CALL,

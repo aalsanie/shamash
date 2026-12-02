@@ -244,15 +244,18 @@ class ProjectRoleIndexTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         )
         val cfg =
             config().copy(
-                roles = mapOf(
-                    "child" to Role(
-                        description = null,
-                        priority = 1,
-                        match = Matcher.AllOf(
-                            listOf(Matcher.Annotation("Marker"), Matcher.Extends("Parent"), Matcher.Implements("Contract")),
-                        ),
+                roles =
+                    mapOf(
+                        "child" to
+                            Role(
+                                description = null,
+                                priority = 1,
+                                match =
+                                    Matcher.AllOf(
+                                        listOf(Matcher.Annotation("Marker"), Matcher.Extends("Parent"), Matcher.Implements("Contract")),
+                                    ),
+                            ),
                     ),
-                ),
             )
         val snapshot = ProjectRoleIndex.getInstance(project).getOrBuild(cfg)
         assertEquals(setOf("Child"), snapshot.roleToClasses["child"])

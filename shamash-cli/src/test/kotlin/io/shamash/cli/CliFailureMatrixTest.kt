@@ -230,7 +230,8 @@ class CliFailureMatrixTest {
             val cfg = init(project)
             compileClass(project)
             val yaml =
-                Files.readString(cfg)
+                Files
+                    .readString(cfg)
                     .replace("\n    enabled: false\n", "\n    enabled: true\n")
                     .replace("godClass: { enabled: false", "godClass: { enabled: true")
                     .replace("overall: { enabled: false", "overall: { enabled: true")
