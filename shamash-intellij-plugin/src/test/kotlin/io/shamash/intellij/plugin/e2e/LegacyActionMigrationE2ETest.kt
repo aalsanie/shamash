@@ -215,6 +215,48 @@ class LegacyActionMigrationE2ETest : ShamashPluginE2eTestBase() {
         before.forEach { (path, bytes) -> assertContentEquals(bytes, Files.readAllBytes(path)) }
     }
 
+
+    fun testExplicitToolWindowActionDoesNotStartSourceAnalysis() {
+        val action = io.shamash.intellij.plugin.ui.actions.OpenShamashToolWindowAction()
+        val coordinator = IdeAnalysisCoordinator.getInstance(project)
+        val before = coordinator.state().requestGeneration
+        runInEdtAndWait {
+            val empty = AnActionEvent.createFromAnAction(action, null, ActionPlaces.UNKNOWN, DataContext { null })
+            action.actionPerformed(empty)
+            val event = AnActionEvent.createFromAnAction(
+                action, null, ActionPlaces.UNKNOWN, SimpleDataContext.getProjectContext(project),
+            )
+            action.actionPerformed(event)
+            assertEquals(before, coordinator.state().requestGeneration)
+        }
+    }
+
+    fun testDisposedProjectIsRejectedByToolWindowAndSourceActions() {
+        val backing = project
+        val disposed = object : com.intellij.openapi.project.Project by backing {
+            override fun isDisposed(): Boolean = true
+        }
+        val context = DataContext { key ->
+            if (key == com.intellij.openapi.actionSystem.CommonDataKeys.PROJECT.name) disposed else null
+        }
+        runInEdtAndWait {
+            val open = io.shamash.intellij.plugin.ui.actions.OpenShamashToolWindowAction()
+            open.actionPerformed(AnActionEvent.createFromAnAction(open, null, ActionPlaces.UNKNOWN, context))
+            val analyze = AnalyzeProjectAction()
+            val event = AnActionEvent.createFromAnAction(analyze, null, ActionPlaces.UNKNOWN, context)
+            analyze.update(event)
+            assertFalse(event.presentation.isEnabled)
+            analyze.actionPerformed(event)
+            assertFalse(SourceAnalysisActions.analyze(disposed))
+        }
+    }
+
+    fun testPluginVersionMatchesRuntimePackageMetadata() {
+        val info = io.shamash.intellij.plugin.ShamashPluginInfo
+        assertEquals(info.javaClass.`package`.implementationVersion ?: "dev", info.version)
+        assertTrue(info.version.isNotBlank())
+    }
+
     private fun stubToolWindow(
         contents: Array<Content>,
         onActivate: () -> Unit,

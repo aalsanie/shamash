@@ -99,4 +99,26 @@ class ConfigValidationTest {
                 .contains("Failed to bind schema"),
         )
     }
+
+    @Test
+    fun ruleRegistryKeyParsingRejectsMalformedIdentifiersWithoutDroppingValidKeys() {
+        val method = ConfigValidation::class.java.getDeclaredMethod("parseRuleKeysOrNull", Set::class.java).apply {
+            isAccessible = true
+        }
+        val keys = method.invoke(
+            ConfigValidation,
+            linkedSetOf(
+                " ", "internal", ".check", "check.", "type..role", ".name.role",
+                "type.name.", "type.name.role.extra", " type.name ", "type.name.role",
+            ),
+        )
+        assertEquals(
+            setOf(
+                io.shamash.psi.core.config.schema.v1.model.RuleKey("type", "name", null),
+                io.shamash.psi.core.config.schema.v1.model.RuleKey("type", "name", "role"),
+            ),
+            keys,
+        )
+        assertEquals(emptySet<Any>(), method.invoke(ConfigValidation, emptySet<String>()))
+    }
 }

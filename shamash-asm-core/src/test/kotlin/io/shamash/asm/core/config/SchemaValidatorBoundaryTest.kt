@@ -93,4 +93,55 @@ class SchemaValidatorBoundaryTest {
             SchemaValidatorNetworkNt.cancelCheck = previous
         }
     }
+
+    @Test
+    fun diagnosticMappingPrefersInstanceThenEvaluationThenSchemaLocation() {
+        val type = com.networknt.schema.ValidationMessage::class.java
+        val mapper = SchemaValidatorNetworkNt::class.java.getDeclaredMethod("toValidationError", type).apply {
+            isAccessible = true
+        }
+        val instance = com.networknt.schema.JsonNodePath(com.networknt.schema.PathType.LEGACY).append("rules").append(0)
+        val evaluation = com.networknt.schema.JsonNodePath(com.networknt.schema.PathType.URI_REFERENCE).append("rules")
+        val schema = com.networknt.schema.SchemaLocation.of("#/properties/version")
+        fun diagnostic(
+            instancePath: com.networknt.schema.JsonNodePath?,
+            evaluationPath: com.networknt.schema.JsonNodePath?,
+            schemaPath: com.networknt.schema.SchemaLocation?,
+            message: String?,
+        ): ValidationError {
+            val raw = com.networknt.schema.ValidationMessage.builder()
+                .type("fixture")
+                .instanceLocation(instancePath)
+                .evaluationPath(evaluationPath)
+                .schemaLocation(schemaPath)
+                .messageSupplier { message }
+                .build()
+            return mapper.invoke(SchemaValidatorNetworkNt, raw) as ValidationError
+        }
+        assertEquals(ValidationError("rules[0]", "bad", ValidationSeverity.ERROR), diagnostic(instance, evaluation, schema, "bad"))
+        assertEquals(ValidationError("rules", "Schema validation error", ValidationSeverity.ERROR), diagnostic(null, evaluation, schema, " "))
+        assertEquals(ValidationError("properties/version", "bad", ValidationSeverity.ERROR), diagnostic(null, null, schema, "bad"))
+        assertEquals(ValidationError("", "Schema validation error", ValidationSeverity.ERROR), diagnostic(null, null, null, null))
+    }
+
+    @Test
+    fun reflectiveAccessorCompatibilityHandlesAbsentOverloadedAndThrowingMethods() {
+        val method = SchemaValidatorNetworkNt::class.java.getDeclaredMethod(
+            "reflectToString", Any::class.java, String::class.java,
+        ).apply { isAccessible = true }
+        val target = DiagnosticAccessorFixture()
+        fun read(name: String): String = method.invoke(SchemaValidatorNetworkNt, target, name) as String
+        assertEquals("rules[0]", read("available"))
+        assertEquals("", read("missing"))
+        assertEquals("", read("overloaded"))
+        assertEquals("", read("nullValue"))
+        assertEquals("", read("throwing"))
+    }
+
+    class DiagnosticAccessorFixture {
+        fun available(): String = "rules[0]"
+        fun overloaded(value: String): String = value
+        fun nullValue(): String? = null
+        fun throwing(): String = error("inaccessible diagnostic")
+    }
 }

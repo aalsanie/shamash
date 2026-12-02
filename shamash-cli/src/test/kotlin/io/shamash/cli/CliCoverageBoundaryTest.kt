@@ -98,6 +98,51 @@ class CliCoverageBoundaryTest {
             assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
         }
 
+
+    @Test
+    fun explicitConfigAndBlankOverridesKeepDefaultScanSemantics() =
+        withProject { project ->
+            val init = CliTestProcess.run("init", "--project", project.toString(), "--path", "custom.yml")
+            assertEquals(0, init.exitCode, init.stderr)
+            val config = project.resolve("custom.yml")
+            val original = Files.readString(config)
+            val source = Files.writeString(project.resolve("App.java"), "public class App {}")
+            val output = Files.createDirectories(project.resolve("build/classes/java/main"))
+            val compiler = requireNotNull(ToolProvider.getSystemJavaCompiler())
+            assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
+            val validated = CliTestProcess.run("validate", "--project", project.toString(), "--config", "custom.yml", "--registry", " ")
+            assertEquals(0, validated.exitCode, validated.stderr + validated.stdout)
+            val scan = CliTestProcess.run(
+                "scan", "--project", project.toString(), "--config", "custom.yml",
+                "--scope", " ", "--follow-symlinks", " ", "--registry", "default",
+                "--export-facts", "--facts-format", " ", "--verbose", "--fail-on", "NONE",
+            )
+            assertEquals(0, scan.exitCode, scan.stderr + scan.stdout)
+            assertFalse(scan.stdout.contains("Overrides   :"), scan.stdout)
+            assertTrue(Files.isRegularFile(project.resolve(".shamash/out/asm/facts.jsonl.gz")))
+            assertEquals(original, Files.readString(config))
+            val explicit = CliTestProcess.run(
+                "scan", "--project", project.toString(), "--config", "custom.yml",
+                "--scope", "PROJECT_ONLY", "--follow-symlinks", "false",
+                "--max-classes", "100", "--export-facts", "--facts-format", "JSONL.GZ", "--verbose",
+                "--fail-on", "NONE",
+            )
+            assertEquals(0, explicit.exitCode, explicit.stderr + explicit.stdout)
+            assertTrue(explicit.stdout.contains("Overrides   :"), explicit.stdout)
+            assertEquals(original, Files.readString(config))
+        }
+
+    @Test
+    fun licenseSourcePointerRejectsEmptyAndUnrelatedValues() {
+        val repository = "https://github.com/aalsanie/shamash"
+        for (raw in listOf("", " ", repository + "/tree/", "https://example.com/tree/abc")) {
+            assertEquals(repository, LicenseInfo.sourceUrl(raw.byteInputStream()))
+        }
+        assertEquals(repository, LicenseInfo.sourceUrl(null))
+        val revision = repository + "/tree/abc123"
+        assertEquals(revision, LicenseInfo.sourceUrl((" " + revision + " \nignored").byteInputStream()))
+    }
+
     private fun withProject(action: (Path) -> Unit) {
         val project = Files.createTempDirectory("shamash-cli-coverage-boundary")
         try {

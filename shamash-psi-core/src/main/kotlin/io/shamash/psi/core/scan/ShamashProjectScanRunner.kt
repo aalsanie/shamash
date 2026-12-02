@@ -32,10 +32,17 @@ import java.io.Reader
 import java.nio.file.Path
 
 /** All PSI access runs inside DumbService.runReadActionInSmartMode to respect indexing and read locks. */
-class ShamashProjectScanRunner(
-    private val engine: ShamashPsiEngine = ShamashPsiEngine(),
-    private val exportService: ShamashReportExportService = ShamashReportExportService(),
+class ShamashProjectScanRunner internal constructor(
+    private val analyzeFile: (com.intellij.psi.PsiFile, ShamashPsiConfigV1) -> io.shamash.psi.core.engine.EngineResult,
+    private val exportService: ShamashReportExportService,
 ) {
+    constructor(
+        engine: ShamashPsiEngine = ShamashPsiEngine(),
+        exportService: ShamashReportExportService = ShamashReportExportService(),
+    ) : this(engine::analyzeFileResult, exportService)
+
+    constructor() : this(ShamashPsiEngine(), ShamashReportExportService())
+
     private val log: Logger = Logger.getInstance(ShamashProjectScanRunner::class.java)
 
     data class ScanResult(
@@ -148,7 +155,7 @@ class ShamashProjectScanRunner(
                     indicator.text2 = path
 
                     val psiFile = psiManager.findFile(vf) ?: return@iterateChildrenRecursively true
-                    val res = engine.analyzeFileResult(psiFile, config)
+                    val res = analyzeFile(psiFile, config)
 
                     if (res.errors.isNotEmpty()) engineErrors.addAll(res.errors)
                     if (res.findings.isNotEmpty()) out.addAll(res.findings)
