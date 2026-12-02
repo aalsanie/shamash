@@ -30,12 +30,13 @@ internal object CliTestProcess {
     ): Result = runProcess(root, "io.shamash.cli.MainKt", null, *args)
 
     @Synchronized
-    fun runWithoutRegistryProviders(vararg args: String): Result =
-        runProcess(null, "io.shamash.cli.RegistryFreeCli", null, *args)
+    fun runWithoutRegistryProviders(vararg args: String): Result = runProcess(null, "io.shamash.cli.RegistryFreeCli", null, *args)
 
     @Synchronized
-    fun runInDirectory(directory: Path, vararg args: String): Result =
-        runProcess(null, "io.shamash.cli.MainKt", directory, *args)
+    fun runInDirectory(
+        directory: Path,
+        vararg args: String,
+    ): Result = runProcess(null, "io.shamash.cli.MainKt", directory, *args)
 
     private fun runProcess(
         additionalClasspath: Path?,

@@ -1026,7 +1026,10 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                 assertEquals(0, modules.selectedIndex)
                 assertEquals(0, packages.selectedIndex)
                 assertEquals(3, panel.findings.findingList.model.size)
-                assertTrue(panel.findings.findingList.selectedValue.cycle.members.all { it.moduleId == "replacement" })
+                assertTrue(
+                    panel.findings.findingList.selectedValue.cycle.members
+                        .all { it.moduleId == "replacement" },
+                )
                 val list = panel.findings.findingList
                 list.valueIsAdjusting = true
                 list.selectedIndex = 1
@@ -1050,7 +1053,11 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
             try {
                 panel.render(original)
                 assertEquals(2, panel.findings.findingList.model.size)
-                val withoutPayload = original.copy(visibleResult = requireNotNull(original.visibleResult).copy(payload = null), resultRelation = null)
+                val withoutPayload =
+                    original.copy(
+                        visibleResult = requireNotNull(original.visibleResult).copy(payload = null),
+                        resultRelation = null,
+                    )
                 panel.render(withoutPayload)
                 assertEquals(0, panel.findings.findingList.model.size)
                 assertEquals(0, panel.explore.relationList.model.size)

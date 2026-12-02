@@ -359,7 +359,8 @@ class SourceUiModelTest {
         val original = graph(listOf("alpha", "beta"), listOf(0 to 1))
         val source = original.entities.single { it.id.signature == "T0" }
         val target = original.entities.single { it.id.signature == "T1" }
-        val evidence = SourceExternalReference(target.id, "external.Missing", SourceDependencyKind.TYPE, SourceReference(target.id.fileUrl, 10, 4, 1))
+        val evidence =
+            SourceExternalReference(target.id, "external.Missing", SourceDependencyKind.TYPE, SourceReference(target.id.fileUrl, 10, 4, 1))
         val model = SourceUiModel(original.copy(entities = listOf(source), externalEvidence = listOf(evidence)))
         assertEquals("T1", model.uses(SourceSelection.Declaration(source.id)).single().label)
         assertEquals(1L, model.uses(SourceSelection.Declaration(source.id)).single().occurrences)

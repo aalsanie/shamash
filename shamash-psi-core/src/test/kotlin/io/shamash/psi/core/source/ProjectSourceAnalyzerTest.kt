@@ -557,13 +557,14 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         java("B.java", "package demo; class B {}")
         java("C.java", "package demo; class C {}")
         IndexingTestUtil.waitUntilIndexesAreReady(project)
-        val analyzer = ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { extractor, file, location ->
-            when (file.name) {
-                "A.java" -> throw IllegalStateException("file unavailable")
-                "B.java" -> throw IllegalArgumentException()
-                else -> extractor.extract(file, location)
+        val analyzer =
+            ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { extractor, file, location ->
+                when (file.name) {
+                    "A.java" -> throw IllegalStateException("file unavailable")
+                    "B.java" -> throw IllegalArgumentException()
+                    else -> extractor.extract(file, location)
+                }
             }
-        }
         val result = analyzer.analyze(ProgressIndicatorBase())
         assertFalse(result.complete)
         assertEquals(3, result.coverage.eligibleFiles)
@@ -578,7 +579,8 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         java("A.java", "package demo; class A {}")
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         for (failure in listOf(
-            com.intellij.openapi.progress.ProcessCanceledException(),
+            com.intellij.openapi.progress
+                .ProcessCanceledException(),
             java.util.concurrent.CancellationException(),
             InterruptedException(),
         )) {

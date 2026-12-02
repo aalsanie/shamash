@@ -77,11 +77,22 @@ class KotlinCallOwnerCompatibilityTest {
 
     @Test
     fun analysisResolverUsesInstanceBridgeWhenPresentAndDoesNotInventMissingCalls() {
-        val method = KotlinAnalysisCallOwnerResolver::class.java.getDeclaredMethod("resolveCallCompat", org.jetbrains.kotlin.psi.KtElement::class.java)
-            .apply { isAccessible = true }
+        val method =
+            KotlinAnalysisCallOwnerResolver::class.java
+                .getDeclaredMethod(
+                    "resolveCallCompat",
+                    org.jetbrains.kotlin.psi.KtElement::class.java,
+                ).apply { isAccessible = true }
         val expected = Any()
-        fun bridge(type: Class<*>, action: () -> Any?): org.jetbrains.kotlin.psi.KtElement =
-            java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(org.jetbrains.kotlin.psi.KtElement::class.java, type)) { _, called, _ ->
+
+        fun bridge(
+            type: Class<*>,
+            action: () -> Any?,
+        ): org.jetbrains.kotlin.psi.KtElement =
+            java.lang.reflect.Proxy.newProxyInstance(
+                type.classLoader,
+                arrayOf(org.jetbrains.kotlin.psi.KtElement::class.java, type),
+            ) { _, called, _ ->
                 if (called.name == "resolveCall") action() else null
             } as org.jetbrains.kotlin.psi.KtElement
         assertEquals(expected, method.invoke(KotlinAnalysisCallOwnerResolver, bridge(InstanceBridge::class.java) { expected }))

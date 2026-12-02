@@ -110,6 +110,7 @@ class BaselineConfigEditPlanTest {
             dir.toFile().deleteRecursively()
         }
     }
+
     @Test
     fun blankLinesAndUnindentedCommentsDoNotTerminateBaselineBlock() {
         val dir = Files.createTempDirectory("shamash-baseline-blank")

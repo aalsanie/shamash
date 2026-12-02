@@ -260,15 +260,19 @@ class CliCoverageBoundaryTest {
             assertEquals(0, executeCli(arrayOf("init", "--project", project.toString(), "--path", "custom.yml")))
             val config = project.resolve("custom.yml")
             val baseline = project.resolve(".shamash/baseline/asm-baseline.json")
-            val original = Files.readString(config).replace(
-                """baseline: { mode: VERIFY, path: ".shamash/baseline/asm-baseline.json" }""",
-                "baseline:\n  mode: GENERATE\n  path: \".shamash/baseline/asm-baseline.json\"",
-            )
+            val original =
+                Files.readString(config).replace(
+                    """baseline: { mode: VERIFY, path: ".shamash/baseline/asm-baseline.json" }""",
+                    "baseline:\n  mode: GENERATE\n  path: \".shamash/baseline/asm-baseline.json\"",
+                )
             assertTrue(original.contains("mode: GENERATE"))
             Files.writeString(config, original)
             val source = Files.writeString(project.resolve("App.java"), "public class App {}")
             val output = Files.createDirectories(project.resolve("build/classes/java/main"))
-            assertEquals(0, requireNotNull(ToolProvider.getSystemJavaCompiler()).run(null, null, null, "-d", output.toString(), source.toString()))
+            assertEquals(
+                0,
+                requireNotNull(ToolProvider.getSystemJavaCompiler()).run(null, null, null, "-d", output.toString(), source.toString()),
+            )
             val command = arrayOf("baseline", "create", "--project", project.toString(), "--config", "custom.yml", "--force")
             for (existing in listOf(false, true)) {
                 val previous = if (existing) "previous baseline".toByteArray() else null
@@ -328,8 +332,11 @@ class CliCoverageBoundaryTest {
 
     @Test
     fun missingEmbeddedResourceDoesNotReturnFabricatedBytes() {
-        val method = Class.forName("io.shamash.cli.MainKt").getDeclaredMethod("loadResourceBytes", String::class.java)
-            .apply { isAccessible = true }
+        val method =
+            Class
+                .forName("io.shamash.cli.MainKt")
+                .getDeclaredMethod("loadResourceBytes", String::class.java)
+                .apply { isAccessible = true }
         assertEquals(null, method.invoke(null, "/not-a-shamash-resource.yml"))
         assertTrue((method.invoke(null, ProjectLayout.STARTER_YML) as ByteArray).isNotEmpty())
     }

@@ -581,49 +581,69 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
     fun testMissingSignatureAndVisibilityMetadataUseDocumentedFallbacks() {
         val owner = source().classes.single()
         val method = owner.methods.single()
-        val noReturn = object : PsiMethod by method {
-            override fun getReturnType(): com.intellij.psi.PsiType? = null
-        }
-        val javaSignature = FactExtractor::class.java.getDeclaredMethod("buildSignature", PsiMethod::class.java)
-            .apply { isAccessible = true }
+        val noReturn =
+            object : PsiMethod by method {
+                override fun getReturnType(): com.intellij.psi.PsiType? = null
+            }
+        val javaSignature =
+            FactExtractor::class.java
+                .getDeclaredMethod("buildSignature", PsiMethod::class.java)
+                .apply { isAccessible = true }
         assertEquals("run():void", javaSignature.invoke(FactExtractor, noReturn))
-        val visibility = FactExtractor::class.java.getDeclaredMethod("visibilityOf", com.intellij.psi.PsiElement::class.java)
-            .apply { isAccessible = true }
+        val visibility =
+            FactExtractor::class.java
+                .getDeclaredMethod("visibilityOf", com.intellij.psi.PsiElement::class.java)
+                .apply { isAccessible = true }
         assertEquals(io.shamash.psi.core.facts.model.v1.Visibility.PACKAGE_PRIVATE, visibility.invoke(FactExtractor, null))
         assertEquals(io.shamash.psi.core.facts.model.v1.Visibility.PACKAGE_PRIVATE, visibility.invoke(FactExtractor, owner.nameIdentifier))
-        val uastSignature = FactExtractor::class.java.getDeclaredMethod("buildSignature", org.jetbrains.uast.UMethod::class.java)
-            .apply { isAccessible = true }
+        val uastSignature =
+            FactExtractor::class.java
+                .getDeclaredMethod("buildSignature", org.jetbrains.uast.UMethod::class.java)
+                .apply { isAccessible = true }
         for (constructor in listOf(false, true)) {
-            val uast = java.lang.reflect.Proxy.newProxyInstance(
-                org.jetbrains.uast.UMethod::class.java.classLoader,
-                arrayOf(org.jetbrains.uast.UMethod::class.java),
-            ) { _, called, _ ->
-                when (called.name) {
-                    "getUastParameters" -> emptyList<Any>()
-                    "getName" -> "fixture"
-                    "getReturnType" -> null
-                    "isConstructor" -> constructor
-                    else -> null
-                }
-            } as org.jetbrains.uast.UMethod
+            val uast =
+                java.lang.reflect.Proxy.newProxyInstance(
+                    org.jetbrains.uast.UMethod::class.java.classLoader,
+                    arrayOf(org.jetbrains.uast.UMethod::class.java),
+                ) { _, called, _ ->
+                    when (called.name) {
+                        "getUastParameters" -> emptyList<Any>()
+                        "getName" -> "fixture"
+                        "getReturnType" -> null
+                        "isConstructor" -> constructor
+                        else -> null
+                    }
+                } as org.jetbrains.uast.UMethod
             assertEquals(if (constructor) "fixture()" else "fixture():void", uastSignature.invoke(FactExtractor, uast))
         }
     }
 
     fun testBlankAndSelfDependenciesAreIgnoredAndNullDetailsRemainStable() {
         val dependencyType = io.shamash.psi.core.facts.model.v1.DependencyKind::class.java
-        val add = FactExtractor::class.java.getDeclaredMethod(
-            "addDep", List::class.java, String::class.java, String::class.java, dependencyType,
-            String::class.java, com.intellij.openapi.util.TextRange::class.java, String::class.java,
-        ).apply { isAccessible = true }
+        val add =
+            FactExtractor::class.java
+                .getDeclaredMethod(
+                    "addDep",
+                    List::class.java,
+                    String::class.java,
+                    String::class.java,
+                    dependencyType,
+                    String::class.java,
+                    com.intellij.openapi.util.TextRange::class.java,
+                    String::class.java,
+                ).apply { isAccessible = true }
         val out = mutableListOf<io.shamash.psi.core.facts.model.v1.DependencyFact>()
-        val kind = io.shamash.psi.core.facts.model.v1.DependencyKind.entries.first()
+        val kind =
+            io.shamash.psi.core.facts.model.v1.DependencyKind.entries
+                .first()
         for (target in listOf("matrix.Owner", " ", "matrix.Peer")) {
             add.invoke(FactExtractor, out, "matrix.Owner", target, kind, "Owner.java", null, null)
         }
         assertEquals(listOf("matrix.Peer"), out.map { it.toTypeFqn })
-        val key = FactExtractor::class.java.getDeclaredMethod("depKey", io.shamash.psi.core.facts.model.v1.DependencyFact::class.java)
-            .apply { isAccessible = true }
+        val key =
+            FactExtractor::class.java
+                .getDeclaredMethod("depKey", io.shamash.psi.core.facts.model.v1.DependencyFact::class.java)
+                .apply { isAccessible = true }
         assertEquals("matrix.Owner|matrix.Peer|${kind.name}|Owner.java||", key.invoke(FactExtractor, out.single()))
     }
 

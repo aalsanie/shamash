@@ -24,7 +24,11 @@ class SourceRevisionChangedException : IllegalStateException("Source or root rev
 class ProjectSourceAnalyzer internal constructor(
     private val project: Project,
     private val profile: SourceAnalysisProfile,
-    private val extractFile: (SourceDependencyExtractor, com.intellij.psi.PsiFile, SourceDependencyExtractor.SourceLocation) -> SourceDependencyExtractor.FileResult,
+    private val extractFile: (
+        SourceDependencyExtractor,
+        com.intellij.psi.PsiFile,
+        SourceDependencyExtractor.SourceLocation,
+    ) -> SourceDependencyExtractor.FileResult,
 ) {
     constructor(project: Project, profile: SourceAnalysisProfile = SourceAnalysisProfile()) :
         this(project, profile, SourceDependencyExtractor::extract)

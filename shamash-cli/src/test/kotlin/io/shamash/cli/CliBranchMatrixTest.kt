@@ -230,10 +230,11 @@ object RegistryFreeCli {
     fun main(args: Array<String>) {
         val thread = Thread.currentThread()
         val service = "META-INF/services/" + AsmRuleRegistryProvider::class.java.name
-        thread.contextClassLoader = object : ClassLoader(thread.contextClassLoader) {
-            override fun getResources(name: String): java.util.Enumeration<java.net.URL> =
-                if (name == service) java.util.Collections.emptyEnumeration() else super.getResources(name)
-        }
+        thread.contextClassLoader =
+            object : ClassLoader(thread.contextClassLoader) {
+                override fun getResources(name: String): java.util.Enumeration<java.net.URL> =
+                    if (name == service) java.util.Collections.emptyEnumeration() else super.getResources(name)
+            }
         kotlin.system.exitProcess(executeCli(args))
     }
 }
