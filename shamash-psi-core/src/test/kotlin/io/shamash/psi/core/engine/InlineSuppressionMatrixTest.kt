@@ -147,6 +147,39 @@ class InlineSuppressionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtur
         assertEquals(retained, InlineSuppressor.apply(suppressed + retained, file))
     }
 
+    fun testUnresolvedJavaAnnotationCannotActAsSuppression() {
+        val source =
+            """
+            class Sample {
+                @Missing("shamash:all")
+                void retained() {}
+                @SuppressWarnings("shamash:arch.rule")
+                void selected() {}
+            }
+            """.trimIndent()
+        val file = myFixture.configureByText("Sample.java", source)
+        val retained = finding(owner = "Sample", member = "retained")
+        val selected = finding(owner = "Sample", member = "selected")
+        assertEquals(listOf(retained), InlineSuppressor.apply(listOf(retained, selected), file))
+    }
+
+    fun testKotlinSuppressionRequiresMatchingLiteralToken() {
+        val source =
+            """
+            @Suppress()
+            fun empty() {}
+            @Suppress("shamash:" + "arch.rule")
+            fun concatenated() {}
+            @Suppress("unused", "shamash:arch.rule")
+            fun selected() {}
+            """.trimIndent()
+        val file = myFixture.configureByText("Sample.kt", source)
+        val empty = finding(member = "empty")
+        val concatenated = finding(member = "concatenated")
+        val selected = finding(member = "selected")
+        assertEquals(listOf(empty, concatenated), InlineSuppressor.apply(listOf(empty, concatenated, selected), file))
+    }
+
     private fun finding(
         owner: String? = null,
         member: String? = null,

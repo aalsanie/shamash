@@ -169,6 +169,34 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         )
     }
 
+    fun testResolutionExceptionWithoutMessageRetainsIncompleteEvidence() {
+        val file =
+            myFixture.configureByText(
+                "Owner.java",
+                "package matrix; class Owner { void run() { helper(); } void helper() {} }",
+            )
+        val result = SourceDependencyExtractor { throw IllegalStateException() }.extract(file, location(file))
+        assertTrue(
+            result.diagnostics.any { it.phase == "resolve" && it.message.contains("IllegalStateException: resolution failed") },
+            result.diagnostics.toString(),
+        )
+        assertTrue(
+            result.references.any { it.target is SourceTarget.Unresolved && it.from.signature == "matrix.Owner#run()" },
+            result.references.toString(),
+        )
+    }
+
+    fun testCancellationDuringReferenceResolutionIsNotReportedAsUnresolved() {
+        val file =
+            myFixture.configureByText(
+                "Owner.java",
+                "package matrix; class Owner { void run() { helper(); } void helper() {} }",
+            )
+        kotlin.test.assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+            SourceDependencyExtractor { throw java.util.concurrent.CancellationException() }.extract(file, location(file))
+        }
+    }
+
     private fun location(file: PsiFile): SourceDependencyExtractor.SourceLocation =
         SourceDependencyExtractor.SourceLocation("fixture", "file:///src", requireNotNull(file.virtualFile).url)
 
