@@ -69,20 +69,22 @@ class PsiRuleBoundaryMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         val internal = method(owner, "local", Visibility.PACKAGE_PRIVATE)
         val constructor = method(owner, "ApiAction", Visibility.PUBLIC).copy(isConstructor = true)
         val members = listOf(public, public, private, protected, internal, constructor)
-        val otherMembers = listOf(
-            method("example.OtherAction", "open", Visibility.PUBLIC),
-            method("example.FreeAction", "open", Visibility.PUBLIC),
-            method("missing.Owner", "open", Visibility.PUBLIC),
-        )
+        val otherMembers =
+            listOf(
+                method("example.OtherAction", "open", Visibility.PUBLIC),
+                method("example.FreeAction", "open", Visibility.PUBLIC),
+                method("missing.Owner", "open", Visibility.PUBLIC),
+            )
         val facts = facts().copy(methods = members + otherMembers)
         val evaluator = MetricsMaxMethodsByRoleRule()
         val base = rule("metrics", "maxMethodsByRole", mapOf("limits" to mapOf("api" to 0)))
-        val cases = listOf(
-            listOf("declaredMethods") to 4,
-            listOf("publicMethods") to 1,
-            listOf("privateMethods") to 1,
-            listOf("publicMethods", "privateMethods") to 2,
-        )
+        val cases =
+            listOf(
+                listOf("declaredMethods") to 4,
+                listOf("publicMethods") to 1,
+                listOf("privateMethods") to 1,
+                listOf("publicMethods", "privateMethods") to 2,
+            )
         for ((kinds, count) in cases) {
             val configured = base.copy(params = base.params + ("countKinds" to kinds))
             val finding = evaluator.evaluate(file, facts, configured, config()).single()
@@ -91,32 +93,67 @@ class PsiRuleBoundaryMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         }
         val ignored = base.copy(params = base.params + ("ignoreMethodNameRegex" to listOf("^open$", "^hidden$")))
         assertEquals("2", evaluator.evaluate(file, facts, ignored, config()).single().data["actual"])
-        val invalid = listOf(mapOf("limits" to emptyMap<String, Int>()), mapOf("limits" to mapOf(" " to 0)),
-            base.params + ("ignoreMethodNameRegex" to listOf("[")))
+        val invalid =
+            listOf(
+                mapOf("limits" to emptyMap<String, Int>()),
+                mapOf("limits" to mapOf(" " to 0)),
+                base.params + ("ignoreMethodNameRegex" to listOf("[")),
+            )
         for (params in invalid) {
             assertFailsWith<ParamError> { evaluator.evaluate(file, facts, base.copy(params = params), config()) }
         }
     }
 
     private fun facts(): FactsIndex {
-        val classes = listOf("ApiAction", "OtherAction", "FreeAction").map {
-            ClassFact("example.$it", "example", it, emptySet(), null, emptySet(), false, "src/$it.java")
-        }
-        return FactsIndex(classes, emptyList(), emptyList(), emptyList(),
+        val classes =
+            listOf("ApiAction", "OtherAction", "FreeAction").map {
+                ClassFact("example.$it", "example", it, emptySet(), null, emptySet(), false, "src/$it.java")
+            }
+        return FactsIndex(
+            classes,
+            emptyList(),
+            emptyList(),
+            emptyList(),
             mapOf("api" to setOf("example.ApiAction"), "other" to setOf("example.OtherAction")),
-            mapOf("example.ApiAction" to "api", "example.OtherAction" to "other"))
+            mapOf("example.ApiAction" to "api", "example.OtherAction" to "other"),
+        )
     }
 
-    private fun method(owner: String, name: String, visibility: Visibility): MethodFact =
+    private fun method(
+        owner: String,
+        name: String,
+        visibility: Visibility,
+    ): MethodFact =
         MethodFact(
-            owner, name, "$name():void", visibility, false, false, false,
-            null, emptyList(), emptySet(), "src/Sample.java",
+            owner,
+            name,
+            "$name():void",
+            visibility,
+            false,
+            false,
+            false,
+            null,
+            emptyList(),
+            emptySet(),
+            "src/Sample.java",
         )
 
-    private fun rule(type: String, name: String, params: Map<String, Any?>): RuleDef =
-        RuleDef(type, name, null, true, Severity.ERROR, null, params)
+    private fun rule(
+        type: String,
+        name: String,
+        params: Map<String, Any?>,
+    ): RuleDef = RuleDef(type, name, null, true, Severity.ERROR, null, params)
 
     private fun config(): ShamashPsiConfigV1 =
-        ShamashPsiConfigV1(1, ProjectConfigV1(null, SourceGlobsV1(emptyList(), emptyList()),
-            ValidationConfigV1(UnknownRulePolicyV1.IGNORE)), emptyMap(), emptyList(), emptyList())
+        ShamashPsiConfigV1(
+            1,
+            ProjectConfigV1(
+                null,
+                SourceGlobsV1(emptyList(), emptyList()),
+                ValidationConfigV1(UnknownRulePolicyV1.IGNORE),
+            ),
+            emptyMap(),
+            emptyList(),
+            emptyList(),
+        )
 }

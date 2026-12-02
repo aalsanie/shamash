@@ -36,15 +36,18 @@ class SourceExploreTreeContractTest {
     private val first = entity("left", "shared", "Alpha")
     private val second = entity("left", "shared", "Beta")
     private val third = entity("right", "", "Gamma")
-    private val graph = SourceGraphAnalyzer().analyze(
-        ProjectSourceSnapshot(
-            SourceAnalysisProfile(),
-            listOf(first, second, third),
-            emptyList(), emptyList(), emptyList(),
-            SourceCoverage(3, 3, 0, 0, 0, 0, false),
-            true,
-        ),
-    )
+    private val graph =
+        SourceGraphAnalyzer().analyze(
+            ProjectSourceSnapshot(
+                SourceAnalysisProfile(),
+                listOf(first, second, third),
+                emptyList(),
+                emptyList(),
+                emptyList(),
+                SourceCoverage(3, 3, 0, 0, 0, 0, false),
+                true,
+            ),
+        )
     private val left = SourceSelection.Module("left")
     private val pkg = SourceSelection.Package(SourcePackageId("left", "shared"))
     private val alpha = SourceSelection.Declaration(first.id)
@@ -115,9 +118,15 @@ class SourceExploreTreeContractTest {
         }
     }
 
-    private fun entity(module: String, pkg: String, name: String): SourceEntity =
+    private fun entity(
+        module: String,
+        pkg: String,
+        name: String,
+    ): SourceEntity =
         SourceEntity(
             SourceEntityId(module, "file:///src/$module", "file:///src/$module/$name.kt", SourceEntityKind.CLASS, name),
-            pkg, name, 0,
+            pkg,
+            name,
+            0,
         )
 }
