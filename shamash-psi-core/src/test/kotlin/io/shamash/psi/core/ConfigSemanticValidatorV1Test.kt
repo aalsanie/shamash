@@ -244,15 +244,18 @@ class ConfigSemanticValidatorV1Test {
     @Test
     fun namingSpecReportsInvalidOptionalParametersIndependently() {
         val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList())
-        val spec = io.shamash.psi.core.config.validation.v1.specs.NamingBannedSuffixesSpec()
+        val spec =
+            io.shamash.psi.core.config.validation.v1.specs
+                .NamingBannedSuffixesSpec()
         val rule = RuleDef("naming", "bannedSuffixes", null, true, Severity.ERROR, null, emptyMap())
-        val cases = listOf(
-            mapOf("extra" to true) to setOf("rule.params", "rule.params.banned"),
-            mapOf("banned" to listOf(" "), "applyToRoles" to 1) to
-                setOf("rule.params.banned[0]", "rule.params.applyToRoles"),
-            mapOf("banned" to listOf("Action"), "applyToRoles" to listOf(" ", "missing"), "caseSensitive" to 1) to
-                setOf("rule.params.applyToRoles[0]", "rule.params.applyToRoles[1]", "rule.params.caseSensitive"),
-        )
+        val cases =
+            listOf(
+                mapOf("extra" to true) to setOf("rule.params", "rule.params.banned"),
+                mapOf("banned" to listOf(" "), "applyToRoles" to 1) to
+                    setOf("rule.params.banned[0]", "rule.params.applyToRoles"),
+                mapOf("banned" to listOf("Action"), "applyToRoles" to listOf(" ", "missing"), "caseSensitive" to 1) to
+                    setOf("rule.params.applyToRoles[0]", "rule.params.applyToRoles[1]", "rule.params.caseSensitive"),
+            )
         for ((params, expected) in cases) {
             assertEquals(expected, spec.validate("rule", rule.copy(params = params), cfg).map { it.path }.toSet())
         }
@@ -261,21 +264,27 @@ class ConfigSemanticValidatorV1Test {
     @Test
     fun metricSpecRejectsUnknownRolesInvalidLimitsAndRegexes() {
         val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList())
-        val spec = io.shamash.psi.core.config.validation.v1.specs.MetricsMaxMethodsByRoleSpec()
+        val spec =
+            io.shamash.psi.core.config.validation.v1.specs
+                .MetricsMaxMethodsByRoleSpec()
         val rule = RuleDef("metrics", "maxMethodsByRole", null, true, Severity.ERROR, null, emptyMap())
         for (params in listOf(emptyMap(), mapOf("limits" to emptyMap<String, Int>()))) {
             assertEquals("rule.params.limits", spec.validate("rule", rule.copy(params = params), cfg).single().path)
         }
-        val params = mapOf(
-            "extra" to true,
-            "limits" to mapOf(" " to 1, "missing" to -1),
-            "ignoreMethodNameRegex" to listOf(" ", "["),
-        )
+        val params =
+            mapOf(
+                "extra" to true,
+                "limits" to mapOf(" " to 1, "missing" to -1),
+                "ignoreMethodNameRegex" to listOf(" ", "["),
+            )
         val errors = spec.validate("rule", rule.copy(params = params), cfg)
         assertEquals(
             setOf(
-                "rule.params", "rule.params.limits", "rule.params.limits.missing",
-                "rule.params.limits.missing.v", "rule.params.ignoreMethodNameRegex[0]",
+                "rule.params",
+                "rule.params.limits",
+                "rule.params.limits.missing",
+                "rule.params.limits.missing.v",
+                "rule.params.ignoreMethodNameRegex[0]",
                 "rule.params.ignoreMethodNameRegex[1]",
             ),
             errors.map { it.path }.toSet(),
@@ -285,17 +294,20 @@ class ConfigSemanticValidatorV1Test {
     @Test
     fun rootPackageSpecDistinguishesMissingMalformedAndUnexpectedValues() {
         val cfg = minimalConfig(UnknownRulePolicyV1.ERROR, emptyList())
-        val spec = io.shamash.psi.core.config.validation.v1.specs.PackagesRootPackageSpec()
+        val spec =
+            io.shamash.psi.core.config.validation.v1.specs
+                .PackagesRootPackageSpec()
         val rule = RuleDef("packages", "rootPackage", null, true, Severity.ERROR, null, emptyMap())
-        val cases = listOf(
-            mapOf("mode" to "bad") to setOf("rule.params.mode"),
-            mapOf("mode" to "EXPLICIT", "value" to 1) to setOf("rule.params.value"),
-            mapOf("mode" to "EXPLICIT") to setOf("rule.params.value"),
-            mapOf("mode" to "EXPLICIT", "value" to " ") to setOf("rule.params.value"),
-            mapOf("mode" to "EXPLICIT", "value" to "bad..name") to setOf("rule.params.value"),
-            mapOf("mode" to "AUTO", "value" to "demo") to setOf("rule.params.mode", "rule.params.value"),
-            mapOf("mode" to "EXPLICIT", "value" to "demo.service") to emptySet(),
-        )
+        val cases =
+            listOf(
+                mapOf("mode" to "bad") to setOf("rule.params.mode"),
+                mapOf("mode" to "EXPLICIT", "value" to 1) to setOf("rule.params.value"),
+                mapOf("mode" to "EXPLICIT") to setOf("rule.params.value"),
+                mapOf("mode" to "EXPLICIT", "value" to " ") to setOf("rule.params.value"),
+                mapOf("mode" to "EXPLICIT", "value" to "bad..name") to setOf("rule.params.value"),
+                mapOf("mode" to "AUTO", "value" to "demo") to setOf("rule.params.mode", "rule.params.value"),
+                mapOf("mode" to "EXPLICIT", "value" to "demo.service") to emptySet(),
+            )
         for ((params, expected) in cases) {
             assertEquals(expected, spec.validate("rule", rule.copy(params = params), cfg).map { it.path }.toSet())
         }

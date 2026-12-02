@@ -58,9 +58,10 @@ class ConfigValidationTest {
     @Test
     fun warningOnlyStructuralResultIsNotAnError() {
         val warning = ValidationError("version", "custom schema warning", ValidationSeverity.WARNING)
-        val validator = object : SchemaValidator {
-            override fun validate(raw: Any?): List<ValidationError> = listOf(warning)
-        }
+        val validator =
+            object : SchemaValidator {
+                override fun validate(raw: Any?): List<ValidationError> = listOf(warning)
+            }
         val result = ConfigValidation.loadAndValidateV1("version: 1".reader(), validator)
         assertTrue(result.ok)
         assertNull(result.config)
@@ -70,12 +71,14 @@ class ConfigValidationTest {
     @Test
     fun schemaValidatorExceptionsAreNotSwallowed() {
         val failure = IllegalStateException("schema unavailable")
-        val validator = object : SchemaValidator {
-            override fun validate(raw: Any?): List<ValidationError> = throw failure
-        }
-        val actual = kotlin.test.assertFailsWith<IllegalStateException> {
-            ConfigValidation.loadAndValidateV1("version: 1".reader(), validator)
-        }
+        val validator =
+            object : SchemaValidator {
+                override fun validate(raw: Any?): List<ValidationError> = throw failure
+            }
+        val actual =
+            kotlin.test.assertFailsWith<IllegalStateException> {
+                ConfigValidation.loadAndValidateV1("version: 1".reader(), validator)
+            }
         kotlin.test.assertSame(failure, actual)
     }
 

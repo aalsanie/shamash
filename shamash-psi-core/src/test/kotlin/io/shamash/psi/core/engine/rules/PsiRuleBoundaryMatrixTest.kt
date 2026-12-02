@@ -128,10 +128,12 @@ class PsiRuleBoundaryMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
     fun testRootPackageHeaderUsesFileNameFallbackAndCrLfOffsets() {
         val backing = myFixture.configureByText("Sample.java", "package outside; class Sample {}")
         val header = "/* header */\r\n// header\r\npackage outside;\r\nclass Sample {}"
-        val file = object : com.intellij.psi.PsiFile by backing {
-            override fun getVirtualFile(): com.intellij.openapi.vfs.VirtualFile? = null
-            override fun getText(): String = header
-        }
+        val file =
+            object : com.intellij.psi.PsiFile by backing {
+                override fun getVirtualFile(): com.intellij.openapi.vfs.VirtualFile? = null
+
+                override fun getText(): String = header
+            }
         val rule = rule("packages", "rootPackage", mapOf("mode" to "EXPLICIT", "value" to "example"))
         val finding = PackagesRootPackageRule().evaluate(file, facts(), rule, config()).single()
         assertEquals("Sample.java", finding.filePath)

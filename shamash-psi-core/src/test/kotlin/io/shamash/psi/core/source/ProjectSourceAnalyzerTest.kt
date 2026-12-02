@@ -506,10 +506,12 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
             references.any { (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Peer" },
             references.toString(),
         )
-        assertTrue(references.none {
-            val target = (it.target as? SourceTarget.Internal)?.entity?.signature
-            target == "demo.First" || target == "demo.Second"
-        })
+        assertTrue(
+            references.none {
+                val target = (it.target as? SourceTarget.Internal)?.entity?.signature
+                target == "demo.First" || target == "demo.Second"
+            },
+        )
     }
 
     fun testUnresolvedAliasReportsMissingTargetInsteadOfResolvedDependency() {
@@ -517,25 +519,31 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         kotlin("Owner.kt", "package demo\nclass Owner { val value: Alias? = null }")
         val snapshot = analyze()
         assertFalse(snapshot.complete)
-        assertTrue(snapshot.references.any {
-            it.target is SourceTarget.Unresolved && it.target.name.contains("UnavailableTarget")
-        }, snapshot.references.toString())
-        assertTrue(snapshot.references.none {
-            it.from.signature == "demo.Owner.value" &&
-                (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Alias"
-        })
+        assertTrue(
+            snapshot.references.any {
+                it.target is SourceTarget.Unresolved && it.target.name.contains("UnavailableTarget")
+            },
+            snapshot.references.toString(),
+        )
+        assertTrue(
+            snapshot.references.none {
+                it.from.signature == "demo.Owner.value" &&
+                    (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Alias"
+            },
+        )
         assertTrue(snapshot.diagnostics.any { it.phase == "resolve" })
     }
 
     fun testKotlinExternalScopeUsesQualifiedDeclarationNames() {
-        val file = kotlin(
-            "Owner.kt",
-            """
-            package demo
-            class Peer { val count = 1; fun work() {} }
-            class Owner { fun run(peer: Peer) { peer.work(); val n = peer.count } }
-            """.trimIndent(),
-        )
+        val file =
+            kotlin(
+                "Owner.kt",
+                """
+                package demo
+                class Peer { val count = 1; fun work() {} }
+                class Owner { fun run(peer: Peer) { peer.work(); val n = peer.count } }
+                """.trimIndent(),
+            )
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         val location = SourceDependencyExtractor.SourceLocation("fixture", "file:///src", file.virtualFile.url)
         val result = SourceDependencyExtractor { null }.extract(file, location)

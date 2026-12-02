@@ -48,13 +48,18 @@ class AsmEngineFailureMatrixTest {
     fun registrySpecValidationFailuresRetainMessagesAndExceptionTypes() {
         val config = config()
         for (message in listOf(null, "validator unavailable")) {
-            val registry = registry { type, name ->
-                object : RuleSpec {
-                    override val key = RuleKey(type, name)
-                    override fun validate(rulePath: String, rule: RuleDef, config: ShamashAsmConfigV1): List<ValidationError> =
-                        throw IllegalStateException(message)
+            val registry =
+                registry { type, name ->
+                    object : RuleSpec {
+                        override val key = RuleKey(type, name)
+
+                        override fun validate(
+                            rulePath: String,
+                            rule: RuleDef,
+                            config: ShamashAsmConfigV1,
+                        ): List<ValidationError> = throw IllegalStateException(message)
+                    }
                 }
-            }
             val errors = ConfigValidator.validateSemantic(config, registry)
             val failures = errors.filter { it.message.startsWith("Failed to validate rule") }
             assertTrue(failures.isNotEmpty(), errors.toString())
@@ -69,12 +74,13 @@ class AsmEngineFailureMatrixTest {
             val base = config()
             val unknown = RuleDef("fixture", "missing", null, true, FindingSeverity.ERROR, null, emptyMap())
             for (policy in UnknownRulePolicy.entries) {
-                val cfg = base.copy(
-                    project = base.project.copy(validation = base.project.validation.copy(unknownRule = policy)),
-                    rules = listOf(unknown),
-                    baseline = base.baseline.copy(mode = BaselineMode.NONE),
-                    export = base.export.copy(enabled = false),
-                )
+                val cfg =
+                    base.copy(
+                        project = base.project.copy(validation = base.project.validation.copy(unknownRule = policy)),
+                        rules = listOf(unknown),
+                        baseline = base.baseline.copy(mode = BaselineMode.NONE),
+                        export = base.export.copy(enabled = false),
+                    )
                 val result = ShamashAsmEngine().analyze(root, "fixture", cfg, FactIndex.empty())
                 assertEquals(policy.name.equals("error", true), !result.isSuccess, result.errors.toString())
                 assertEquals(1, result.summary.ruleStats.notFoundRuleInstances)
@@ -89,7 +95,11 @@ class AsmEngineFailureMatrixTest {
     @Test
     fun providerIdsAreTrimmedAndRoleQualifiedIdsRemainCompatible() {
         val base = config()
-        val enabled = base.rules.filter { it.enabled }.map { it.type.trim() + "." + it.name.trim() }.toSet()
+        val enabled =
+            base.rules
+                .filter { it.enabled }
+                .map { it.type.trim() + "." + it.name.trim() }
+                .toSet()
         assertTrue(enabled.isNotEmpty())
         val qualified = enabled.map { " $it.fixture " }.toSet() + setOf(" ", "unrelated.rule")
         val accepted = ConfigValidation.loadAndValidateV1(yaml().reader(), engineRuleIdsProvider = { qualified })
@@ -105,20 +115,31 @@ class AsmEngineFailureMatrixTest {
         try {
             val base = config()
             val definition = RuleDef("fixture", "check", null, true, FindingSeverity.ERROR, null, emptyMap())
-            val cfg = base.copy(
-                rules = listOf(definition),
-                baseline = base.baseline.copy(mode = BaselineMode.GENERATE, path = "baseline.json"),
-                export = base.export.copy(enabled = false),
-            )
+            val cfg =
+                base.copy(
+                    rules = listOf(definition),
+                    baseline = base.baseline.copy(mode = BaselineMode.GENERATE, path = "baseline.json"),
+                    export = base.export.copy(enabled = false),
+                )
             val findings = mutableListOf<Finding>()
-            val rule = object : Rule {
-                override val id = "fixture.check"
-                override fun evaluate(facts: FactIndex, rule: RuleDef, config: ShamashAsmConfigV1) = findings.toList()
-            }
-            val engine = ShamashAsmEngine(object : RuleRegistry {
-                override fun all(): List<Rule> = listOf(rule)
-                override fun byId(ruleId: String): Rule? = rule.takeIf { it.id == ruleId }
-            })
+            val rule =
+                object : Rule {
+                    override val id = "fixture.check"
+
+                    override fun evaluate(
+                        facts: FactIndex,
+                        rule: RuleDef,
+                        config: ShamashAsmConfigV1,
+                    ) = findings.toList()
+                }
+            val engine =
+                ShamashAsmEngine(
+                    object : RuleRegistry {
+                        override fun all(): List<Rule> = listOf(rule)
+
+                        override fun byId(ruleId: String): Rule? = rule.takeIf { it.id == ruleId }
+                    },
+                )
             val empty = engine.analyze(root, "fixture", cfg, FactIndex.empty())
             assertTrue(empty.isSuccess, empty.errors.toString())
             val verify = cfg.copy(baseline = cfg.baseline.copy(mode = BaselineMode.VERIFY))
@@ -138,14 +159,22 @@ class AsmEngineFailureMatrixTest {
         }
     }
 
-    private fun registry(spec: (String, String) -> RuleSpec?): RuleRegistry = object : RuleRegistry {
-        override fun all(): List<Rule> = emptyList()
-        override fun byId(ruleId: String): Rule? = null
-        override fun findSpec(type: String, name: String): RuleSpec? = spec(type, name)
-    }
+    private fun registry(spec: (String, String) -> RuleSpec?): RuleRegistry =
+        object : RuleRegistry {
+            override fun all(): List<Rule> = emptyList()
 
-    private fun yaml(): String = requireNotNull(ProjectLayout::class.java.getResourceAsStream(ProjectLayout.STARTER_YML))
-        .reader().use { it.readText() }
+            override fun byId(ruleId: String): Rule? = null
+
+            override fun findSpec(
+                type: String,
+                name: String,
+            ): RuleSpec? = spec(type, name)
+        }
+
+    private fun yaml(): String =
+        requireNotNull(ProjectLayout::class.java.getResourceAsStream(ProjectLayout.STARTER_YML))
+            .reader()
+            .use { it.readText() }
 
     private fun config() = assertNotNull(ConfigValidation.loadAndValidateV1(yaml().reader()).config)
 }
