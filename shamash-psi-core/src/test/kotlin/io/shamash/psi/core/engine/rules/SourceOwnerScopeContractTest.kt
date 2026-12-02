@@ -911,8 +911,13 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     }
 
     fun testGlobalReferenceSearchIsUsedWhenTheLocalScopeHasNoUsage() {
-        val owner = myFixture.addClass("package matrix; public class Owner { public static void shared() {} }")
-        myFixture.addClass("package matrix; class Peer { void use() { Owner.shared(); } }")
+        val ownerFile =
+            myFixture.addFileToProject(
+                "matrix/Owner.java",
+                "package matrix; public class Owner { public static void shared() {} }",
+            ) as com.intellij.psi.PsiJavaFile
+        val owner = ownerFile.classes.single()
+        myFixture.addFileToProject("matrix/Peer.java", "package matrix; class Peer { void use() { Owner.shared(); } }")
         com.intellij.testFramework.IndexingTestUtil
             .waitUntilIndexesAreReady(project)
         val method = owner.findMethodsByName("shared", false).single()
