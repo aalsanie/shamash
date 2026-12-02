@@ -100,16 +100,12 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         val source = myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")
         myFixture.addFileToProject("src/main/java/example/Notes.txt", "package example; class NotesAction {}")
         val directory = requireNotNull(source.virtualFile.parent)
-        val compiled = Files.createTempDirectory("shamash-binary-fixture")
+        // Java 17 bytecode for: package example; class BinaryAction {}
         val bytes =
-            try {
-                val input = Files.writeString(compiled.resolve("BinaryAction.java"), "class BinaryAction {}")
-                val compiler = requireNotNull(javax.tools.ToolProvider.getSystemJavaCompiler())
-                assertEquals(0, compiler.run(null, null, null, "-d", compiled.toString(), input.toString()))
-                Files.readAllBytes(compiled.resolve("BinaryAction.class"))
-            } finally {
-                compiled.toFile().deleteRecursively()
-            }
+            java.util.Base64.getDecoder().decode(
+                "yv66vgAAAD0ACgoAAgADBwAEDAAFAAYBABBqYXZhL2xhbmcvT2JqZWN0AQAGPGluaXQ+AQADKClW" +
+                    "BwAIAQAUZXhhbXBsZS9CaW5hcnlBY3Rpb24BAARDb2RlACAABwACAAAAAAABAAAABQAGAAEACQAAABEAAQABAAAABSq3AAGxAAAAAAAA",
+            )
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
             val binary = directory.createChildData(this, "BinaryAction.class")
             binary.setBinaryContent(bytes)
