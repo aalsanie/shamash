@@ -266,6 +266,17 @@ class InlineSuppressorTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilde
         assertEquals(listOf(finding), InlineSuppressor.apply(listOf(finding), file))
     }
 
+    fun testUnresolvedAnnotationAndOutOfRangeKotlinAnchorDoNotSuppress() {
+        val java = myFixture.configureByText("Example.java", "@MissingAnnotation(\"shamash:all\") class Example {}")
+        val finding = Finding("arch.rule", "example", "Example.java", FindingSeverity.ERROR, classFqn = "Example")
+        assertEquals(listOf(finding), InlineSuppressor.apply(listOf(finding), java))
+        val kotlin = myFixture.configureByText("Example.kt", "@Suppress(\"shamash:arch.rule\")\nclass Example")
+        val unknown = finding.copy(classFqn = null, startOffset = kotlin.textLength + 1)
+        assertEquals(listOf(unknown), InlineSuppressor.apply(listOf(unknown), kotlin))
+        val unmatched = finding.copy(classFqn = ".")
+        assertEquals(listOf(unmatched), InlineSuppressor.apply(listOf(unmatched), java))
+    }
+
     private fun assertKept(
         name: String,
         source: String,

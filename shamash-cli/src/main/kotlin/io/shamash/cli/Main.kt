@@ -50,14 +50,18 @@ fun main(args: Array<String>) {
 }
 
 @OptIn(ExperimentalCli::class)
-internal fun executeCli(args: Array<String>): Int {
+internal fun executeCli(
+    args: Array<String>,
+    applyBaselineConfig: (BaselineConfigEditPlan) -> Unit = BaselineConfigEditPlan::apply,
+    restoreBaselineFile: (Path, ByteArray?) -> Unit = ::restoreBaseline,
+): Int {
     val parser = ArgParser(programName = "shamash")
     val commands =
         listOf(
             InitCommand(),
             ValidateCommand(),
             ScanCommand(),
-            BaselineCommand(),
+            BaselineCommand(applyBaselineConfig, restoreBaselineFile),
             FactsCommand(),
             AnalysisCommand(),
             RegistryCommand(),
@@ -613,7 +617,10 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
     }
 }
 
-private class BaselineCommand : CommandBase("baseline", "Manage accepted architecture debt") {
+private class BaselineCommand(
+    private val applyBaselineConfig: (BaselineConfigEditPlan) -> Unit,
+    private val restoreBaselineFile: (Path, ByteArray?) -> Unit,
+) : CommandBase("baseline", "Manage accepted architecture debt") {
     private val action by argument(ArgType.String, description = "Action (supported: create)")
     private val project by option(ArgType.String, fullName = "project", description = "Project root").default(".")
     private val config: String? by option(ArgType.String, fullName = "config", description = "Explicit asm.yml path")
@@ -698,11 +705,11 @@ private class BaselineCommand : CommandBase("baseline", "Manage accepted archite
             return ExitCode.RUNTIME_ERROR
         }
         try {
-            configEdit.apply()
+            applyBaselineConfig(configEdit)
         } catch (t: Throwable) {
             Console.errln("Failed to switch baseline config to VERIFY: ${t.message ?: t::class.java.simpleName}")
             try {
-                restoreBaseline(baselinePath, previousBaseline)
+                restoreBaselineFile(baselinePath, previousBaseline)
             } catch (restore: Throwable) {
                 Console.errln("Baseline restoration also failed: ${restore.message ?: restore::class.java.simpleName}")
             }

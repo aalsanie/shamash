@@ -21,10 +21,14 @@ import java.util.concurrent.CancellationException
 class SourceRevisionChangedException : IllegalStateException("Source or root revision changed during analysis")
 
 /** Collects per-file facts under smart read actions and aggregates immutable evidence outside them. */
-class ProjectSourceAnalyzer(
+class ProjectSourceAnalyzer internal constructor(
     private val project: Project,
-    private val profile: SourceAnalysisProfile = SourceAnalysisProfile(),
+    private val profile: SourceAnalysisProfile,
+    private val extractFile: (SourceDependencyExtractor, com.intellij.psi.PsiFile, SourceDependencyExtractor.SourceLocation) -> SourceDependencyExtractor.FileResult,
 ) {
+    constructor(project: Project, profile: SourceAnalysisProfile = SourceAnalysisProfile()) :
+        this(project, profile, SourceDependencyExtractor::extract)
+
     fun analyze(
         indicator: ProgressIndicator,
         beforeGraphAssembly: () -> Unit = {},
@@ -90,7 +94,7 @@ class ProjectSourceAnalyzer(
                     } else {
                         val location =
                             SourceDependencyExtractor.SourceLocation(item.module.name, item.sourceRoot.url, item.file.url)
-                        result = extractor.extract(file, location)
+                        result = extractFile(extractor, file, location)
                     }
                 }
                 val collected = result

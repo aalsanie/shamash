@@ -342,6 +342,99 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         assertTrue(result.entities.none { it.id.signature.contains("nested") || it.id.signature.contains("anonymous") })
     }
 
+    fun testDetachedDeclarationsDoNotInventOwnersOrSourceLocations() {
+        val file = myFixture.configureByText("Owner.java", "package matrix; class Owner { int value; void work() {} }") as com.intellij.psi.PsiJavaFile
+        val owner = file.classes.single()
+        val method = owner.methods.single()
+        val field = owner.fields.single()
+        val loc = location(file)
+        val extractor = SourceDependencyExtractor { loc }
+        val entityMethod = SourceDependencyExtractor::class.java.getDeclaredMethod(
+            "entity", com.intellij.psi.PsiElement::class.java, SourceDependencyExtractor.SourceLocation::class.java,
+        ).apply { isAccessible = true }
+        val targetMethod = SourceDependencyExtractor::class.java.getDeclaredMethod(
+            "resolveTargets", com.intellij.psi.PsiElement::class.java, Set::class.java,
+        ).apply { isAccessible = true }
+        val nameMethod = SourceDependencyExtractor::class.java.getDeclaredMethod(
+            "declarationName", com.intellij.psi.PsiElement::class.java,
+        ).apply { isAccessible = true }
+        fun entity(element: com.intellij.psi.PsiElement): SourceEntity? =
+            entityMethod.invoke(extractor, element, loc) as SourceEntity?
+        fun targets(element: com.intellij.psi.PsiElement?): List<*> =
+            targetMethod.invoke(extractor, element, HashSet<com.intellij.psi.PsiElement>()) as List<*>
+        fun name(element: com.intellij.psi.PsiElement): String = nameMethod.invoke(extractor, element) as String
+        val localOwner = psiProxy(com.intellij.psi.PsiClass::class.java, owner, mapOf("getQualifiedName" to null))
+        val detachedOwner = psiProxy(com.intellij.psi.PsiClass::class.java, owner, mapOf("getContainingFile" to null))
+        val anonymous = psiProxy(com.intellij.psi.PsiClass::class.java, owner, mapOf("getQualifiedName" to null, "getName" to null))
+        assertEquals("Owner", name(localOwner))
+        assertEquals("", name(anonymous))
+        assertEquals(null, entity(localOwner))
+        assertEquals(emptyList<SourceTarget>(), targets(detachedOwner))
+        assertEquals(emptyList<SourceTarget>(), targets(file))
+        for (clazz in listOf(null, localOwner)) {
+            val orphanMethod = psiProxy(com.intellij.psi.PsiMethod::class.java, method, mapOf("getContainingClass" to clazz))
+            val orphanField = psiProxy(com.intellij.psi.PsiField::class.java, field, mapOf("getContainingClass" to clazz))
+            assertEquals(null, entity(orphanMethod))
+            assertEquals(null, entity(orphanField))
+            assertEquals("work", name(orphanMethod))
+            assertEquals("value", name(orphanField))
+            assertEquals(emptyList<SourceTarget>(), targets(orphanMethod))
+            assertEquals(emptyList<SourceTarget>(), targets(orphanField))
+        }
+        val nonJava = myFixture.configureByText("Plain.txt", "unavailable package metadata")
+        val noPackage = psiProxy(com.intellij.psi.PsiClass::class.java, owner, mapOf("getContainingFile" to nonJava))
+        assertEquals("", requireNotNull(entity(noPackage)).packageName)
+        val navigation = psiProxy(com.intellij.psi.PsiMethod::class.java, method, mapOf("getNavigationElement" to detachedOwner))
+        assertEquals(navigation, extractor.declarationOf(navigation))
+    }
+
+    fun testKotlinInterfaceAndExtensionPropertyHaveStableDistinctIdentities() {
+        val file = myFixture.configureByText(
+            "Extensions.kt",
+            """
+            interface Contract
+            val String.extension: Int get() = length
+            class Owner {
+                fun work(input: Int): Int { return input + missing }
+            }
+            """.trimIndent(),
+        )
+        val result = extract(file)
+        assertTrue(result.entities.any { it.id.signature == "Contract" && it.id.declarationKind == SourceEntityKind.INTERFACE })
+        assertTrue(result.entities.any { it.id.signature == "String.extension" && it.id.declarationKind == SourceEntityKind.PROPERTY })
+        val extractor = SourceDependencyExtractor { location(file) }
+        val lexical = SourceDependencyExtractor::class.java.getDeclaredMethod(
+            "isLexicalLocalReference", org.jetbrains.kotlin.psi.KtNameReferenceExpression::class.java,
+        ).apply { isAccessible = true }
+        val names = com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(file, org.jetbrains.kotlin.psi.KtNameReferenceExpression::class.java)
+        assertEquals(true, lexical.invoke(extractor, names.single { it.text == "input" }))
+        assertEquals(false, lexical.invoke(extractor, names.single { it.text == "missing" }))
+    }
+
+    fun testIncompleteAliasIsUnresolvedRatherThanInventingADeclarationTarget() {
+        val file = myFixture.configureByText("Broken.kt", "package matrix\ntypealias Broken =") as org.jetbrains.kotlin.psi.KtFile
+        val alias = file.declarations.filterIsInstance<org.jetbrains.kotlin.psi.KtTypeAlias>().single()
+        val extractor = SourceDependencyExtractor { location(file) }
+        val method = SourceDependencyExtractor::class.java.getDeclaredMethod(
+            "resolveTargets", com.intellij.psi.PsiElement::class.java, Set::class.java,
+        ).apply { isAccessible = true }
+        assertEquals(listOf(SourceTarget.Unresolved("Broken")), method.invoke(extractor, alias, HashSet<com.intellij.psi.PsiElement>()))
+    }
+
+    private fun <T : com.intellij.psi.PsiElement> psiProxy(
+        type: Class<T>,
+        delegate: T,
+        overrides: Map<String, Any?>,
+    ): T = type.cast(java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
+        when {
+            method.name in overrides -> overrides[method.name]
+            method.name == "getNavigationElement" -> proxy
+            method.name == "hashCode" -> System.identityHashCode(proxy)
+            method.name == "equals" -> proxy === args?.firstOrNull()
+            else -> method.invoke(delegate, *(args ?: emptyArray()))
+        }
+    })
+
     private fun location(file: PsiFile): SourceDependencyExtractor.SourceLocation =
         SourceDependencyExtractor.SourceLocation("fixture", "file:///src", requireNotNull(file.virtualFile).url)
 

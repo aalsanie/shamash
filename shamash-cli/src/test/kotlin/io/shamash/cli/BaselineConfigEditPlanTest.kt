@@ -110,4 +110,23 @@ class BaselineConfigEditPlanTest {
             dir.toFile().deleteRecursively()
         }
     }
+    @Test
+    fun blankLinesAndUnindentedCommentsDoNotTerminateBaselineBlock() {
+        val dir = Files.createTempDirectory("shamash-baseline-blank")
+        try {
+            val path = dir.resolve("asm.yml")
+            val original = "baseline:\n\n# retained comment\n  path: baseline.json\n  mode: NONE\n"
+            Files.writeString(path, original)
+            BaselineConfigEditPlan.prepare(path, BaselineMode.NONE).apply()
+            assertEquals(original.replace("mode: NONE", "mode: VERIFY"), Files.readString(path))
+            val malformed = "baseline:\n  mode: NONE\rtrailing\n"
+            Files.writeString(path, malformed)
+            assertFailsWith<IllegalStateException> {
+                BaselineConfigEditPlan.prepare(path, BaselineMode.NONE)
+            }
+            assertEquals(malformed, Files.readString(path))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
 }

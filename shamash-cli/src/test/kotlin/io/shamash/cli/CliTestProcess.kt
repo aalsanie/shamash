@@ -21,16 +21,26 @@ internal object CliTestProcess {
     )
 
     @Synchronized
-    fun run(vararg args: String): Result = runProcess(null, *args)
+    fun run(vararg args: String): Result = runProcess(null, "io.shamash.cli.MainKt", null, *args)
 
     @Synchronized
     fun runWithAdditionalClasspath(
         root: Path,
         vararg args: String,
-    ): Result = runProcess(root, *args)
+    ): Result = runProcess(root, "io.shamash.cli.MainKt", null, *args)
+
+    @Synchronized
+    fun runWithoutRegistryProviders(vararg args: String): Result =
+        runProcess(null, "io.shamash.cli.RegistryFreeCli", null, *args)
+
+    @Synchronized
+    fun runInDirectory(directory: Path, vararg args: String): Result =
+        runProcess(null, "io.shamash.cli.MainKt", directory, *args)
 
     private fun runProcess(
         additionalClasspath: Path?,
+        entryPoint: String,
+        directory: Path?,
         vararg args: String,
     ): Result {
         val executable = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
@@ -46,7 +56,7 @@ internal object CliTestProcess {
             command.add("-javaagent:$agent=file:$settings")
         }
         val classpath = System.getProperty("java.class.path") + (additionalClasspath?.let { File.pathSeparator + it } ?: "")
-        command.addAll(listOf("-cp", classpath, "io.shamash.cli.MainKt"))
+        command.addAll(listOf("-cp", classpath, entryPoint))
         command.addAll(args)
 
         val temp = Files.createTempDirectory("shamash-cli-process-")
@@ -55,6 +65,7 @@ internal object CliTestProcess {
             val stderr = temp.resolve("stderr.txt")
             val process =
                 ProcessBuilder(command)
+                    .directory(directory?.toFile())
                     .redirectOutput(stdout.toFile())
                     .redirectError(stderr.toFile())
                     .start()

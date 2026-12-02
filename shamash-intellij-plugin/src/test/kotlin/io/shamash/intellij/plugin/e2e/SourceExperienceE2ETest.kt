@@ -1011,6 +1011,59 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         }
     }
 
+    fun testReplacingModuleAndPackageFiltersRestoresAllResultsAndClearsOldSelection() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(sampleGraph(3)))
+                val filters = descendants(panel.findings.filterPopup).filterIsInstance<JComboBox<*>>()
+                val modules = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by IDE module" }
+                val packages = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by package" }
+                modules.selectedIndex = 1
+                packages.selectedIndex = 1
+                assertEquals(1, panel.findings.findingList.model.size)
+                panel.render(presentation(sampleGraph(3, moduleId = "replacement")))
+                assertEquals(0, modules.selectedIndex)
+                assertEquals(0, packages.selectedIndex)
+                assertEquals(3, panel.findings.findingList.model.size)
+                assertTrue(panel.findings.findingList.selectedValue.cycle.members.all { it.moduleId == "replacement" })
+                val list = panel.findings.findingList
+                list.valueIsAdjusting = true
+                list.selectedIndex = 1
+                list.valueIsAdjusting = false
+                val edges = panel.findings.edgeList
+                edges.valueIsAdjusting = true
+                edges.clearSelection()
+                edges.valueIsAdjusting = false
+                val evidence = descendants(panel.findings).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(0, evidence.list.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testAbsentPayloadAndDisposedPanelCannotShowOldGraphAsCurrent() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            val original = presentation(sampleGraph(2))
+            try {
+                panel.render(original)
+                assertEquals(2, panel.findings.findingList.model.size)
+                val withoutPayload = original.copy(visibleResult = requireNotNull(original.visibleResult).copy(payload = null), resultRelation = null)
+                panel.render(withoutPayload)
+                assertEquals(0, panel.findings.findingList.model.size)
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertTrue(panel.detailsContent.text.contains("Previous analysis evidence"))
+            } finally {
+                Disposer.dispose(panel)
+            }
+            val retained = panel.status.text
+            panel.render(original.copy(phase = AnalysisPhase.FAILED))
+            assertEquals(retained, panel.status.text)
+        }
+    }
+
     private fun presentation(
         graph: io.shamash.psi.core.source.SourceGraphSnapshot,
     ): IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation> {
@@ -1033,12 +1086,13 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
     private fun sampleGraph(
         cyclePairs: Int,
         fanOutFromFirst: Boolean = false,
+        moduleId: String = "module",
     ): io.shamash.psi.core.source.SourceGraphSnapshot {
         val nodes =
             (0 until cyclePairs * 2).map { index ->
                 val id =
                     SourceEntityId(
-                        "module",
+                        moduleId,
                         "file:///src",
                         "file:///src/T" + index + ".kt",
                         SourceEntityKind.CLASS,

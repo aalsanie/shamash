@@ -75,6 +75,29 @@ class KotlinCallOwnerCompatibilityTest {
         assertNull(KotlinCallOwnerCompatibility.ownerFqn(DirectCall(CallableOwner(OwnerId(null), OwnerId(ClassId(null))))))
     }
 
+    @Test
+    fun analysisResolverUsesInstanceBridgeWhenPresentAndDoesNotInventMissingCalls() {
+        val method = KotlinAnalysisCallOwnerResolver::class.java.getDeclaredMethod("resolveCallCompat", org.jetbrains.kotlin.psi.KtElement::class.java)
+            .apply { isAccessible = true }
+        val expected = Any()
+        fun bridge(type: Class<*>, action: () -> Any?): org.jetbrains.kotlin.psi.KtElement =
+            java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(org.jetbrains.kotlin.psi.KtElement::class.java, type)) { _, called, _ ->
+                if (called.name == "resolveCall") action() else null
+            } as org.jetbrains.kotlin.psi.KtElement
+        assertEquals(expected, method.invoke(KotlinAnalysisCallOwnerResolver, bridge(InstanceBridge::class.java) { expected }))
+        assertNull(method.invoke(KotlinAnalysisCallOwnerResolver, bridge(InstanceBridge::class.java) { null }))
+        assertNull(method.invoke(KotlinAnalysisCallOwnerResolver, bridge(InstanceBridge::class.java) { error("Unavailable bridge") }))
+        assertNull(method.invoke(KotlinAnalysisCallOwnerResolver, bridge(OverloadedBridge::class.java) { error("Wrong arity") }))
+    }
+
+    interface InstanceBridge {
+        fun resolveCall(): Any?
+    }
+
+    interface OverloadedBridge {
+        fun resolveCall(index: Int): Any?
+    }
+
     class CallInfo(
         private val function: Any?,
         private val constructor: Any?,

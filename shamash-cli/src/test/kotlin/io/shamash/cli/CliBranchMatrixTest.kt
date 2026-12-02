@@ -118,6 +118,20 @@ class CliBranchMatrixTest {
             assertEquals(yaml, Files.readString(cfg))
         }
 
+    @Test
+    fun emptyProviderClasspathAndDefaultAnalysisDirectoryAreReportedHonestly() =
+        withProject { project ->
+            val listed = CliTestProcess.runWithoutRegistryProviders("registry", "list")
+            assertEquals(0, listed.exitCode, listed.stderr)
+            assertTrue(listed.stdout.contains("No registry providers found"), listed.stdout)
+            val missing = CliTestProcess.runWithoutRegistryProviders("scan", "--project", project.toString(), "--registry", "unknown")
+            assertEquals(2, missing.exitCode, missing.stderr)
+            assertTrue(missing.stderr.contains("Available registry ids: default"), missing.stderr)
+            val analysis = CliTestProcess.runInDirectory(project, "analysis")
+            assertEquals(3, analysis.exitCode, analysis.stderr)
+            assertTrue(analysis.stderr.contains("No analysis artifacts found"), analysis.stderr)
+        }
+
     private fun providerRoot(
         root: Path,
         providers: List<String>,
@@ -208,5 +222,18 @@ class SeverityMatrixProvider : AsmRuleRegistryProvider {
                 ): List<ValidationError> = emptyList()
             }
         return DefaultRuleRegistry.create(listOf(evaluator), listOf(spec))
+    }
+}
+
+object RegistryFreeCli {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val thread = Thread.currentThread()
+        val service = "META-INF/services/" + AsmRuleRegistryProvider::class.java.name
+        thread.contextClassLoader = object : ClassLoader(thread.contextClassLoader) {
+            override fun getResources(name: String): java.util.Enumeration<java.net.URL> =
+                if (name == service) java.util.Collections.emptyEnumeration() else super.getResources(name)
+        }
+        kotlin.system.exitProcess(executeCli(args))
     }
 }

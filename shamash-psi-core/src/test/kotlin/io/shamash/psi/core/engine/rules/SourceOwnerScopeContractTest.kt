@@ -822,6 +822,70 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertEquals(listOf("unused"), evaluator.evaluate(file, facts, fields, config()).map { it.memberName })
     }
 
+    fun testDeadCodeCompatibilityHandlesAbsentAnnotationAndVisibilityMetadata() {
+        val file = myFixture.configureByText("Owner.java", "package matrix; class Owner { private int unused; }") as com.intellij.psi.PsiJavaFile
+        val clazz = file.classes.single()
+        val field = clazz.fields.single()
+        val evaluator = DeadcodeUnusedPrivateMembersRule()
+        val classIgnore = evaluator.javaClass.getDeclaredMethod(
+            "shouldIgnoreClassByAnnotation", com.intellij.psi.PsiModifierListOwner::class.java, Set::class.java, Set::class.java,
+        ).apply { isAccessible = true }
+        val noModifiers = object : com.intellij.psi.PsiClass by clazz {
+            override fun getModifierList(): com.intellij.psi.PsiModifierList? = null
+        }
+        assertEquals(false, classIgnore.invoke(evaluator, noModifiers, setOf("matrix.Keep"), emptySet<String>()))
+        val memberIgnore = evaluator.javaClass.getDeclaredMethod(
+            "shouldIgnoreMember", com.intellij.psi.PsiMember::class.java, List::class.java, Set::class.java, Set::class.java,
+        ).apply { isAccessible = true }
+        val unnamed = java.lang.reflect.Proxy.newProxyInstance(
+            com.intellij.psi.PsiField::class.java.classLoader,
+            arrayOf(com.intellij.psi.PsiField::class.java),
+        ) { _, method, args ->
+            if (method.name == "getName") null else method.invoke(field, *(args ?: emptyArray()))
+        } as com.intellij.psi.PsiField
+        assertEquals(false, memberIgnore.invoke(evaluator, unnamed, emptyList<Regex>(), setOf("matrix.Keep"), emptySet<String>()))
+        val noMemberModifiers = object : com.intellij.psi.PsiField by field {
+            override fun getModifierList(): com.intellij.psi.PsiModifierList? = null
+        }
+        assertEquals(false, memberIgnore.invoke(evaluator, noMemberModifiers, emptyList<Regex>(), setOf("matrix.Keep"), emptySet<String>()))
+        val uastIgnore = evaluator.javaClass.getDeclaredMethod(
+            "shouldIgnoreMemberByAnnotationFqns", String::class.java, List::class.java, List::class.java, Set::class.java, Set::class.java,
+        ).apply { isAccessible = true }
+        assertEquals(true, uastIgnore.invoke(evaluator, null, listOf("matrix.Keep"), listOf(Regex("unused")), setOf("matrix.Keep"), emptySet<String>()))
+        assertEquals(false, uastIgnore.invoke(evaluator, "", emptyList<String>(), listOf(Regex("unused")), emptySet<String>(), emptySet<String>()))
+        val isPrivate = evaluator.javaClass.getDeclaredMethod("isPrivate", org.jetbrains.uast.UDeclaration::class.java)
+            .apply { isAccessible = true }
+        fun declaration(source: com.intellij.psi.PsiElement?, javaPsi: com.intellij.psi.PsiElement?): org.jetbrains.uast.UDeclaration =
+            java.lang.reflect.Proxy.newProxyInstance(
+                org.jetbrains.uast.UDeclaration::class.java.classLoader,
+                arrayOf(org.jetbrains.uast.UDeclaration::class.java),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "getVisibility" -> org.jetbrains.uast.UastVisibility.PUBLIC
+                    "getSourcePsi" -> source
+                    "getJavaPsi" -> javaPsi
+                    else -> null
+                }
+            } as org.jetbrains.uast.UDeclaration
+        assertEquals(true, isPrivate.invoke(evaluator, declaration(null, field)))
+        assertEquals(true, isPrivate.invoke(evaluator, declaration(field, null)))
+        assertEquals(false, isPrivate.invoke(evaluator, declaration(field.nameIdentifier, null)))
+        assertEquals(false, isPrivate.invoke(evaluator, declaration(null, null)))
+    }
+
+    fun testGlobalReferenceSearchIsUsedWhenTheLocalScopeHasNoUsage() {
+        val owner = myFixture.addClass("package matrix; public class Owner { public static void shared() {} }")
+        myFixture.addClass("package matrix; class Peer { void use() { Owner.shared(); } }")
+        com.intellij.testFramework.IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val method = owner.findMethodsByName("shared", false).single()
+        val evaluator = DeadcodeUnusedPrivateMembersRule()
+        val used = evaluator.javaClass.getDeclaredMethod(
+            "isUsed", com.intellij.psi.PsiElement::class.java, com.intellij.psi.search.SearchScope::class.java,
+            com.intellij.psi.search.GlobalSearchScope::class.java,
+        ).apply { isAccessible = true }
+        assertEquals(true, used.invoke(evaluator, method, com.intellij.psi.search.LocalSearchScope(owner), com.intellij.psi.search.GlobalSearchScope.projectScope(project)))
+    }
+
     private fun FactsIndex.withRole(
         classFqn: String,
         role: String,

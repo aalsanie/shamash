@@ -254,6 +254,86 @@ class CliCoverageBoundaryTest {
         assertEquals("https://github.com/aalsanie/shamash", LicenseInfo.sourceUrl(byteArrayOf().inputStream()))
     }
 
+    @Test
+    fun baselineConfigurationWriteFailureRestoresExistingDebtOrRemovesNewDebt() =
+        withProject { project ->
+            assertEquals(0, executeCli(arrayOf("init", "--project", project.toString(), "--path", "custom.yml")))
+            val config = project.resolve("custom.yml")
+            val baseline = project.resolve(".shamash/baseline/asm-baseline.json")
+            val original = Files.readString(config).replace(
+                """baseline: { mode: VERIFY, path: ".shamash/baseline/asm-baseline.json" }""",
+                "baseline:\n  mode: GENERATE\n  path: \".shamash/baseline/asm-baseline.json\"",
+            )
+            assertTrue(original.contains("mode: GENERATE"))
+            Files.writeString(config, original)
+            val source = Files.writeString(project.resolve("App.java"), "public class App {}")
+            val output = Files.createDirectories(project.resolve("build/classes/java/main"))
+            assertEquals(0, requireNotNull(ToolProvider.getSystemJavaCompiler()).run(null, null, null, "-d", output.toString(), source.toString()))
+            val command = arrayOf("baseline", "create", "--project", project.toString(), "--config", "custom.yml", "--force")
+            for (existing in listOf(false, true)) {
+                val previous = if (existing) "previous baseline".toByteArray() else null
+                if (previous != null) {
+                    Files.createDirectories(baseline.parent)
+                    Files.write(baseline, previous)
+                }
+                var attempted: BaselineConfigEditPlan? = null
+                var generated = false
+                assertEquals(
+                    3,
+                    executeCli(
+                        command,
+                        applyBaselineConfig = { plan ->
+                            attempted = plan
+                            generated = Files.isRegularFile(baseline)
+                            if (existing) throw java.io.IOException() else throw java.io.IOException("config write failed")
+                        },
+                    ),
+                )
+                assertEquals(config, attempted?.path)
+                assertTrue(attempted?.updated.orEmpty().contains("mode: VERIFY"))
+                assertTrue(generated)
+                assertEquals(original, Files.readString(config))
+                if (previous == null) {
+                    assertFalse(Files.exists(baseline))
+                } else {
+                    assertEquals(previous.toList(), Files.readAllBytes(baseline).toList())
+                    Files.delete(baseline)
+                }
+            }
+            for (failure in listOf(java.io.IOException("rollback failed"), java.io.IOException())) {
+                var attemptedRestore = false
+                assertEquals(
+                    3,
+                    executeCli(
+                        command,
+                        applyBaselineConfig = { throw java.io.IOException("configuration unavailable") },
+                        restoreBaselineFile = { path, previous ->
+                            attemptedRestore = path == baseline && previous == null && Files.isRegularFile(path)
+                            throw failure
+                        },
+                    ),
+                )
+                assertTrue(attemptedRestore)
+                assertTrue(Files.isRegularFile(baseline))
+                assertEquals(original, Files.readString(config))
+                Files.delete(baseline)
+            }
+        }
+
+    @Test
+    fun invocationWithNoCommandAndUnexpectedPathFailureHaveDistinctExitCodes() {
+        assertEquals(0, CliTestProcess.run().exitCode)
+        assertEquals(2, executeCli(arrayOf("init", "--project", "\u0000")))
+    }
+
+    @Test
+    fun missingEmbeddedResourceDoesNotReturnFabricatedBytes() {
+        val method = Class.forName("io.shamash.cli.MainKt").getDeclaredMethod("loadResourceBytes", String::class.java)
+            .apply { isAccessible = true }
+        assertEquals(null, method.invoke(null, "/not-a-shamash-resource.yml"))
+        assertTrue((method.invoke(null, ProjectLayout.STARTER_YML) as ByteArray).isNotEmpty())
+    }
+
     private fun withProject(action: (Path) -> Unit) {
         val project = Files.createTempDirectory("shamash-cli-coverage-boundary")
         try {

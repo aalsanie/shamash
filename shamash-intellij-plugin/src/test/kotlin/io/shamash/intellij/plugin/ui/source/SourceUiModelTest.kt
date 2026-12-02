@@ -343,6 +343,31 @@ class SourceUiModelTest {
         assertTrue(incoming.evidence.isEmpty())
     }
 
+    @Test
+    fun signaturesRemainSearchableWhenDisplayNamesDiffer() {
+        val original = graph(listOf("alpha", "beta"), listOf(0 to 1))
+        val model = SourceUiModel(original.copy(entities = original.entities.map { it.copy(displayName = "Friendly label") }))
+        assertEquals(listOf(a), model.filteredPackages("module", "t0"))
+        assertEquals(listOf("T0"), model.filteredEntities(a, "T0").map { it.id.signature })
+        assertEquals(listOf(b), model.filteredPackages("module", "T1"))
+        assertTrue(model.filteredEntities(a, "T1").isEmpty())
+        assertEquals(2, model.filteredPackages("module", "friendly").size)
+    }
+
+    @Test
+    fun absentDeclarationMetadataPreservesRelationshipIdentityWithoutInventingPackage() {
+        val original = graph(listOf("alpha", "beta"), listOf(0 to 1))
+        val source = original.entities.single { it.id.signature == "T0" }
+        val target = original.entities.single { it.id.signature == "T1" }
+        val evidence = SourceExternalReference(target.id, "external.Missing", SourceDependencyKind.TYPE, SourceReference(target.id.fileUrl, 10, 4, 1))
+        val model = SourceUiModel(original.copy(entities = listOf(source), externalEvidence = listOf(evidence)))
+        assertEquals("T1", model.uses(SourceSelection.Declaration(source.id)).single().label)
+        assertEquals(1L, model.uses(SourceSelection.Declaration(source.id)).single().occurrences)
+        assertTrue(model.external(SourceSelection.Package(b)).isEmpty())
+        assertEquals(1, model.external(SourceSelection.Module("module")).size)
+        assertEquals("2 packages · 1 declarations", model.summary(SourceSelection.Module("module")))
+    }
+
     private fun graph(
         packages: List<String>,
         arcs: List<Pair<Int, Int>>,

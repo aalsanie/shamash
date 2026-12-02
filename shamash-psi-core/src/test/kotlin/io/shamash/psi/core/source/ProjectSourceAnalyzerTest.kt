@@ -552,6 +552,48 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         assertTrue(result.references.any { it.target == SourceTarget.External("demo.Peer.work") }, result.references.toString())
     }
 
+    fun testPerFileFailurePreservesOtherFilesAndReportsIncompleteCoverage() {
+        java("A.java", "package demo; class A {}")
+        java("B.java", "package demo; class B {}")
+        java("C.java", "package demo; class C {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val analyzer = ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { extractor, file, location ->
+            when (file.name) {
+                "A.java" -> throw IllegalStateException("file unavailable")
+                "B.java" -> throw IllegalArgumentException()
+                else -> extractor.extract(file, location)
+            }
+        }
+        val result = analyzer.analyze(ProgressIndicatorBase())
+        assertFalse(result.complete)
+        assertEquals(3, result.coverage.eligibleFiles)
+        assertEquals(1, result.coverage.analyzedFiles)
+        assertEquals(2, result.coverage.failedFiles)
+        assertEquals(listOf("demo.C"), result.entities.map { it.id.signature })
+        assertTrue(result.diagnostics.any { it.phase == "extract" && it.message == "IllegalStateException: file unavailable" })
+        assertTrue(result.diagnostics.any { it.phase == "extract" && it.message == "IllegalArgumentException: source failed" })
+    }
+
+    fun testPerFileCancellationDoesNotBecomeAnIncompleteSuccessfulSnapshot() {
+        java("A.java", "package demo; class A {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        for (failure in listOf(
+            com.intellij.openapi.progress.ProcessCanceledException(),
+            java.util.concurrent.CancellationException(),
+            InterruptedException(),
+        )) {
+            val analyzer = ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { _, _, _ -> throw failure }
+            try {
+                assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+                    analyzer.analyze(ProgressIndicatorBase())
+                }
+            } finally {
+                Thread.interrupted()
+            }
+        }
+        assertEquals(1, analyze().coverage.analyzedFiles)
+    }
+
     private fun analyze(
         profile: SourceAnalysisProfile = SourceAnalysisProfile(),
         beforeGraphAssembly: () -> Unit = {},
