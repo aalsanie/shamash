@@ -142,15 +142,22 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
 
     fun testMalformedDirectLibraryRoleMatcherDoesNotHideUnscopedFindings() {
         val file = myFixture.configureByText("BadAction.java", "package example; class BadAction {}")
-        val definition = RuleDef(
-            "naming", "bannedSuffixes", null, true, Severity.ERROR, null,
-            mapOf("banned" to listOf("Action")),
-        )
-        val base = config().copy(
-            roles = mapOf("broken" to Role(null, 1, Matcher.PackageRegex("["))),
-            shamashExceptions = emptyList(),
-            rules = listOf(definition),
-        )
+        val definition =
+            RuleDef(
+                "naming",
+                "bannedSuffixes",
+                null,
+                true,
+                Severity.ERROR,
+                null,
+                mapOf("banned" to listOf("Action")),
+            )
+        val base =
+            config().copy(
+                roles = mapOf("broken" to Role(null, 1, Matcher.PackageRegex("["))),
+                shamashExceptions = emptyList(),
+                rules = listOf(definition),
+            )
         val engine = ShamashPsiEngine()
         val result = engine.analyzeFileResult(file, base)
         assertEquals("roleIndex:getOrBuild", result.errors.single().phase)
@@ -163,17 +170,24 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
 
     fun testCrashingRuleInstancesAreDeduplicatedWithoutDiscardingSuccessfulRule() {
         val file = myFixture.configureByText("BadAction.java", "package example; class BadAction {}")
-        val definition = RuleDef(
-            "naming", "bannedSuffixes", null, true, Severity.ERROR, null,
-            mapOf("banned" to listOf("Action")),
-        )
+        val definition =
+            RuleDef(
+                "naming",
+                "bannedSuffixes",
+                null,
+                true,
+                Severity.ERROR,
+                null,
+                mapOf("banned" to listOf("Action")),
+            )
         val invalidScope = RuleScope(null, null, listOf("["), null, null, null)
         val broken = definition.copy(scope = invalidScope)
-        val cfg = config().copy(
-            roles = emptyMap(),
-            shamashExceptions = emptyList(),
-            rules = listOf(broken, definition, broken),
-        )
+        val cfg =
+            config().copy(
+                roles = emptyMap(),
+                shamashExceptions = emptyList(),
+                rules = listOf(broken, definition, broken),
+            )
         val result = ShamashPsiEngine().analyzeFileResult(file, cfg)
         val error = result.errors.single()
         assertEquals("rule:crash", error.phase)
@@ -184,19 +198,33 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
 
     fun testInvalidExceptionRegexCannotSilentlySuppressFindings() {
         val file = myFixture.configureByText("BadAction.java", "package example; class BadAction {}")
-        val definition = RuleDef(
-            "naming", "bannedSuffixes", null, true, Severity.ERROR, null,
-            mapOf("banned" to listOf("Action")),
-        )
-        val match = io.shamash.psi.core.config.schema.v1.model.ExceptionMatch(null, "[", null, null, null, null, null, null)
-        val exception = io.shamash.psi.core.config.schema.v1.model.ShamashException(
-            "broken", "invalid direct library configuration", null, match, listOf("naming.bannedSuffixes"),
-        )
-        val cfg = config().copy(
-            roles = emptyMap(),
-            shamashExceptions = listOf(exception),
-            rules = listOf(definition),
-        )
+        val definition =
+            RuleDef(
+                "naming",
+                "bannedSuffixes",
+                null,
+                true,
+                Severity.ERROR,
+                null,
+                mapOf("banned" to listOf("Action")),
+            )
+        val match =
+            io.shamash.psi.core.config.schema.v1.model
+                .ExceptionMatch(null, "[", null, null, null, null, null, null)
+        val exception =
+            io.shamash.psi.core.config.schema.v1.model.ShamashException(
+                "broken",
+                "invalid direct library configuration",
+                null,
+                match,
+                listOf("naming.bannedSuffixes"),
+            )
+        val cfg =
+            config().copy(
+                roles = emptyMap(),
+                shamashExceptions = listOf(exception),
+                rules = listOf(definition),
+            )
         val result = ShamashPsiEngine().analyzeFileResult(file, cfg)
         assertEquals("suppress:exceptions", result.errors.single().phase)
         assertEquals(listOf("example.BadAction"), result.findings.map { it.classFqn })

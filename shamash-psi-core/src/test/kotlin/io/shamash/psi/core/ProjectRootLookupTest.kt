@@ -58,7 +58,10 @@ class ProjectRootLookupTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
     }
 
     fun testUnavailableProjectPathsFallBackToRegisteredContentRoot() {
-        val roots = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots
+        val roots =
+            com.intellij.openapi.roots.ProjectRootManager
+                .getInstance(project)
+                .contentRoots
         val expected = roots.first { it.isValid && it.isDirectory }
         val candidate = projectWithPaths(null, null)
         assertEquals(expected, ShamashProjectUtil.guessProjectDir(candidate))
@@ -76,5 +79,4 @@ class ProjectRootLookupTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
             override fun getProjectFile(): com.intellij.openapi.vfs.VirtualFile? = projectFile
         }
     }
-
 }

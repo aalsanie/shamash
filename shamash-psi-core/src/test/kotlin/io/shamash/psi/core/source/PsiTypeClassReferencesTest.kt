@@ -63,36 +63,46 @@ class PsiTypeClassReferencesTest : CodeInsightFixtureTestCase<EmptyModuleFixture
     }
 
     fun testIntersectionDisjunctionAndCapturedWildcardTraverseEveryBound() {
-        val file = myFixture.configureByText(
-            "Bounds.java",
-            "package demo; interface Left {} interface Right {} class Uses { Left left; Right right; }",
-        )
+        val file =
+            myFixture.configureByText(
+                "Bounds.java",
+                "package demo; interface Left {} interface Right {} class Uses { Left left; Right right; }",
+            )
         val owner = PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java).single { it.name == "Uses" }
         val fields = owner.fields.associateBy { it.name }
         val left = fields.getValue("left").type
         val right = fields.getValue("right").type
         val manager = file.manager
-        val intersection = com.intellij.psi.PsiIntersectionType.createIntersection(left, right)
+        val intersection =
+            com.intellij.psi.PsiIntersectionType
+                .createIntersection(left, right)
         val disjunction = com.intellij.psi.PsiDisjunctionType(listOf(left, right), manager)
         for (type in listOf(intersection, disjunction)) {
             val result = PsiTypeClassReferences.collect(type)
             assertFalse(result.truncated)
             kotlin.test.assertEquals(setOf("demo.Left", "demo.Right"), result.classes.map { it.qualifiedName }.toSet())
         }
-        val wildcard = com.intellij.psi.PsiWildcardType.createExtends(manager, left)
-        val captured = com.intellij.psi.PsiCapturedWildcardType.create(wildcard, owner)
+        val wildcard =
+            com.intellij.psi.PsiWildcardType
+                .createExtends(manager, left)
+        val captured =
+            com.intellij.psi.PsiCapturedWildcardType
+                .create(wildcard, owner)
         val result = PsiTypeClassReferences.collect(captured)
         assertFalse(result.truncated)
         kotlin.test.assertEquals(listOf("demo.Left"), result.classes.map { it.qualifiedName })
-        val unbounded = com.intellij.psi.PsiWildcardType.createUnbounded(manager)
+        val unbounded =
+            com.intellij.psi.PsiWildcardType
+                .createUnbounded(manager)
         assertTrue(PsiTypeClassReferences.collect(unbounded).classes.isEmpty())
     }
 
     fun testPrimitiveUnresolvedAndUnboundedTypesDoNotInventClassReferences() {
-        val file = myFixture.configureByText(
-            "Unknown.java",
-            "package demo; class Unknown<T> { int number; Missing missing; }",
-        )
+        val file =
+            myFixture.configureByText(
+                "Unknown.java",
+                "package demo; class Unknown<T> { int number; Missing missing; }",
+            )
         val owner = PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java).single { it.name == "Unknown" }
         for (field in owner.fields) {
             val result = PsiTypeClassReferences.collect(field.type)

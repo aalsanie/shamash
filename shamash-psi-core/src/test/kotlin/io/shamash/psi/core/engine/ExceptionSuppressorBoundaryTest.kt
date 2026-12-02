@@ -109,9 +109,13 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
     fun testWildcardRulesAndClassAnnotationWithoutMemberName() {
         val file = myFixture.addFileToProject("demo/Owner.java", "package demo; class Owner {}")
         val finding = Finding("fixture.rule", "finding", file.virtualFile.path, FindingSeverity.ERROR, "demo.Owner")
-        val index = ProjectRoleIndexSnapshot(
-            emptyMap(), emptyMap(), mapOf("demo.Owner" to setOf("demo.Keep")), emptyMap(),
-        )
+        val index =
+            ProjectRoleIndexSnapshot(
+                emptyMap(),
+                emptyMap(),
+                mapOf("demo.Owner" to setOf("demo.Keep")),
+                emptyMap(),
+            )
         val match = emptyMatch().copy(hasAnnotationPrefix = "demo.")
         for (wildcard in listOf("*", "all")) {
             val exception = ShamashException("reviewed", "intentional", LocalDate.now(), match, listOf(wildcard))

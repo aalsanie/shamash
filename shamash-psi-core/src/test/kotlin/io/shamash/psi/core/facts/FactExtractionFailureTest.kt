@@ -30,13 +30,14 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
             val backing = source()
             var failure: RuntimeException? = IllegalStateException()
             var attempts = 0
-            val file = object : PsiFile by backing {
-                override fun accept(visitor: PsiElementVisitor) {
-                    attempts++
-                    failure?.let { throw it }
-                    backing.accept(visitor)
+            val file =
+                object : PsiFile by backing {
+                    override fun accept(visitor: PsiElementVisitor) {
+                        attempts++
+                        failure?.let { throw it }
+                        backing.accept(visitor)
+                    }
                 }
-            }
             val first = FactExtractor.extractResult(file)
             assertTrue(first.hasErrors)
             assertTrue(first.facts.classes.isEmpty())
@@ -60,14 +61,15 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
             val backing = source()
             var revision = backing.modificationStamp
             var changeDuringTraversal = true
-            val file = object : PsiFile by backing {
-                override fun getModificationStamp(): Long = revision
+            val file =
+                object : PsiFile by backing {
+                    override fun getModificationStamp(): Long = revision
 
-                override fun accept(visitor: PsiElementVisitor) {
-                    backing.accept(visitor)
-                    if (changeDuringTraversal) revision++
+                    override fun accept(visitor: PsiElementVisitor) {
+                        backing.accept(visitor)
+                        if (changeDuringTraversal) revision++
+                    }
                 }
-            }
             val discarded = FactExtractor.extractResult(file)
             assertTrue(discarded.hasErrors)
             assertEquals("cacheConsistency", discarded.errors.single().phase)
@@ -87,12 +89,13 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         withJavaPsiFallback {
             val backing = source()
             var cancel = true
-            val file = object : PsiFile by backing {
-                override fun accept(visitor: PsiElementVisitor) {
-                    if (cancel) throw ProcessCanceledException()
-                    backing.accept(visitor)
+            val file =
+                object : PsiFile by backing {
+                    override fun accept(visitor: PsiElementVisitor) {
+                        if (cancel) throw ProcessCanceledException()
+                        backing.accept(visitor)
+                    }
                 }
-            }
             assertFailsWith<ProcessCanceledException> { FactExtractor.extractResult(file) }
             cancel = false
             val result = FactExtractor.extractResult(file)
@@ -107,30 +110,34 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
             val owner = backing.classes.single()
             val field = owner.fields.single()
             val method = owner.methods.single()
-            val brokenClass = object : PsiClass by owner {
-                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+            val brokenClass =
+                object : PsiClass by owner {
+                    override fun acceptChildren(visitor: PsiElementVisitor) = Unit
 
-                override fun getQualifiedName(): String? = throw IllegalStateException()
-            }
-            val brokenField = object : PsiField by field {
-                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
-
-                override fun getContainingClass(): PsiClass? = throw IllegalArgumentException("field unavailable")
-            }
-            val brokenMethod = object : PsiMethod by method {
-                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
-
-                override fun getContainingClass(): PsiClass? = throw IllegalStateException()
-            }
-            val file = object : PsiFile by backing {
-                override fun accept(visitor: PsiElementVisitor) {
-                    val javaVisitor = visitor as JavaElementVisitor
-                    javaVisitor.visitClass(brokenClass)
-                    javaVisitor.visitField(brokenField)
-                    javaVisitor.visitMethod(brokenMethod)
-                    backing.accept(visitor)
+                    override fun getQualifiedName(): String? = throw IllegalStateException()
                 }
-            }
+            val brokenField =
+                object : PsiField by field {
+                    override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                    override fun getContainingClass(): PsiClass? = throw IllegalArgumentException("field unavailable")
+                }
+            val brokenMethod =
+                object : PsiMethod by method {
+                    override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                    override fun getContainingClass(): PsiClass? = throw IllegalStateException()
+                }
+            val file =
+                object : PsiFile by backing {
+                    override fun accept(visitor: PsiElementVisitor) {
+                        val javaVisitor = visitor as JavaElementVisitor
+                        javaVisitor.visitClass(brokenClass)
+                        javaVisitor.visitField(brokenField)
+                        javaVisitor.visitMethod(brokenMethod)
+                        backing.accept(visitor)
+                    }
+                }
             val result = FactExtractor.extractResult(file)
             assertTrue(result.hasErrors)
             val errors = result.errors.associateBy { it.phase }
@@ -148,16 +155,18 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         withJavaPsiFallback {
             val backing = source()
             val owner = backing.classes.single()
-            val broken = object : PsiClass by owner {
-                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+            val broken =
+                object : PsiClass by owner {
+                    override fun acceptChildren(visitor: PsiElementVisitor) = Unit
 
-                override fun getQualifiedName(): String? = throw ProcessCanceledException()
-            }
-            val file = object : PsiFile by backing {
-                override fun accept(visitor: PsiElementVisitor) {
-                    (visitor as JavaElementVisitor).visitClass(broken)
+                    override fun getQualifiedName(): String? = throw ProcessCanceledException()
                 }
-            }
+            val file =
+                object : PsiFile by backing {
+                    override fun accept(visitor: PsiElementVisitor) {
+                        (visitor as JavaElementVisitor).visitClass(broken)
+                    }
+                }
             assertFailsWith<ProcessCanceledException> { FactExtractor.extractResult(file) }
         }
     }
