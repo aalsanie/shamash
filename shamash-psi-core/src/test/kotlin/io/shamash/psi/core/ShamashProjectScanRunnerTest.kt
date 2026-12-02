@@ -96,6 +96,43 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         assertEquals(generated.outputDir, verified.outputDir)
     }
 
+    fun testBinaryAndTextFilesNeverProduceJavaFindings() {
+        val source = myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")
+        myFixture.addFileToProject("src/main/java/example/Notes.txt", "package example; class NotesAction {}")
+        val directory = requireNotNull(source.virtualFile.parent)
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            val binary = directory.createChildData(this, "BinaryAction.class")
+            binary.setBinaryContent(byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte(), 0xBE.toByte()))
+            assertTrue(binary.fileType.isBinary)
+        }
+        val yaml =
+            """
+            version: 1
+            project:
+              validation:
+                unknownRule: ERROR
+              sourceGlobs:
+                include: ["**/*"]
+                exclude: []
+            roles: {}
+            rules:
+              - type: naming
+                name: bannedSuffixes
+                roles: null
+                enabled: true
+                severity: WARNING
+                params: { banned: ["Action"] }
+            exceptions: []
+            """.trimIndent()
+        val result = ShamashProjectScanRunner().scanProject(
+            project, yaml.reader(), ShamashScanOptions.ide("test", exportReports = false), EmptyProgressIndicator(),
+        )
+        assertTrue(result.isComplete, (result.configErrors + result.engineErrors).toString())
+        assertEquals(listOf("example.BadAction"), result.findings.map { it.classFqn })
+        assertNull(result.outputDir)
+    }
+
+
     fun testReportOnlyScanHonorsSourceGlobsAndReturnsFindings() {
         myFixture.addFileToProject("src/main/java/example/BadAction.java", "package example; class BadAction {}")
         myFixture.addFileToProject("src/main/java/example/GoodService.java", "package example; class GoodService {}")

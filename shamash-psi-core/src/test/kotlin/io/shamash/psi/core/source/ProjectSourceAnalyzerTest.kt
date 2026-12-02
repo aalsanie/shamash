@@ -473,6 +473,29 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         assertTrue(snapshot.diagnostics.any { it.phase == "limit" })
     }
 
+    fun testEmptyProductionScopeDoesNotInvokeGraphAssemblyCallback() {
+        val snapshot = analyze { error("Empty source scope must not invoke graph assembly") }
+        assertEquals(0, snapshot.coverage.eligibleFiles)
+        assertEquals(0, snapshot.coverage.analyzedFiles)
+        assertEquals(0, snapshot.coverage.failedFiles)
+        assertTrue(snapshot.entities.isEmpty())
+        assertTrue(snapshot.references.isEmpty())
+        assertTrue(snapshot.relationships.isEmpty())
+        assertTrue(snapshot.complete, snapshot.diagnostics.toString())
+    }
+
+    fun testCancellationBeforeGraphAssemblyCannotPublishSnapshot() {
+        java("Owner.java", "package demo; class Owner {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val indicator = ProgressIndicatorBase()
+        assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+            ProjectSourceAnalyzer(project).analyze(indicator) { indicator.cancel() }
+        }
+        val recovered = analyze()
+        assertEquals(1, recovered.coverage.analyzedFiles)
+        assertTrue(recovered.entities.any { it.id.signature == "demo.Owner" })
+    }
+
     private fun analyze(
         profile: SourceAnalysisProfile = SourceAnalysisProfile(),
         beforeGraphAssembly: () -> Unit = {},

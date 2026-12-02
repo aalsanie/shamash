@@ -171,6 +171,123 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         }
     }
 
+    fun testMissingVirtualFileAndUnavailableTextRangeKeepStableFacts() {
+        withJavaPsiFallback {
+            val backing = source()
+            val original = backing.classes.single()
+            val declaration = object : PsiClass by original {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                override fun getTextRange(): com.intellij.openapi.util.TextRange = throw IllegalStateException()
+            }
+            val file = object : PsiFile by backing {
+                override fun getVirtualFile(): com.intellij.openapi.vfs.VirtualFile? = null
+
+                override fun accept(visitor: PsiElementVisitor) {
+                    (visitor as JavaElementVisitor).visitClass(declaration)
+                }
+            }
+            val result = FactExtractor.extractResult(file)
+            assertFalse(result.hasErrors, result.errors.toString())
+            val fact = result.facts.classes.single()
+            assertEquals("matrix.Owner", fact.fqName)
+            assertEquals("Owner.java", fact.filePath)
+            assertEquals(null, fact.textRange)
+            assertSame(result, FactExtractor.extractResult(file))
+        }
+    }
+
+    fun testBrokenMethodAndConstructorResolutionRetainsOtherMethodFacts() {
+        withJavaPsiFallback {
+            val backing = myFixture.configureByText(
+                "Owner.java",
+                "package matrix; class Peer {} class Owner { void run() { run(); new Peer(); } }",
+            ) as PsiJavaFile
+            val owner = backing.classes.single { it.name == "Owner" }
+            val method = owner.methods.single()
+            val body = requireNotNull(method.body)
+            val call = com.intellij.psi.util.PsiTreeUtil.findChildOfType(
+                body, com.intellij.psi.PsiMethodCallExpression::class.java,
+            )!!
+            val creation = com.intellij.psi.util.PsiTreeUtil.findChildOfType(
+                body, com.intellij.psi.PsiNewExpression::class.java,
+            )!!
+            val brokenCall = object : com.intellij.psi.PsiMethodCallExpression by call {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                override fun resolveMethod(): PsiMethod? = throw IllegalStateException("method unavailable")
+            }
+            val brokenCreation = object : com.intellij.psi.PsiNewExpression by creation {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                override fun getClassReference(): com.intellij.psi.PsiJavaCodeReferenceElement? =
+                    throw IllegalStateException()
+            }
+            val wrappedBody = object : com.intellij.psi.PsiCodeBlock by body {
+                override fun accept(visitor: PsiElementVisitor) {
+                    val javaVisitor = visitor as JavaElementVisitor
+                    javaVisitor.visitMethodCallExpression(brokenCall)
+                    javaVisitor.visitNewExpression(brokenCreation)
+                    body.accept(visitor)
+                }
+            }
+            val wrappedMethod = object : PsiMethod by method {
+                override fun acceptChildren(visitor: PsiElementVisitor) = Unit
+
+                override fun getBody(): com.intellij.psi.PsiCodeBlock = wrappedBody
+            }
+            val file = object : PsiFile by backing {
+                override fun accept(visitor: PsiElementVisitor) {
+                    (visitor as JavaElementVisitor).visitMethod(wrappedMethod)
+                }
+            }
+            val result = FactExtractor.extractResult(file)
+            val errors = result.errors.associateBy { it.phase }
+            assertEquals(setOf("psi:visitMethodCallExpression", "psi:visitNewExpression"), errors.keys)
+            assertEquals("method unavailable", errors.getValue("psi:visitMethodCallExpression").message)
+            assertEquals("PSI extraction error", errors.getValue("psi:visitNewExpression").message)
+            assertEquals(listOf("run"), result.facts.methods.map { it.name })
+            assertTrue(result.facts.dependencies.any { it.toTypeFqn == "matrix.Peer" && it.detail == "new" })
+        }
+    }
+
+    fun testEngineReportsExtractionFailureBeforeTraversalAndKeepsStructuredDiagnostics() {
+        val backing = source()
+        val config = io.shamash.psi.core.config.SchemaResources.openReferenceYaml().reader().use {
+            requireNotNull(io.shamash.psi.core.config.ConfigValidation.loadAndValidateV1(it).config)
+        }.copy(rules = emptyList(), roles = emptyMap(), shamashExceptions = emptyList())
+        val file = object : PsiFile by backing {
+            override fun getModificationStamp(): Long = throw IllegalStateException()
+        }
+        val result = io.shamash.psi.core.engine.ShamashPsiEngine().analyzeFileResult(file, config)
+        assertTrue(result.hasErrors)
+        assertTrue(result.findings.isEmpty())
+        assertEquals("facts:extractResult", result.errors.single().phase)
+        assertEquals("Engine error", result.errors.single().message)
+    }
+
+    fun testEngineKeepsFindingsWhenInlineSuppressionCannotReadSource() {
+        withJavaPsiFallback {
+            val backing = source()
+            val base = io.shamash.psi.core.config.SchemaResources.openReferenceYaml().reader().use {
+                requireNotNull(io.shamash.psi.core.config.ConfigValidation.loadAndValidateV1(it).config)
+            }
+            val rule = io.shamash.psi.core.config.schema.v1.model.RuleDef(
+                "naming", "bannedSuffixes", null, true,
+                io.shamash.psi.core.config.schema.v1.model.Severity.ERROR, null,
+                mapOf("banned" to listOf("Owner")),
+            )
+            val config = base.copy(rules = listOf(rule), roles = emptyMap(), shamashExceptions = emptyList())
+            val file = object : PsiFile by backing {
+                override fun getText(): String = throw IllegalStateException("source unavailable")
+            }
+            val result = io.shamash.psi.core.engine.ShamashPsiEngine().analyzeFileResult(file, config)
+            assertEquals(listOf("matrix.Owner"), result.findings.map { it.classFqn })
+            assertEquals("suppress:inline", result.errors.single().phase)
+            assertEquals("source unavailable", result.errors.single().message)
+        }
+    }
+
     private fun source(): PsiJavaFile =
         myFixture.configureByText(
             "Owner.java",
