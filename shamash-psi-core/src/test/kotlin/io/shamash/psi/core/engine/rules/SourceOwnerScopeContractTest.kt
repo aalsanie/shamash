@@ -659,7 +659,9 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         val classes = extracted.classes.associateBy { it.simpleName }
         val first = classes.getValue("FirstAction").copy(filePath = "src/main/First.java")
         val second = classes.getValue("SecondAction").copy(filePath = "src/test/Second.java")
-        val third = classes.getValue("ThirdAction").copy(filePath = "other/Third.java", packageName = "other")
+        val third = classes.getValue("ThirdAction").copy(
+            fqName = "other.ThirdAction", filePath = "other/Third.java", packageName = "other",
+        )
         val facts = extracted.copy(
             classes = listOf(first, second, third),
             classToRole = mapOf(first.fqName to "service", second.fqName to "service", third.fqName to "other"),

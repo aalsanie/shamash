@@ -38,4 +38,43 @@ class ProjectRootLookupTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
         val base = Path.of(directory.path)
         assertEquals(base.resolve("src/main/resources").normalize(), ResourceBaseLookup.fallbackResourceRootPath(base))
     }
+
+    fun testValidBaseDirectoryWinsOverProjectFileParent() {
+        val preferred = myFixture.tempDirFixture.findOrCreateDir("preferred-base")
+        val marker = myFixture.addFileToProject("alternate-base/project.marker", "fixture").virtualFile
+        val candidate = projectWithPaths(preferred.path, marker)
+        assertEquals(preferred, ShamashProjectUtil.guessProjectDir(candidate))
+        assertEquals(preferred.toNioPath(), ShamashProjectUtil.guessProjectDirPath(candidate))
+    }
+
+    fun testMissingBlankAndNonDirectoryBasePathsFallBackToProjectFileParent() {
+        val marker = myFixture.addFileToProject("fallback-base/project.marker", "fixture").virtualFile
+        val parent = requireNotNull(marker.parent)
+        for (base in listOf(null, "", " ", marker.path, parent.path + "/missing-directory")) {
+            val candidate = projectWithPaths(base, marker)
+            assertEquals(parent, ShamashProjectUtil.guessProjectDir(candidate), base.orEmpty())
+            assertEquals(parent.toNioPath(), ShamashProjectUtil.guessProjectDirPath(candidate))
+        }
+    }
+
+    fun testUnavailableProjectPathsFallBackToRegisteredContentRoot() {
+        val roots = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots
+        val expected = roots.first { it.isValid && it.isDirectory }
+        val candidate = projectWithPaths(null, null)
+        assertEquals(expected, ShamashProjectUtil.guessProjectDir(candidate))
+        assertEquals(expected.toNioPath(), ShamashProjectUtil.guessProjectDirPath(candidate))
+    }
+
+    private fun projectWithPaths(
+        base: String?,
+        projectFile: com.intellij.openapi.vfs.VirtualFile?,
+    ): com.intellij.openapi.project.Project {
+        val backing = project
+        return object : com.intellij.openapi.project.Project by backing {
+            override fun getBasePath(): String? = base
+
+            override fun getProjectFile(): com.intellij.openapi.vfs.VirtualFile? = projectFile
+        }
+    }
+
 }
