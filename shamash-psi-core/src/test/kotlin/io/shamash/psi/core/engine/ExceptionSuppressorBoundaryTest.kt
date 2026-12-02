@@ -124,16 +124,18 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
         assertEquals(listOf(unknown), ExceptionSuppressor.apply(listOf(unknown), config(listOf(exception)), index, file))
     }
 
-    fun testRelativeFileGlobOnlyMatchesWithinProjectBasePath() {
+    fun testRelativeGlobsMatchAtAnyDepthAndAbsoluteGlobsMatchOnlyTheirExactPath() {
         val file = myFixture.addFileToProject("demo/Owner.java", "package demo; class Owner {}")
         val index = ProjectRoleIndexSnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap())
-        val base = requireNotNull(project.basePath).replace('\\', '/')
-        val finding = Finding("fixture.rule", "finding", "$base/demo/Owner.java", FindingSeverity.ERROR, "demo.Owner")
-        val match = emptyMatch().copy(fileGlob = "demo/Owner.java")
-        val exception = ShamashException("reviewed", "intentional", null, match, listOf("*"))
-        assertTrue(ExceptionSuppressor.apply(listOf(finding), config(listOf(exception)), index, file).isEmpty())
-        val outside = finding.copy(filePath = "$base-other/demo/Owner.java")
-        assertEquals(listOf(outside), ExceptionSuppressor.apply(listOf(outside), config(listOf(exception)), index, file))
+        val path = file.virtualFile.path.replace('\\', '/')
+        val finding = Finding("fixture.rule", "finding", path, FindingSeverity.ERROR, "demo.Owner")
+        val other = finding.copy(filePath = path.replace("/demo/", "/other/demo/"))
+        assertTrue(other.filePath != finding.filePath)
+        val relative = emptyMatch().copy(fileGlob = "demo/Owner.java")
+        val exception = ShamashException("reviewed", "intentional", null, relative, listOf("*"))
+        assertTrue(ExceptionSuppressor.apply(listOf(finding, other), config(listOf(exception)), index, file).isEmpty())
+        val absolute = exception.copy(match = relative.copy(fileGlob = path))
+        assertEquals(listOf(other), ExceptionSuppressor.apply(listOf(finding, other), config(listOf(absolute)), index, file))
     }
 
     private fun emptyMatch(): ExceptionMatch = ExceptionMatch(null, null, null, null, null, null, null, null)

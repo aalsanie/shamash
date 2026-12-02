@@ -650,6 +650,70 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         }
     }
 
+    fun testScopeFiltersIntersectRolesPackagesAndPathsIndependently() {
+        val file = myFixture.configureByText(
+            "Owners.java",
+            "package matrix; class FirstAction {} class SecondAction {} class ThirdAction {}",
+        )
+        val extracted = FactExtractor.extractResult(file).facts
+        val classes = extracted.classes.associateBy { it.simpleName }
+        val first = classes.getValue("FirstAction").copy(filePath = "src/main/First.java")
+        val second = classes.getValue("SecondAction").copy(filePath = "src/test/Second.java")
+        val third = classes.getValue("ThirdAction").copy(filePath = "other/Third.java", packageName = "other")
+        val facts = extracted.copy(
+            classes = listOf(first, second, third),
+            classToRole = mapOf(first.fqName to "service", second.fqName to "service", third.fqName to "other"),
+        )
+        val base = rule("naming", "bannedSuffixes", mapOf("banned" to listOf("Action")))
+        val empty = RuleScope(null, null, null, null, null, null)
+        val cases = listOf(
+            base.copy(roles = listOf("other")) to listOf(third.fqName),
+            base.copy(scope = empty.copy(excludePackages = listOf("^matrix$"))) to listOf(third.fqName),
+            base.copy(scope = empty.copy(includeGlobs = listOf("src/main/**"))) to listOf(first.fqName),
+            base.copy(scope = empty.copy(excludeGlobs = listOf("src/test/**"))) to listOf(first.fqName, third.fqName),
+            base.copy(scope = empty.copy(includePackages = listOf("^missing$"))) to emptyList(),
+        )
+        for ((rule, expected) in cases) {
+            assertEquals(expected, RuleUtil.scopedClasses(facts, rule).map { it.fqName })
+        }
+        assertEquals("fixture.fallback", RuleUtil.ruleInstanceId(base.copy(type = " "), "fixture.fallback"))
+        assertEquals("fixture.fallback", RuleUtil.ruleInstanceId(base.copy(name = ""), "fixture.fallback"))
+        assertEquals("naming.bannedSuffixes", RuleUtil.ruleInstanceId(base, "fixture.fallback"))
+    }
+
+    fun testArchitectureRuleRejectsUnknownKindAndSkipsUnclassifiedOrNonForbiddenOwners() {
+        val file = myFixture.configureByText(
+            "Owners.java",
+            "package matrix; class Controller {} class Repository {} class Service {}",
+        )
+        val facts = FactExtractor.extractResult(file).facts
+        val controller = "matrix.Controller"
+        val repository = "matrix.Repository"
+        val service = "matrix.Service"
+        val path = file.virtualFile.path
+        val edges = listOf(
+            DependencyFact(controller, repository, DependencyKind.METHOD_CALL, path, detail = "call:save"),
+            DependencyFact(controller, service, DependencyKind.METHOD_CALL, path),
+            DependencyFact(service, repository, DependencyKind.METHOD_CALL, path),
+            DependencyFact(repository, controller, DependencyKind.METHOD_CALL, path),
+        )
+        val classified = facts.copy(
+            dependencies = edges,
+            classToRole = mapOf(controller to "controller", repository to "repository"),
+        )
+        val entry = mapOf("from" to "controller", "to" to listOf("repository"), "message" to " ")
+        val base = rule("arch", "forbiddenRoleDependencies", mapOf("forbidden" to listOf(entry)))
+        val evaluator = ArchForbiddenRoleDependenciesRule()
+        val result = evaluator.evaluate(file, classified, base, config()).single()
+        assertTrue(result.message.contains("call:save"))
+        assertEquals("call:save", result.data["detail"])
+        val invalid = base.copy(params = base.params + ("kinds" to listOf("not-a-kind")))
+        val error = assertFailsWith<ParamError> { evaluator.evaluate(file, classified, invalid, config()) }
+        assertTrue(error.at.endsWith(".kinds[0]"))
+        val withRole = classified.copy(classToRole = classified.classToRole + (service to "service"))
+        assertEquals(listOf(result), evaluator.evaluate(file, withRole, base, config()))
+    }
+
     private fun FactsIndex.withRole(
         classFqn: String,
         role: String,

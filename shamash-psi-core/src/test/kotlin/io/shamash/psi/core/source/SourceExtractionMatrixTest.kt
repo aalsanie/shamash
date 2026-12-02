@@ -198,6 +198,51 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
         }
     }
 
+    fun testInterruptedReferenceResolutionPreservesInterruptSignal() {
+        val file = myFixture.configureByText(
+            "Owner.java",
+            "package matrix; class Owner { void run() { helper(); } void helper() {} }",
+        )
+        val extractor = SourceDependencyExtractor { throw InterruptedException("resolution interrupted") }
+        try {
+            kotlin.test.assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+                extractor.extract(file, location(file))
+            }
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testWrappedPlatformCancellationIsNotReportedAsResolutionFailure() {
+        val file = myFixture.configureByText(
+            "Owner.java",
+            "package matrix; class Owner { void run() { helper(); } void helper() {} }",
+        )
+        val cancellation = com.intellij.openapi.progress.ProcessCanceledException()
+        val errors = listOf(cancellation, java.lang.reflect.InvocationTargetException(cancellation))
+        for (failure in errors) {
+            val extractor = SourceDependencyExtractor { throw failure }
+            val actual = kotlin.test.assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+                extractor.extract(file, location(file))
+            }
+            kotlin.test.assertSame(cancellation, actual)
+        }
+    }
+
+    fun testResolutionFailureRetainsOriginalMessageAndEvidenceRange() {
+        val source = "package matrix; class Owner { void run() { helper(); } void helper() {} }"
+        val file = myFixture.configureByText("Owner.java", source)
+        val result = SourceDependencyExtractor { throw IllegalArgumentException("fixture resolution failure") }
+            .extract(file, location(file))
+        assertTrue(result.diagnostics.any { it.message.contains("IllegalArgumentException: fixture resolution failure") })
+        val evidence = result.references.first {
+            it.target is SourceTarget.Unresolved && it.from.signature == "matrix.Owner#run()"
+        }.evidence
+        assertTrue(evidence.offset >= 0 && evidence.length > 0)
+        assertTrue(evidence.offset + evidence.length <= source.length)
+    }
+
     private fun location(file: PsiFile): SourceDependencyExtractor.SourceLocation =
         SourceDependencyExtractor.SourceLocation("fixture", "file:///src", requireNotNull(file.virtualFile).url)
 
