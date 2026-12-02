@@ -7,29 +7,32 @@
  */
 package io.shamash.asm.core
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.shamash.artifacts.contract.Finding
 import io.shamash.artifacts.contract.FindingSeverity
-import io.shamash.asm.core.analysis.AsmAnalysisPipeline
-import io.shamash.asm.core.config.ConfigLoader
 import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.ProjectLayout
-import io.shamash.asm.core.config.SchemaValidator
 import io.shamash.asm.core.config.ValidationError
 import io.shamash.asm.core.config.ValidationSeverity
-import io.shamash.asm.core.config.schema.v1.model.BaselineMode
-import io.shamash.asm.core.config.schema.v1.model.ExportArtifactsConfig
-import io.shamash.asm.core.config.schema.v1.model.ExportFactsFormat
-import io.shamash.asm.core.config.schema.v1.model.ExportToggleArtifactConfig
+import io.shamash.asm.core.config.schema.v1.model.BytecodeConfig
+import io.shamash.asm.core.config.schema.v1.model.GlobSet
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
+import io.shamash.asm.core.config.schema.v1.model.RuleKey
 import io.shamash.asm.core.config.schema.v1.model.RuleScope
+import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
-import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
-import io.shamash.asm.core.engine.ShamashAsmEngine
+import io.shamash.asm.core.engine.EngineError
+import io.shamash.asm.core.engine.rules.DefaultRuleRegistry
 import io.shamash.asm.core.engine.rules.Rule
-import io.shamash.asm.core.engine.rules.RuleRegistry
 import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
-import io.shamash.asm.core.export.facts.FactsReader
+import io.shamash.asm.core.engine.rules.arch.ForbiddenRoleDependenciesRule
+import io.shamash.asm.core.engine.rules.arch.ForbiddenPackagesRule
+import io.shamash.asm.core.engine.rules.metrics.MaxFieldsPerClassRule
+import io.shamash.asm.core.engine.rules.metrics.MaxMethodsPerClassRule
+import io.shamash.asm.core.engine.rules.metrics.MaxFanInRule
+import io.shamash.asm.core.engine.rules.metrics.MaxFanOutRule
+import io.shamash.asm.core.engine.rules.metrics.MaxPackageSpreadRule
+import io.shamash.asm.core.facts.FactExtractor
+import io.shamash.asm.core.facts.bytecode.BytecodeUnit
 import io.shamash.asm.core.facts.model.ClassFact
 import io.shamash.asm.core.facts.model.DependencyEdge
 import io.shamash.asm.core.facts.model.DependencyKind
@@ -38,18 +41,20 @@ import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.query.FactIndex
 import io.shamash.asm.core.scan.RunOverrides
-import io.shamash.asm.core.scan.RunnerOverrides
+import io.shamash.asm.core.scan.ScanError
 import io.shamash.asm.core.scan.ScanOptions
 import io.shamash.asm.core.scan.ScanOverrides
+import io.shamash.asm.core.scan.ScanResult
 import io.shamash.asm.core.scan.ShamashAsmScanRunner
+import io.shamash.asm.core.scan.bytecode.BytecodeScanner
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
-import org.objectweb.asm.Type
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -57,375 +62,248 @@ import kotlin.test.assertTrue
 
 class AsmBoundaryMatrixTest {
     @Test
-    fun primitiveAndArrayDescriptorsRetainIdentityWithoutInventingDependencies() {
-        val primitives =
-            mapOf(
-                "Z" to "boolean",
-                "C" to "char",
-                "B" to "byte",
-                "S" to "short",
-                "I" to "int",
-                "F" to "float",
-                "J" to "long",
-                "D" to "double",
-            )
-        for ((descriptor, name) in primitives) {
-            val ref = assertNotNull(TypeRef.fromDescriptor(descriptor))
-            assertEquals(name, ref.fqName)
-            assertTrue(ref.isPrimitive)
-            assertFalse(ref.isArray)
-            assertEquals(ref.copy(isArray = true), TypeRef.fromDescriptor("[[" + descriptor))
-            assertNull(TypeRef.dependencyTargetFromType(Type.getType(descriptor)))
-            assertNull(TypeRef.dependencyTargetFromType(Type.getType("[" + descriptor)))
-        }
-        for (descriptor in listOf("V", "()V")) {
-            assertNull(TypeRef.fromDescriptor(descriptor))
-            assertNull(TypeRef.dependencyTargetFromType(Type.getType(descriptor)))
-        }
-        val owner = TypeRef.fromInternalName("demo/Owner")
-        assertEquals(owner.copy(isArray = true), TypeRef.dependencyTargetFromType(Type.getType("[[Ldemo/Owner;")))
-    }
-
-    @Test
-    fun registryAvailabilityAndExecutableRulePolicyAreIndependentOfSchemaBinding() {
-        val starter = starterYaml()
-        for ((policy, severity) in listOf("ERROR" to ValidationSeverity.ERROR, "WARN" to ValidationSeverity.WARNING)) {
-            val yaml = starter.replace("unknownRule: ERROR", "unknownRule: $policy")
-            val unavailable = ConfigValidation.loadAndValidateV1(yaml.reader(), engineRuleIdsProvider = { error("offline") })
-            assertEquals(severity, unavailable.errors.single().severity)
-            assertTrue(
-                unavailable.errors
-                    .single()
-                    .message
-                    .contains("offline"),
-            )
-            assertEquals(policy == "WARN", unavailable.ok)
-            val missing = ConfigValidation.loadAndValidateV1(yaml.reader(), engineRuleIdsProvider = { setOf(" ") })
-            assertEquals(severity, missing.errors.single().severity)
-            assertTrue(
-                missing.errors
-                    .single()
-                    .message
-                    .contains("not implemented"),
-            )
-            val qualified =
-                ConfigValidation.loadAndValidateV1(yaml.reader(), engineRuleIdsProvider = { setOf(" graph.noCycles.app ") })
-            assertTrue(qualified.ok, qualified.errors.toString())
-            assertTrue(qualified.errors.isEmpty())
-        }
-        val ignored =
-            ConfigValidation.loadAndValidateV1(
-                starter.replace("unknownRule: ERROR", "unknownRule: IGNORE").reader(),
-                engineRuleIdsProvider = { error("must not consult registry") },
-            )
-        assertTrue(ignored.errors.isEmpty(), ignored.errors.toString())
-        val thrown =
-            object : SchemaValidator {
-                override fun validate(raw: Any?): List<ValidationError> = error("schema unavailable")
+    fun memberLimitsDistinguishNoMembersFromUnclassifiedAndScopedOwners() {
+        val facts = FactExtractor.extractAll(sequenceOf(unit("demo/Owner", true), unit("demo/Empty"))).facts
+        assertEquals(2, facts.methods.size)
+        assertEquals(2, facts.fields.size)
+        for ((evaluator, key) in listOf(MaxFieldsPerClassRule() to "maxFields", MaxMethodsPerClassRule() to "maxMethods")) {
+            val base = rule(evaluator, mapOf(key to 0))
+            for (examples in listOf<Any?>(0, 1, 2, -1, "bad", null)) {
+                val definition = base.copy(params = mapOf(key to 0, "examples" to examples))
+                val finding = evaluator.evaluate(facts, definition, config()).single()
+                assertEquals("demo.Owner", finding.classFqn)
+                assertEquals("2", finding.data["count"])
+                assertEquals("", finding.data["roleId"])
+                assertEquals(examples == 1, finding.data["examplesTruncated"] == "true")
+                assertEquals(examples != 0 && examples != -1, finding.data.containsKey("examples"))
             }
-        val failure = ConfigValidation.loadAndValidateV1(starter.reader(), thrown)
-        assertNull(failure.config)
-        assertTrue(
-            failure.errors
-                .single()
-                .message
-                .contains("schema unavailable"),
-        )
-    }
-
-    @Test
-    fun directBindingRejectsMalformedNestedValuesWithPrecisePaths() {
-        val raw = ConfigLoader.loadRaw(starterYaml().reader()) as Map<*, *>
-        val project = raw["project"] as Map<*, *>
-        val rule = (raw["rules"] as List<*>).single() as Map<*, *>
-        val invalid =
-            listOf(
-                "roles.bad" to (raw + ("roles" to mapOf("bad" to 1))),
-                "exceptions[0]" to (raw + ("exceptions" to listOf(1))),
-                "rules[0].scope.includeRoles[0]" to
-                    (raw + ("rules" to listOf(rule + ("scope" to mapOf("includeRoles" to listOf(1)))))),
-                "project.bytecode.roots" to (raw + ("project" to (project + ("bytecode" to emptyMap<String, Any>())))),
-            )
-        for ((path, input) in invalid) {
-            val exception = assertFailsWith<ConfigLoader.ConfigBindException> { ConfigLoader.bindV1(input) }
-            assertEquals(path, exception.path)
-        }
-        val defaults = ConfigLoader.bindV1(raw + ("project" to (project - "validation")))
-        assertEquals(UnknownRulePolicy.ERROR, defaults.project.validation.unknownRule)
-        for (params in listOf(rule - "params", rule + ("params" to null))) {
-            assertTrue(
-                ConfigLoader
-                    .bindV1(raw + ("rules" to listOf(params)))
-                    .rules
-                    .single()
-                    .params
-                    .isEmpty(),
-            )
+            assertTrue(evaluator.evaluate(facts.copy(methods = emptyList(), fields = emptyList()), base, config()).isEmpty())
+            assertTrue(evaluator.evaluate(facts.copy(classes = emptyList()), base, config()).isEmpty())
+            assertTrue(evaluator.evaluate(facts, base.copy(roles = listOf("missing")), config()).isEmpty())
+            assertTrue(evaluator.evaluate(facts, base.copy(params = emptyMap()), config()).isEmpty())
         }
     }
 
     @Test
-    fun allowedRoleDependenciesRejectOnlyObservedUnauthorizedPairsAndBoundEvidence() {
-        val sources = (0..12).map { owner("app/Source" + it.toString().padStart(2, '0')) }
-        val allowed = owner("api/Allowed")
-        val target = owner("data/Target")
-        val unclassified = owner("other/Other")
-        val missing = owner("missing/Source")
-        val roles =
-            sources.associate { it.fqName to "app" } +
-                mapOf(allowed.fqName to "api", target.fqName to "data", missing.fqName to "app")
-        val edges =
-            sources.map { edge(it, target) } +
-                listOf(
-                    edge(sources.first(), target),
-                    edge(sources.first(), allowed),
-                    edge(sources.first(), sources.last()),
-                    edge(unclassified, target),
-                    edge(sources.first(), unclassified),
-                    edge(missing, target),
-                    edge(allowed, target),
-                )
-        val facts = FactIndex(sources + listOf(allowed, target, unclassified), emptyList(), emptyList(), edges, emptyMap(), roles)
-        val evaluator = AllowedRoleDependenciesRule()
-        val cfg = config()
-        val definition =
-            RuleDef(
-                "arch",
-                "allowedRoleDependencies",
-                listOf("app"),
-                true,
-                FindingSeverity.ERROR,
-                null,
-                mapOf("allow" to listOf(" app -> api ", "app->api", "bad", "->data", "app->", " ")),
-            )
-        val violation = evaluator.evaluate(facts, definition, cfg).single()
-        assertEquals("app", violation.data["fromRole"])
-        assertEquals("data", violation.data["toRole"])
-        assertEquals("1", violation.data["allowCount"])
-        assertEquals("true", violation.data["examplesTruncated"])
-        assertEquals(
-            10,
-            violation.data
-                .getValue("examples")
-                .split(',')
-                .size,
-        )
-        assertEquals(violation, evaluator.evaluate(facts.copy(edges = edges.reversed()), definition, cfg).single())
-        val permitted = definition.copy(params = mapOf("allow" to listOf("app->api", "app->data")))
-        assertTrue(evaluator.evaluate(facts, permitted, cfg).isEmpty())
-        val malformed =
-            listOf(emptyMap(), mapOf("allow" to emptyList<String>()), mapOf("allow" to listOf("bad")), mapOf("allow" to 1))
-        for (params in malformed) {
-            assertTrue(evaluator.evaluate(facts, definition.copy(params = params), cfg).isEmpty())
-        }
-        val scope = RuleScope(null, null, null, listOf("^app$"), null, null)
-        assertTrue(evaluator.evaluate(facts, definition.copy(scope = scope), cfg).isEmpty())
-    }
-
-    @Test
-    fun emptyAndSparseAnalysisGraphsRetainOnlyMeasuredResults() {
-        val base = config().analysis
-        val cfg =
-            base.copy(
-                graphs = base.graphs.copy(enabled = true),
-                hotspots = base.hotspots.copy(enabled = true, includeExternal = false),
-                scoring =
-                    base.scoring.copy(
-                        enabled = true,
-                        godClass = base.scoring.godClass.copy(enabled = true),
-                        overall = base.scoring.overall.copy(enabled = true),
-                    ),
-            )
-        val empty = AsmAnalysisPipeline.run(FactIndex.empty(), cfg)
-        assertEquals(0, assertNotNull(empty.graphs).nodeCount)
-        assertTrue(assertNotNull(empty.hotspots).classHotspots.isEmpty())
-        assertTrue(assertNotNull(empty.scoring?.godClass).rows.isEmpty())
-        assertTrue(assertNotNull(empty.scoring?.overall).rows.isEmpty())
-        val a = owner("demo/A")
-        val b = owner("demo/B")
-        val external = owner("external/Library")
-        val facts =
-            FactIndex(listOf(a, b), emptyList(), emptyList(), listOf(edge(a, b), edge(a, external)), emptyMap(), emptyMap())
-        val measured = AsmAnalysisPipeline.run(facts, cfg)
-        assertEquals(2, assertNotNull(measured.scoring?.godClass).rows.size)
-        assertEquals(
-            0.0,
-            measured.scoring
-                ?.godClass
-                ?.rows
-                ?.single { it.classFqn == b.fqName }
-                ?.raw
-                ?.get("methods")
-                ?.toDouble(),
-        )
-        assertEquals(1, assertNotNull(measured.scoring?.overall).rows.size)
-        val reversed = facts.copy(classes = facts.classes.reversed(), edges = facts.edges.reversed())
-        assertEquals(measured, AsmAnalysisPipeline.run(reversed, cfg))
-        val off =
-            cfg.copy(
-                graphs = cfg.graphs.copy(enabled = false),
-                hotspots = cfg.hotspots.copy(enabled = false),
-                scoring = cfg.scoring.copy(enabled = false),
-            )
-        val disabled = AsmAnalysisPipeline.run(facts, off)
-        assertNull(disabled.graphs)
-        assertNull(disabled.hotspots)
-        assertNull(disabled.scoring)
-    }
-
-    @Test
-    fun independentOverridesAndFactsExportPreserveConfigurationAndReports() =
-        withProject { project ->
-            val cfg = project.resolve("custom.yml")
-            val yaml = starterYaml()
-            Files.writeString(cfg, yaml)
-            val output = project.resolve("build/classes/java/main/App.class")
-            Files.createDirectories(output.parent)
-            val writer = ClassWriter(0)
-            writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "App", null, "java/lang/Object", null)
-            writer.visitEnd()
-            Files.write(output, writer.toByteArray())
-            val runner = ShamashAsmScanRunner()
-            val options = ScanOptions(project, configPath = cfg, includeFactsInResult = true)
-            val overrideCases =
-                listOf(
-                    RunOverrides(scan = ScanOverrides(maxClasses = 1)),
-                    RunOverrides(scan = ScanOverrides(maxJarBytes = 1024)),
-                    RunOverrides(scan = ScanOverrides(maxClassBytes = 1024)),
-                    RunOverrides(runner = RunnerOverrides(exportEnabled = false)),
-                    RunOverrides(runner = RunnerOverrides(baselineMode = BaselineMode.NONE)),
-                )
-            for (overrides in overrideCases) {
-                val result = runner.run(options, overrides)
-                assertTrue(result.isSuccess, result.toString())
-                assertEquals(overrides, result.appliedOverrides)
-                assertEquals(1, result.classUnits)
-                assertEquals(yaml, Files.readString(cfg))
-            }
-            for (format in ExportFactsFormat.entries) {
-                val result = runner.run(options.copy(exportFacts = true, factsFormatOverride = format))
-                assertTrue(result.isSuccess, result.toString())
-                val path = assertNotNull(result.engine?.export?.factsPath)
-                assertEquals(format, FactsReader.detectFormat(path))
-                assertEquals(1, FactsReader.read(path).classCount)
-                assertEquals(yaml, Files.readString(cfg))
+    fun fanMetricsUseDocumentedGranularityAndMalformedOptionalFallbacks() {
+        val facts = graph(listOf("a/A", "b/B"), listOf("a/A" to "b/B", "b/B" to "a/A"))
+        for (evaluator in listOf(MaxFanInRule(), MaxFanOutRule())) {
+            val base = rule(evaluator, mapOf("max" to 0))
+            for ((input, expected) in listOf("class" to "class", "module" to "module", "unknown" to "package", " " to "package")) {
+                val params = mapOf("max" to 0, "granularity" to input, "includeExternal" to "bad", "top" to "bad")
+                val finding = evaluator.evaluate(facts, base.copy(params = params), config()).single()
+                assertEquals(expected, finding.data["granularity"])
+                assertEquals("false", finding.data["includeExternal"])
+                assertEquals("2", finding.data["violators"])
             }
         }
+    }
 
     @Test
-    fun rulePlanRecordsDisabledExcludedEmptyAndUnknownDefinitions() =
-        withProject { project ->
-            val base = config()
-            val rule =
-                object : Rule {
-                    override val id = "fixture.check"
-
-                    override fun evaluate(
-                        facts: FactIndex,
-                        rule: RuleDef,
-                        config: ShamashAsmConfigV1,
-                    ): List<Finding> = listOf(Finding(id, "measured", "", FindingSeverity.ERROR, classFqn = "demo.Owner"))
-                }
-            val registry =
-                object : RuleRegistry {
-                    override fun all(): List<Rule> = listOf(rule)
-
-                    override fun byId(ruleId: String): Rule? = rule.takeIf { it.id == ruleId }
-                }
-            val engine = ShamashAsmEngine(registry)
-            val definition = RuleDef("fixture", "check", null, true, FindingSeverity.ERROR, null, emptyMap())
-            val scope = RuleScope(null, listOf("excluded"), null, null, null, null)
-            val definitions =
-                listOf(
-                    definition.copy(enabled = false),
-                    definition.copy(name = "missing"),
-                    definition.copy(roles = emptyList()),
-                    definition.copy(roles = listOf("active", "excluded"), scope = scope),
-                )
-            val cfg =
-                base.copy(
-                    project = base.project.copy(validation = base.project.validation.copy(unknownRule = UnknownRulePolicy.WARN)),
-                    rules = definitions,
-                    export = base.export.copy(artifacts = ExportArtifactsConfig(rulePlan = ExportToggleArtifactConfig(true))),
-                )
-            val result = engine.analyze(project, "fixture", cfg, FactIndex.empty())
-            assertTrue(result.isSuccess, result.errors.toString())
-            assertEquals("fixture.check.active", result.findings.single().ruleId)
-            val plan = assertNotNull(result.export?.rulePlanPath)
-            val tree = ObjectMapper().readTree(plan.toFile())
-            val statuses = tree.findValuesAsText("status").toSet()
-            assertEquals(setOf("DISABLED", "NOT_FOUND", "NO_ROLES", "EXCLUDED", "EXECUTED"), statuses)
-            assertEquals(1, result.summary.ruleStats.executedRuleInstances)
-            assertEquals(1, result.summary.ruleStats.skippedRuleInstances)
-        }
-
-    @Test
-    fun baselineUsesClassIdentityWhenNoFilePathExists() =
-        withProject { project ->
-            val base = config()
-            val rule =
-                object : Rule {
-                    override val id = "fixture.check"
-
-                    override fun evaluate(
-                        facts: FactIndex,
-                        rule: RuleDef,
-                        config: ShamashAsmConfigV1,
-                    ): List<Finding> =
-                        listOf(
-                            Finding(id, "named", "", FindingSeverity.ERROR, classFqn = "demo.Owner"),
-                            Finding(id, "anonymous", "", FindingSeverity.WARNING),
-                        )
-                }
-            val registry =
-                object : RuleRegistry {
-                    override fun all(): List<Rule> = listOf(rule)
-
-                    override fun byId(ruleId: String): Rule? = rule.takeIf { it.id == ruleId }
-                }
-            val engine = ShamashAsmEngine(registry)
-            val cfg =
-                base.copy(
-                    rules = listOf(RuleDef("fixture", "check", null, true, FindingSeverity.ERROR, null, emptyMap())),
-                    export = base.export.copy(enabled = false),
-                    baseline = base.baseline.copy(mode = BaselineMode.GENERATE),
-                )
-            val generated = engine.analyze(project, "fixture", cfg, FactIndex.empty())
-            assertTrue(generated.isSuccess, generated.errors.toString())
-            assertEquals(2, generated.findings.size)
-            val verify = cfg.copy(baseline = cfg.baseline.copy(mode = BaselineMode.VERIFY))
-            val verified = engine.analyze(project, "fixture", verify, FactIndex.empty())
-            assertTrue(verified.isSuccess, verified.errors.toString())
-            assertTrue(verified.findings.isEmpty())
-        }
-
-    private fun owner(name: String): ClassFact =
-        ClassFact(
-            TypeRef.fromInternalName(name),
-            Opcodes.ACC_PUBLIC,
-            null,
-            emptySet(),
-            emptySet(),
-            false,
-            SourceLocation(OriginKind.DIR_CLASS, "classes/" + name + ".class"),
+    fun packageSpreadCountsExternalAndSamePackageTargetsOnlyWhenRequested() {
+        val facts = graph(
+            listOf("a/A", "a/B", "b/C"),
+            listOf("a/A" to "a/B", "a/A" to "b/C", "a/A" to "outside/D", "outside/E" to "b/C"),
         )
+        val evaluator = MaxPackageSpreadRule()
+        for (self in listOf(false, true)) {
+            for (external in listOf(false, true)) {
+                val params = mapOf("max" to 0, "includeSelf" to self, "includeExternal" to external)
+                val finding = evaluator.evaluate(facts, rule(evaluator, params), config()).single()
+                assertEquals("a:" + (1 + (if (self) 1 else 0) + (if (external) 1 else 0)), finding.data["examples"])
+            }
+        }
+        val empty = facts.copy(classes = emptyList())
+        assertTrue(evaluator.evaluate(empty, rule(evaluator, mapOf("max" to 0)), config()).isEmpty())
+    }
 
-    private fun edge(
-        from: ClassFact,
-        to: ClassFact,
-    ): DependencyEdge = DependencyEdge(from.type, to.type, DependencyKind.METHOD_CALL, from.location)
+    @Test
+    fun roleRestrictionsIgnoreMissingEndpointsAndCapUniqueEvidence() {
+        val names = (0..12).map { "client/C" + it.toString().padStart(2, '0') }
+        val pairs = names.map { it to "store/Repository" }
+        val facts = graph(names + listOf("store/Repository", "other/Unclassified"), pairs + pairs + listOf(
+            "absent/Client" to "store/Repository", "other/Unclassified" to "store/Repository",
+            "client/C00" to "other/Unclassified", "client/C00" to "client/C01",
+        )).copy(classToRole = names.associate { it.replace('/', '.') to "client" } + mapOf(
+            "store.Repository" to "store", "absent.Client" to "client",
+        ))
+        val forbidden = ForbiddenRoleDependenciesRule()
+        val allowed = AllowedRoleDependenciesRule()
+        for ((evaluator, params) in listOf(
+            forbidden to mapOf("forbidden" to mapOf("client" to listOf("store"))),
+            allowed to mapOf("allow" to listOf("client -> another")),
+        )) {
+            val base = rule(evaluator, params)
+            val result = evaluator.evaluate(facts, base, config()).single()
+            assertEquals("client.C00", result.classFqn)
+            assertEquals("true", result.data["examplesTruncated"])
+            assertEquals(10, result.data.getValue("examples").split(',').size)
+            val restricted = base.copy(scope = RuleScope(null, null, null, null, listOf("**/C12.class"), null))
+            val onlyLast = evaluator.evaluate(facts, restricted, config()).single()
+            assertEquals("client.C12->store.Repository", onlyLast.data["examples"])
+            assertNull(onlyLast.data["examplesTruncated"])
+            assertTrue(evaluator.evaluate(facts, base.copy(roles = listOf("store")), config()).isEmpty())
+            assertEquals(listOf(result), evaluator.evaluate(facts.copy(edges = facts.edges.reversed()), base, config()))
+        }
+        assertTrue(allowed.evaluate(facts, rule(allowed, mapOf("allow" to listOf("->store", "client->"))), config()).isEmpty())
+        assertTrue(allowed.evaluate(facts, rule(allowed, mapOf("allow" to listOf("client->store"))), config()).isEmpty())
+    }
 
-    private fun config(): ShamashAsmConfigV1 = assertNotNull(ConfigValidation.loadAndValidateV1(starterYaml().reader()).config)
+    @Test
+    fun defaultPackageFindingAndCanonicalRuleIdsRetainMeaning() {
+        val evaluator = ForbiddenPackagesRule()
+        val facts = graph(listOf("Owner", "demo/Peer"), emptyList())
+        val base = rule(evaluator, mapOf("forbidPackages" to listOf("^$")))
+        val finding = evaluator.evaluate(facts, base, config()).single()
+        assertEquals("Owner", finding.classFqn)
+        assertTrue(finding.message.contains("<default>"))
+        assertEquals("", finding.data["roleId"])
+        assertTrue(evaluator.evaluate(facts, base.copy(params = emptyMap()), config()).isEmpty())
+        assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("forbidPackages" to listOf(" "))), config()).isEmpty())
+        assertEquals("arch.rule", RuleKey(" arch ", " rule ", " ").canonicalId())
+        assertEquals("arch.rule.owner", RuleKey("arch", "rule", " owner ").canonicalId())
+    }
 
-    private fun starterYaml(): String =
-        requireNotNull(ProjectLayout::class.java.getResourceAsStream(ProjectLayout.STARTER_YML)).reader().use { it.readText() }
+    @Test
+    fun errorFactoriesRetainCauseAndDetailsWithoutInventingExceptions() {
+        val details = mapOf("path" to "fixture")
+        val cause = IllegalStateException("unavailable")
+        val factories = listOf<(Throwable?) -> EngineError>(
+            { EngineError.factsExtractionFailed("failure", details, it) },
+            { EngineError.ruleExecutionFailed("fixture.rule", "failure", details, it) },
+            { EngineError.internal("failure", details, it) },
+            { EngineError.configInvalid("failure", details, it) },
+            { EngineError.exportFailed("failure", details, it) },
+            { EngineError.baselineFailed("failure", details, it) },
+        )
+        for (factory in factories) {
+            val absent = factory(null)
+            val present = factory(cause)
+            assertNull(absent.cause)
+            assertEquals(absent, present.copy(cause = null))
+            assertEquals("fixture", present.details["path"])
+            val actual = assertNotNull(present.cause)
+            assertEquals("java.lang.IllegalStateException", actual.type)
+            assertEquals("unavailable", actual.message)
+            assertTrue(actual.stack.orEmpty().contains("unavailable"))
+        }
+        assertEquals("java.lang.IllegalStateException", ScanError.of(ScanError.Phase.ENGINE, "failure", t = cause).throwableClass)
+        assertNull(ScanError.of(ScanError.Phase.ENGINE, "failure").throwableClass)
+    }
+
+    @Test
+    fun registryDoesNotPublishBlankIdsEvenWhenOverridesAreEnabled() {
+        val extra = object : Rule {
+            override val id = " "
+            override fun evaluate(facts: FactIndex, rule: RuleDef, config: ShamashAsmConfigV1): List<Finding> = emptyList()
+        }
+        for (override in listOf(false, true)) {
+            val registry = DefaultRuleRegistry.create(listOf(extra), overrideBuiltins = override)
+            assertEquals(DefaultRuleRegistry.builtins().map { it.id }.sorted(), registry.all().map { it.id })
+            assertNull(registry.byId(" "))
+        }
+        assertEquals(DefaultRuleRegistry.builtins().size, DefaultRuleRegistry.create(overrideBuiltins = true).all().size)
+    }
+
+    @Test
+    fun scanResultFlagsDistinguishWarningsErrorsAndMissingEngine() {
+        val result = ScanResult(ScanOptions(Path.of(".")))
+        val warning = ValidationError("fixture", "warning", ValidationSeverity.WARNING)
+        val error = warning.copy(severity = ValidationSeverity.ERROR)
+        assertFalse(result.hasEngineResult)
+        assertFalse(result.isSuccess)
+        assertFalse(result.hasConfigWarnings)
+        assertTrue(result.copy(configErrors = listOf(error, warning)).hasConfigWarnings)
+        assertFalse(result.copy(configErrors = listOf(error)).hasConfigWarnings)
+        assertFalse(result.copy(configErrors = listOf(warning)).hasConfigErrors)
+        assertTrue(result.copy(configErrors = listOf(warning, error)).hasConfigErrors)
+        assertEquals("project", ScanOptions(Path.of(".").toAbsolutePath().root).projectName)
+    }
+
+    @Test
+    fun externalJarScopeNeverReadsExcludedOrMetadataOnlyArchives() = withProject { root ->
+        val project = Files.createDirectories(root.resolve("project"))
+        val external = Files.createDirectories(root.resolve("external"))
+        val output = Files.createDirectories(project.resolve("classes"))
+        Files.write(output.resolve("Local.class"), unit("local/Local").bytes)
+        val jar = external.resolve("dependency.jar")
+        JarOutputStream(Files.newOutputStream(jar)).use {
+            it.putNextEntry(JarEntry("external/Peer.class"))
+            it.write(unit("external/Peer").bytes)
+            it.closeEntry()
+        }
+        Files.write(external.resolve("ignored.data"), byteArrayOf(1))
+        val layout = BytecodeConfig(
+            listOf(".", external.toString()),
+            GlobSet(listOf("**/classes"), emptyList()),
+            GlobSet(listOf("**/*.jar"), emptyList()),
+        )
+        val scan = config().project.scan
+        for (scope in ScanScope.entries) {
+            val result = BytecodeScanner().scan(project, layout, scan.copy(scope = scope))
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(if (scope == ScanScope.ALL_SOURCES) 2 else 1, result.units.size)
+            assertEquals(if (scope == ScanScope.PROJECT_ONLY) 1 else 2, result.origins.size)
+        }
+    }
+
+    @Test
+    fun scanOverridesReportIndividualChangesWithoutRewritingConfiguration() = withProject { root ->
+        val cfg = Files.writeString(root.resolve("config.yml"), yaml())
+        val output = Files.createDirectories(root.resolve("build/classes/java/main"))
+        Files.write(output.resolve("Owner.class"), unit("demo/Owner").bytes)
+        val scan = config().project.scan
+        val cases = listOf(
+            ScanOverrides(scope = ScanScope.entries.first { it != scan.scope }),
+            ScanOverrides(followSymlinks = !scan.followSymlinks),
+            ScanOverrides(maxClasses = 100),
+            ScanOverrides(maxJarBytes = 100000),
+            ScanOverrides(maxClassBytes = 100000),
+        )
+        for (override in cases) {
+            val result = ShamashAsmScanRunner().run(ScanOptions(root, configPath = cfg), RunOverrides(scan = override))
+            assertTrue(result.isSuccess, result.toString())
+            assertEquals(override, result.appliedOverrides?.scan)
+            assertEquals(yaml(), Files.readString(cfg))
+        }
+    }
+
+    private fun rule(evaluator: Rule, params: Map<String, Any?>): RuleDef = RuleDef(
+        evaluator.id.substringBefore('.'), evaluator.id.substringAfter('.'), null, true, FindingSeverity.ERROR, null, params,
+    )
+
+    private fun graph(names: List<String>, pairs: List<Pair<String, String>>): FactIndex {
+        val classes = names.map {
+            ClassFact(TypeRef.fromInternalName(it), Opcodes.ACC_PUBLIC, null, emptySet(), emptySet(), false, loc(it))
+        }
+        val edges = pairs.map { (a, b) ->
+            DependencyEdge(TypeRef.fromInternalName(a), TypeRef.fromInternalName(b), DependencyKind.METHOD_CALL, loc(a))
+        }
+        return FactIndex.empty().copy(classes = classes, edges = edges)
+    }
+
+    private fun loc(name: String) = SourceLocation(OriginKind.DIR_CLASS, "$name.class")
+
+    private fun unit(name: String, members: Boolean = false): BytecodeUnit {
+        val writer = ClassWriter(0)
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, name, null, "java/lang/Object", null)
+        if (members) {
+            for (member in listOf("first", "second")) {
+                writer.visitField(Opcodes.ACC_PUBLIC, member, "I", null, null).visitEnd()
+                writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, member, "()V", null, null).visitEnd()
+            }
+        }
+        writer.visitEnd()
+        return BytecodeUnit(writer.toByteArray(), loc(name), "$name.class")
+    }
+
+    private fun yaml(): String = requireNotNull(ProjectLayout::class.java.getResourceAsStream(ProjectLayout.STARTER_YML))
+        .reader().use { it.readText() }
+
+    private fun config() = requireNotNull(ConfigValidation.loadAndValidateV1(yaml().reader()).config)
 
     private fun withProject(action: (Path) -> Unit) {
-        val project = Files.createTempDirectory("shamash-boundary-matrix")
-        try {
-            action(project)
-        } finally {
-            project.toFile().deleteRecursively()
-        }
+        val root = Files.createTempDirectory("shamash-boundaries")
+        try { action(root) } finally { root.toFile().deleteRecursively() }
     }
 }
