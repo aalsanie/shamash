@@ -509,19 +509,31 @@ class AsmSemanticValidationBoundaryTest {
         val role = RoleDef(-1, null, Matcher.PackageRegex(".*"))
         val configured = base.copy(project = project, roles = mapOf("bad" to role))
         assertEquals(setOf("roles.bad.priority"), ConfigSemanticValidatorV1.validateSemantic(configured).map { it.path }.toSet())
-        val scoring = base.analysis.scoring.copy(
-            enabled = true,
-            godClass = base.analysis.scoring.godClass.copy(enabled = true, thresholds = ScoreThresholds(0.0, -1.0)),
-        )
+        val scoring =
+            base.analysis.scoring.copy(
+                enabled = true,
+                godClass =
+                    base.analysis.scoring.godClass
+                        .copy(enabled = true, thresholds = ScoreThresholds(0.0, -1.0)),
+            )
         val errors = ConfigSemanticValidatorV1.validateSemantic(base.copy(analysis = base.analysis.copy(scoring = scoring)))
         assertTrue(errors.any { it.path == "analysis.scoring.godClass.thresholds" && it.message.contains("thresholds must be >= 0") })
     }
 
     @Test
     fun providerFailureWithoutMessagePreservesExceptionTypeAndEmptyIdsAreIgnored() {
-        val failure = ConfigValidation.loadAndValidateV1(discoveryYaml().reader(), engineRuleIdsProvider = { throw IllegalStateException() })
+        val failure =
+            ConfigValidation.loadAndValidateV1(
+                discoveryYaml().reader(),
+                engineRuleIdsProvider = { throw IllegalStateException() },
+            )
         assertFalse(failure.ok)
-        assertTrue(failure.errors.single().message.contains("IllegalStateException"))
+        assertTrue(
+            failure.errors
+                .single()
+                .message
+                .contains("IllegalStateException"),
+        )
         val valid = validConfig()
         val ids = valid.rules.map { it.type + "." + it.name + ".fixture" }.toSet() + setOf(" ", "unrelated.rule")
         val covered = ConfigValidation.loadAndValidateV1(discoveryYaml().reader(), engineRuleIdsProvider = { ids })

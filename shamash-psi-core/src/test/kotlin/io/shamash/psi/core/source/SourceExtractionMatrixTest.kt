@@ -292,45 +292,51 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
     }
 
     fun testJavaInferredTypesAndKotlinImplicitInvocationsKeepRealTargets() {
-        val java = myFixture.configureByText(
-            "Owner.java",
-            "package matrix; class Peer {} class Owner { void run() { var local = new Peer(); } }",
-        )
+        val java =
+            myFixture.configureByText(
+                "Owner.java",
+                "package matrix; class Peer {} class Owner { void run() { var local = new Peer(); } }",
+            )
         val javaResult = extract(java)
         assertTrue(javaResult.references.any { (it.target as? SourceTarget.Internal)?.entity?.signature == "matrix.Peer" })
-        val kotlin = myFixture.configureByText(
-            "Owner.kt",
-            """
-            package matrix
-            class Invokable { operator fun invoke(): Int = 1 }
-            class Owner {
-                fun run(target: Invokable): Int {
-                    val first = target()
-                    val second = target.invoke()
-                    return first + second
+        val kotlin =
+            myFixture.configureByText(
+                "Owner.kt",
+                """
+                package matrix
+                class Invokable { operator fun invoke(): Int = 1 }
+                class Owner {
+                    fun run(target: Invokable): Int {
+                        val first = target()
+                        val second = target.invoke()
+                        return first + second
+                    }
                 }
-            }
-            """.trimIndent(),
-        )
+                """.trimIndent(),
+            )
         val result = extract(kotlin)
         assertTrue(result.entities.any { it.id.signature == "matrix.Invokable.invoke()" })
-        assertTrue(result.references.any {
-            it.kind == SourceDependencyKind.CALL &&
-                (it.target as? SourceTarget.Internal)?.entity?.signature == "matrix.Invokable.invoke()"
-        }, result.references.toString())
+        assertTrue(
+            result.references.any {
+                it.kind == SourceDependencyKind.CALL &&
+                    (it.target as? SourceTarget.Internal)?.entity?.signature == "matrix.Invokable.invoke()"
+            },
+            result.references.toString(),
+        )
     }
 
     fun testAnonymousAndIncompleteKotlinDeclarationsAreNotInvented() {
-        val file = myFixture.configureByText(
-            "Broken.kt",
-            """
-            package matrix
-            typealias Broken =
-            class Owner {
-                fun valid() { val anonymous = object { fun nested() {} } }
-            }
-            """.trimIndent(),
-        )
+        val file =
+            myFixture.configureByText(
+                "Broken.kt",
+                """
+                package matrix
+                typealias Broken =
+                class Owner {
+                    fun valid() { val anonymous = object { fun nested() {} } }
+                }
+                """.trimIndent(),
+            )
         val result = extract(file)
         assertTrue(result.entities.any { it.id.signature == "matrix.Owner.valid()" })
         assertTrue(result.entities.none { it.id.signature.contains("nested") || it.id.signature.contains("anonymous") })

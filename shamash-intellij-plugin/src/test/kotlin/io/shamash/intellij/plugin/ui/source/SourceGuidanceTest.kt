@@ -257,13 +257,14 @@ class SourceGuidanceTest {
 
     @Test
     fun completedWithoutGraphAndPartialAttemptDoNotInventSuccess() {
-        val previous = AnalysisSnapshot(
-            AnalysisRequest(1, 0, 0),
-            Completeness.COMPLETE,
-            AnalysisCoverage(1, 1),
-            IdeAnalysisCoordinator.SourcePresentation(),
-            emptyList(),
-        )
+        val previous =
+            AnalysisSnapshot(
+                AnalysisRequest(1, 0, 0),
+                Completeness.COMPLETE,
+                AnalysisCoverage(1, 1),
+                IdeAnalysisCoordinator.SourcePresentation(),
+                emptyList(),
+            )
         val complete = state(AnalysisPhase.COMPLETED).copy(visibleResult = previous, resultRelation = ResultRelation.CURRENT)
         assertEquals("Source analysis complete", SourceGuidance.status(complete))
         assertEquals("Source analysis complete", SourceGuidance.status(complete.copy(visibleResult = previous.copy(payload = null))))

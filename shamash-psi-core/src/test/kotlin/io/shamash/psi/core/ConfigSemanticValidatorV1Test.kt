@@ -419,12 +419,16 @@ class ConfigSemanticValidatorV1Test {
         val unrelated = setOf(RuleKey("other", "bannedSuffixes", null), RuleKey("naming", "other", "service"))
         val errors = ConfigSemanticValidatorV1.validateSemantic(base, unrelated)
         assertTrue(errors.single().message.contains("not implemented"))
-        val invalid = base.copy(
-            roles = mapOf("service" to role.copy(priority = -1)),
-            rules = listOf(rule.copy(type = " "), rule.copy(name = " "), rule.copy(roles = listOf(" "))),
-        )
+        val invalid =
+            base.copy(
+                roles = mapOf("service" to role.copy(priority = -1)),
+                rules = listOf(rule.copy(type = " "), rule.copy(name = " "), rule.copy(roles = listOf(" "))),
+            )
         val paths = ConfigSemanticValidatorV1.validateSemantic(invalid, unrelated).map { it.path }.toSet()
-        assertTrue(setOf("roles.service.priority", "rules[0].type", "rules[1].name", "rules[2].roles[0]").all { it in paths }, paths.toString())
+        assertTrue(
+            setOf("roles.service.priority", "rules[0].type", "rules[1].name", "rules[2].roles[0]").all { it in paths },
+            paths.toString(),
+        )
     }
 
     private fun minimalConfig(

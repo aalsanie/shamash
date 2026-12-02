@@ -804,9 +804,14 @@ class SourceOwnerScopeContractTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
         val file = myFixture.configureByText("Owner.java", "package matrix; class Owner { private int unused; }")
         val facts = FactExtractor.extractResult(file).facts
         val evaluator = DeadcodeUnusedPrivateMembersRule()
-        val disabled = rule("deadcode", "unusedPrivateMembers", mapOf(
-            "check" to mapOf("fields" to false, "methods" to false, "classes" to false),
-        ))
+        val disabled =
+            rule(
+                "deadcode",
+                "unusedPrivateMembers",
+                mapOf(
+                    "check" to mapOf("fields" to false, "methods" to false, "classes" to false),
+                ),
+            )
         assertTrue(evaluator.evaluate(file, facts, disabled, config()).isEmpty())
         for (check in listOf("fields", mapOf(null to true), mapOf("fields" to "invalid"))) {
             assertFailsWith<ParamError> {

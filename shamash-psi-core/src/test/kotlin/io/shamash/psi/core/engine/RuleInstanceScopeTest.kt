@@ -234,44 +234,58 @@ class RuleInstanceScopeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuild
         val file = myFixture.configureByText("Sample.java", "package example; class Sample {}")
         val path = file.virtualFile.path.replace('\\', '/')
         val severity = io.shamash.artifacts.contract.FindingSeverity.ERROR
-        val finding = io.shamash.artifacts.contract.Finding("fixture.original", "no owner", "", severity)
+        val finding =
+            io.shamash.artifacts.contract
+                .Finding("fixture.original", "no owner", "", severity)
         val same = finding.copy(ruleId = "fixture.test", filePath = path)
         val named = finding.copy(message = "named", classFqn = "example.Sample")
         val member = named.copy(message = "member", memberName = "work")
-        val evaluator = object : EngineRule {
-            override val id = "fixture.test"
-            override fun evaluate(
-                file: com.intellij.psi.PsiFile,
-                facts: io.shamash.psi.core.facts.model.v1.FactsIndex,
-                rule: RuleDef,
-                config: ShamashPsiConfigV1,
-            ): List<io.shamash.artifacts.contract.Finding> = listOf(member, same, named, finding, member)
-        }
+        val evaluator =
+            object : EngineRule {
+                override val id = "fixture.test"
+
+                override fun evaluate(
+                    file: com.intellij.psi.PsiFile,
+                    facts: io.shamash.psi.core.facts.model.v1.FactsIndex,
+                    rule: RuleDef,
+                    config: ShamashPsiConfigV1,
+                ): List<io.shamash.artifacts.contract.Finding> = listOf(member, same, named, finding, member)
+            }
         val engine = ShamashPsiEngine { id -> evaluator.takeIf { it.id == id } }
         val definition = RuleDef("fixture", "test", null, true, Severity.ERROR, null, emptyMap())
-        val result = engine.analyzeFileResult(file, config().copy(roles = emptyMap(), rules = listOf(definition), shamashExceptions = emptyList()))
+        val result =
+            engine.analyzeFileResult(
+                file,
+                config().copy(roles = emptyMap(), rules = listOf(definition), shamashExceptions = emptyList()),
+            )
         assertTrue(result.errors.isEmpty(), result.errors.toString())
-        assertEquals(listOf(same, named.copy(ruleId = evaluator.id, filePath = path), member.copy(ruleId = evaluator.id, filePath = path)), result.findings)
+        assertEquals(
+            listOf(same, named.copy(ruleId = evaluator.id, filePath = path), member.copy(ruleId = evaluator.id, filePath = path)),
+            result.findings,
+        )
     }
 
     fun testEngineOrdersDistinctErrorsFromUnknownAndCrashingRules() {
         val file = myFixture.configureByText("Sample.java", "package example; class Sample {}")
         val definition = RuleDef("fixture", "test", null, true, Severity.ERROR, null, emptyMap())
-        val evaluator = object : EngineRule {
-            override val id = "fixture.test"
-            override fun evaluate(
-                file: com.intellij.psi.PsiFile,
-                facts: io.shamash.psi.core.facts.model.v1.FactsIndex,
-                rule: RuleDef,
-                config: ShamashPsiConfigV1,
-            ): List<io.shamash.artifacts.contract.Finding> = throw IllegalStateException()
-        }
-        val cfg = config().copy(
-            roles = emptyMap(),
-            shamashExceptions = emptyList(),
-            project = config().project.copy(validation = config().project.validation.copy(unknownRule = UnknownRulePolicyV1.ERROR)),
-            rules = listOf(definition.copy(name = "unknown"), definition, definition.copy(name = "another"), definition),
-        )
+        val evaluator =
+            object : EngineRule {
+                override val id = "fixture.test"
+
+                override fun evaluate(
+                    file: com.intellij.psi.PsiFile,
+                    facts: io.shamash.psi.core.facts.model.v1.FactsIndex,
+                    rule: RuleDef,
+                    config: ShamashPsiConfigV1,
+                ): List<io.shamash.artifacts.contract.Finding> = throw IllegalStateException()
+            }
+        val cfg =
+            config().copy(
+                roles = emptyMap(),
+                shamashExceptions = emptyList(),
+                project = config().project.copy(validation = config().project.validation.copy(unknownRule = UnknownRulePolicyV1.ERROR)),
+                rules = listOf(definition.copy(name = "unknown"), definition, definition.copy(name = "another"), definition),
+            )
         val result = ShamashPsiEngine { id -> evaluator.takeIf { it.id == id } }.analyzeFileResult(file, cfg)
         assertTrue(result.findings.isEmpty())
         assertEquals(listOf("rule:crash", "rule:unknown", "rule:unknown"), result.errors.map { it.phase })

@@ -263,17 +263,19 @@ class AsmSparseAnalysisTest {
 
     @Test
     fun independentCyclesAndDanglingOriginsRetainStableGraphAndRawCounts() {
-        val facts = FactIndex.empty().copy(
-            classes = listOf(cls("a/A"), cls("b/B"), cls("c/C"), cls("d/D"), cls("e/E")),
-            edges = listOf(
-                edge("a/A", "b/B").copy(detail = "second"),
-                edge("a/A", "b/B").copy(detail = "first"),
-                edge("b/B", "a/A"),
-                edge("c/C", "d/D"),
-                edge("d/D", "c/C"),
-                edge("outside/Unknown", "a/A"),
-            ),
-        )
+        val facts =
+            FactIndex.empty().copy(
+                classes = listOf(cls("a/A"), cls("b/B"), cls("c/C"), cls("d/D"), cls("e/E")),
+                edges =
+                    listOf(
+                        edge("a/A", "b/B").copy(detail = "second"),
+                        edge("a/A", "b/B").copy(detail = "first"),
+                        edge("b/B", "a/A"),
+                        edge("c/C", "d/D"),
+                        edge("d/D", "c/C"),
+                        edge("outside/Unknown", "a/A"),
+                    ),
+            )
         val first = AsmAnalysisPipeline.run(facts, config())
         val second = AsmAnalysisPipeline.run(facts.copy(edges = facts.edges.reversed(), classes = facts.classes.reversed()), config())
         assertEquals(first, second)

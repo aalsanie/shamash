@@ -988,7 +988,10 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
             val panel = ShamashSourcePanel(project)
             try {
                 val graph = sampleGraph(5)
-                val large = graph.cycles.first().copy(members = graph.entities.take(6).map { SourcePackageId(it.id.moduleId, it.packageName) })
+                val large =
+                    graph.cycles.first().copy(
+                        members = graph.entities.take(6).map { SourcePackageId(it.id.moduleId, it.packageName) },
+                    )
                 val expanded = graph.copy(cycles = listOf(large) + graph.cycles.drop(1))
                 panel.render(presentation(expanded))
                 panel.tabs.selectedIndex = 1
