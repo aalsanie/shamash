@@ -430,6 +430,8 @@ class FactExtractionFailureTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
             val engine = io.shamash.psi.core.engine.ShamashPsiEngine()
             var cancel = false
             val file = object : PsiFile by backing {
+                override fun getModificationStamp(): Long = backing.modificationStamp + 1
+
                 override fun accept(visitor: PsiElementVisitor) {
                     if (cancel) throw ProcessCanceledException()
                     throw IllegalStateException("unavailable traversal")

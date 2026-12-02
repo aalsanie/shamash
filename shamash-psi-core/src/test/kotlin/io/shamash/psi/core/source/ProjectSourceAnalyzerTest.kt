@@ -496,6 +496,54 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         assertTrue(recovered.entities.any { it.id.signature == "demo.Owner" })
     }
 
+    fun testChainedAliasesResolveToRealClassRatherThanAliasEntity() {
+        java("Peer.java", "package demo; public class Peer {}")
+        kotlin("Aliases.kt", "package demo\ntypealias First = Peer\ntypealias Second = First")
+        kotlin("AliasOwner.kt", "package demo\nclass AliasOwner { val value: Second? = null }")
+        val snapshot = analyze()
+        val references = snapshot.references.filter { it.from.signature == "demo.AliasOwner.value" }
+        assertTrue(
+            references.any { (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Peer" },
+            references.toString(),
+        )
+        assertTrue(references.none {
+            val target = (it.target as? SourceTarget.Internal)?.entity?.signature
+            target == "demo.First" || target == "demo.Second"
+        })
+    }
+
+    fun testUnresolvedAliasReportsMissingTargetInsteadOfResolvedDependency() {
+        kotlin("Aliases.kt", "package demo\ntypealias Alias = UnavailableTarget")
+        kotlin("Owner.kt", "package demo\nclass Owner { val value: Alias? = null }")
+        val snapshot = analyze()
+        assertFalse(snapshot.complete)
+        assertTrue(snapshot.references.any {
+            it.target is SourceTarget.Unresolved && it.target.name.contains("UnavailableTarget")
+        }, snapshot.references.toString())
+        assertTrue(snapshot.references.none {
+            it.from.signature == "demo.Owner.value" &&
+                (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Alias"
+        })
+        assertTrue(snapshot.diagnostics.any { it.phase == "resolve" })
+    }
+
+    fun testKotlinExternalScopeUsesQualifiedDeclarationNames() {
+        val file = kotlin(
+            "Owner.kt",
+            """
+            package demo
+            class Peer { val count = 1; fun work() {} }
+            class Owner { fun run(peer: Peer) { peer.work(); val n = peer.count } }
+            """.trimIndent(),
+        )
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val location = SourceDependencyExtractor.SourceLocation("fixture", "file:///src", file.virtualFile.url)
+        val result = SourceDependencyExtractor { null }.extract(file, location)
+        assertTrue(result.references.none { it.target is SourceTarget.Internal })
+        assertTrue(result.references.any { it.target == SourceTarget.External("demo.Peer") }, result.references.toString())
+        assertTrue(result.references.any { it.target == SourceTarget.External("demo.Peer.work") }, result.references.toString())
+    }
+
     private fun analyze(
         profile: SourceAnalysisProfile = SourceAnalysisProfile(),
         beforeGraphAssembly: () -> Unit = {},
