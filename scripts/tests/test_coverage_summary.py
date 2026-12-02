@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -39,6 +41,27 @@ class CoverageSummaryTest(unittest.TestCase):
         ET.SubElement(root, "counter", type="LINE", covered=str(count * 8 + int(mismatch)), missed=str(count * 2))
         ET.SubElement(root, "counter", type="BRANCH", covered=str(count * 3), missed=str(count))
         ET.ElementTree(root).write(self.report, encoding="unicode")
+
+    def test_cli_help_renders_literal_percent(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "coverage-summary.py"), "--help"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("90% line and branch coverage", result.stdout)
+
+    def test_cli_writes_summary_and_enforces_threshold(self):
+        self.write_report()
+        output = self.report.with_name("summary.json")
+        command = [
+            sys.executable, str(SCRIPTS / "coverage-summary.py"),
+            str(self.report), "--output", str(output),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertTrue(output.is_file())
+        self.assertIn("TOTAL", result.stdout)
+        result = subprocess.run([*command, "--enforce"], capture_output=True, text=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("TOTAL: line coverage must exceed 90%", result.stderr)
 
     def test_reports_all_modules_and_merged_totals(self):
         self.write_report()

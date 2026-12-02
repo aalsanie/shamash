@@ -125,7 +125,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Validate and summarize merged Kover line and branch coverage")
     parser.add_argument("xml", type=Path, help="Merged JaCoCo-compatible Kover XML report")
     parser.add_argument("--output", required=True, type=Path, help="Summary JSON artifact")
-    parser.add_argument("--enforce", action="store_true", help="Require over 90% line and branch coverage in every module and overall")
+    parser.add_argument("--enforce", action="store_true", help="Require over 90%% line and branch coverage in every module and overall")
     args = parser.parse_args()
 
     report = coverage_report(args.xml)
