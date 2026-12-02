@@ -369,6 +369,19 @@ class SourceUiModelTest {
         assertEquals("2 packages · 1 declarations", model.summary(SourceSelection.Module("module")))
     }
 
+    @Test
+    fun packageWithoutDeclarationMetadataRemainsSearchableByPackageName() {
+        val original = graph(listOf("alpha", "beta"), listOf(0 to 1))
+        val model = SourceUiModel(original.copy(entities = original.entities.filter { it.packageName == "alpha" }))
+        assertEquals(listOf(a, b), model.filteredPackages("module", ""))
+        assertEquals(listOf(b), model.filteredPackages("module", "beta"))
+        assertEquals(listOf(a), model.filteredPackages("module", "T0"))
+        assertTrue(model.filteredPackages("module", "T1").isEmpty())
+        assertTrue(model.filteredEntities(b, "T1").isEmpty())
+        assertTrue(model.filteredEntities(b, "unmatched").isEmpty())
+        assertTrue(model.filteredEntities(b, "beta").isEmpty())
+    }
+
     private fun graph(
         packages: List<String>,
         arcs: List<Pair<Int, Int>>,

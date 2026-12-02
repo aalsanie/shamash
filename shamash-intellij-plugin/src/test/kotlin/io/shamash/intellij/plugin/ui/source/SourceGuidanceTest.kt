@@ -56,6 +56,13 @@ class SourceGuidanceTest {
     }
 
     @Test
+    fun unavailableWithoutCoverageDoesNotInventAnExclusionReason() {
+        val unavailable = state(AnalysisPhase.UNAVAILABLE)
+        assertEquals("Source analysis is unavailable for this project", SourceGuidance.status(unavailable))
+        assertEquals("", SourceGuidance.detailStatus(unavailable))
+    }
+
+    @Test
     fun unavailableNoSourceDoesNotClaimCleanArchitecture() {
         val s =
             state(AnalysisPhase.UNAVAILABLE).copy(
