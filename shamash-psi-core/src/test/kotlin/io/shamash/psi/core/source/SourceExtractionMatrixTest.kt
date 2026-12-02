@@ -252,35 +252,40 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
     }
 
     fun testSelfTypesAndLocalMemberDeclarationsDoNotCreateSpuriousEntities() {
-        val file = myFixture.configureByText(
-            "Owner.java",
-            """
-            package matrix;
-            class Peer {}
-            class Owner {
-                { Owner instance = this; }
-                void work() {
-                    class Local { Peer field; Peer method() { return field; } }
-                    Local local = new Local();
-                    local.method();
-                    local.field = new Peer();
+        val file =
+            myFixture.configureByText(
+                "Owner.java",
+                """
+                package matrix;
+                class Peer {}
+                class Owner {
+                    { Owner instance = this; }
+                    void work() {
+                        class Local { Peer field; Peer method() { return field; } }
+                        Local local = new Local();
+                        local.method();
+                        local.field = new Peer();
+                    }
                 }
-            }
-            """.trimIndent(),
-        )
+                """.trimIndent(),
+            )
         val result = extract(file)
         assertTrue(result.entities.none { it.id.signature.contains("Local") }, result.entities.toString())
         assertTrue(result.references.none { it.target == SourceTarget.Internal(it.from) }, result.references.toString())
-        assertTrue(result.references.any {
-            (it.target as? SourceTarget.Internal)?.entity?.signature == "matrix.Peer"
-        }, result.references.toString())
+        assertTrue(
+            result.references.any {
+                (it.target as? SourceTarget.Internal)?.entity?.signature == "matrix.Peer"
+            },
+            result.references.toString(),
+        )
     }
 
     fun testPackageAndImportReferencesAreNotAttributedToDeclarations() {
-        val file = myFixture.configureByText(
-            "package-info.java",
-            "@Deprecated package matrix; import java.lang.Deprecated;",
-        )
+        val file =
+            myFixture.configureByText(
+                "package-info.java",
+                "@Deprecated package matrix; import java.lang.Deprecated;",
+            )
         val result = extract(file)
         assertTrue(result.entities.isEmpty(), result.entities.toString())
         assertTrue(result.references.isEmpty(), result.references.toString())

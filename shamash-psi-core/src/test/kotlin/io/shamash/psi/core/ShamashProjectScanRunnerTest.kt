@@ -196,24 +196,41 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
             rules: []
             exceptions: []
             """.trimIndent()
-        val first = io.shamash.psi.core.engine.EngineError("a", "facts", "missing source")
-        val second = io.shamash.psi.core.engine.EngineError("b", "rule", "failed", "java.lang.IllegalStateException", "fixture.rule")
-        val finding = io.shamash.artifacts.contract.Finding(
-            "fixture.rule", "observed", "ScanA.java", io.shamash.artifacts.contract.FindingSeverity.WARNING,
-        )
-        val runner = ShamashProjectScanRunner(
-            analyzeFile = { file, _ ->
-                if (file.name == "ScanA.java") {
-                    io.shamash.psi.core.engine.EngineResult(listOf(finding), listOf(second, first, first))
-                } else {
-                    io.shamash.psi.core.engine.EngineResult(emptyList(), listOf(second))
-                }
-            },
-            exportService = io.shamash.export.service.ShamashReportExportService(),
-        )
-        val result = runner.scanProject(
-            project, yaml.reader(), ShamashScanOptions.ide("test"), EmptyProgressIndicator(),
-        )
+        val first =
+            io.shamash.psi.core.engine
+                .EngineError("a", "facts", "missing source")
+        val second =
+            io.shamash.psi.core.engine
+                .EngineError("b", "rule", "failed", "java.lang.IllegalStateException", "fixture.rule")
+        val finding =
+            io.shamash.artifacts.contract.Finding(
+                "fixture.rule",
+                "observed",
+                "ScanA.java",
+                io.shamash.artifacts.contract.FindingSeverity.WARNING,
+            )
+        val runner =
+            ShamashProjectScanRunner(
+                analyzeFile = { file, _ ->
+                    if (file.name == "ScanA.java") {
+                        io.shamash.psi.core.engine
+                            .EngineResult(listOf(finding), listOf(second, first, first))
+                    } else {
+                        io.shamash.psi.core.engine
+                            .EngineResult(emptyList(), listOf(second))
+                    }
+                },
+                exportService =
+                    io.shamash.export.service
+                        .ShamashReportExportService(),
+            )
+        val result =
+            runner.scanProject(
+                project,
+                yaml.reader(),
+                ShamashScanOptions.ide("test"),
+                EmptyProgressIndicator(),
+            )
         assertFalse(result.isComplete)
         assertEquals(listOf(first, second), result.engineErrors)
         assertEquals(listOf(finding), result.findings)
@@ -225,17 +242,26 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     fun testProjectBaseFallbackUsesProjectFileThenContentRoot() {
         val backing = project
         val marker = myFixture.addFileToProject("fallback/marker.txt", "fixture").virtualFile
-        val method = ShamashProjectScanRunner::class.java.getDeclaredMethod(
-            "resolveProjectBasePath", com.intellij.openapi.project.Project::class.java,
-        ).apply { isAccessible = true }
+        val method =
+            ShamashProjectScanRunner::class.java
+                .getDeclaredMethod(
+                    "resolveProjectBasePath",
+                    com.intellij.openapi.project.Project::class.java,
+                ).apply { isAccessible = true }
+
         fun candidate(markerFile: com.intellij.openapi.vfs.VirtualFile?): com.intellij.openapi.project.Project =
             object : com.intellij.openapi.project.Project by backing {
                 override fun getBasePath(): String? = null
+
                 override fun getProjectFile(): com.intellij.openapi.vfs.VirtualFile? = markerFile
             }
         val runner = ShamashProjectScanRunner()
         assertEquals(marker.parent.toNioPath(), method.invoke(runner, candidate(marker)))
-        val root = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.first()
+        val root =
+            com.intellij.openapi.roots.ProjectRootManager
+                .getInstance(project)
+                .contentRoots
+                .first()
         assertEquals(root.toNioPath(), method.invoke(runner, candidate(null)))
     }
 }

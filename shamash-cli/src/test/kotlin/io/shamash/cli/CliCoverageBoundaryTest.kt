@@ -98,7 +98,6 @@ class CliCoverageBoundaryTest {
             assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
         }
 
-
     @Test
     fun explicitConfigAndBlankOverridesKeepDefaultScanSemantics() =
         withProject { project ->
@@ -112,21 +111,50 @@ class CliCoverageBoundaryTest {
             assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), source.toString()))
             val validated = CliTestProcess.run("validate", "--project", project.toString(), "--config", "custom.yml", "--registry", " ")
             assertEquals(0, validated.exitCode, validated.stderr + validated.stdout)
-            val scan = CliTestProcess.run(
-                "scan", "--project", project.toString(), "--config", "custom.yml",
-                "--scope", " ", "--follow-symlinks", " ", "--registry", "default",
-                "--export-facts", "--facts-format", " ", "--verbose", "--fail-on", "NONE",
-            )
+            val scan =
+                CliTestProcess.run(
+                    "scan",
+                    "--project",
+                    project.toString(),
+                    "--config",
+                    "custom.yml",
+                    "--scope",
+                    " ",
+                    "--follow-symlinks",
+                    " ",
+                    "--registry",
+                    "default",
+                    "--export-facts",
+                    "--facts-format",
+                    " ",
+                    "--verbose",
+                    "--fail-on",
+                    "NONE",
+                )
             assertEquals(0, scan.exitCode, scan.stderr + scan.stdout)
             assertFalse(scan.stdout.contains("Overrides   :"), scan.stdout)
             assertTrue(Files.isRegularFile(project.resolve(".shamash/out/asm/facts.jsonl.gz")))
             assertEquals(original, Files.readString(config))
-            val explicit = CliTestProcess.run(
-                "scan", "--project", project.toString(), "--config", "custom.yml",
-                "--scope", "PROJECT_ONLY", "--follow-symlinks", "false",
-                "--max-classes", "100", "--export-facts", "--facts-format", "JSONL.GZ", "--verbose",
-                "--fail-on", "NONE",
-            )
+            val explicit =
+                CliTestProcess.run(
+                    "scan",
+                    "--project",
+                    project.toString(),
+                    "--config",
+                    "custom.yml",
+                    "--scope",
+                    "PROJECT_ONLY",
+                    "--follow-symlinks",
+                    "false",
+                    "--max-classes",
+                    "100",
+                    "--export-facts",
+                    "--facts-format",
+                    "JSONL.GZ",
+                    "--verbose",
+                    "--fail-on",
+                    "NONE",
+                )
             assertEquals(0, explicit.exitCode, explicit.stderr + explicit.stdout)
             assertTrue(explicit.stdout.contains("Overrides   :"), explicit.stdout)
             assertEquals(original, Files.readString(config))

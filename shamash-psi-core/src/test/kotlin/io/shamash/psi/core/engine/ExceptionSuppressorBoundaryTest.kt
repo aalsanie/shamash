@@ -146,14 +146,15 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
         val file = myFixture.addFileToProject("demo/Owner.java", "package demo; class Owner {}")
         val index = ProjectRoleIndexSnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap())
         val finding = Finding("fixture.rule", "finding", file.virtualFile.path, FindingSeverity.ERROR)
-        val matchers = listOf(
-            emptyMatch().copy(packageRegex = ".*"),
-            emptyMatch().copy(classNameRegex = ".*"),
-            emptyMatch().copy(methodNameRegex = ".*"),
-            emptyMatch().copy(fieldNameRegex = ".*"),
-            emptyMatch().copy(role = "service"),
-            emptyMatch().copy(hasAnnotation = "demo.Mark"),
-        )
+        val matchers =
+            listOf(
+                emptyMatch().copy(packageRegex = ".*"),
+                emptyMatch().copy(classNameRegex = ".*"),
+                emptyMatch().copy(methodNameRegex = ".*"),
+                emptyMatch().copy(fieldNameRegex = ".*"),
+                emptyMatch().copy(role = "service"),
+                emptyMatch().copy(hasAnnotation = "demo.Mark"),
+            )
         for (match in matchers) {
             val exception = ShamashException("reviewed", "intentional", null, match, listOf(finding.ruleId))
             assertEquals(listOf(finding), ExceptionSuppressor.apply(listOf(finding), config(listOf(exception)), index, file))
@@ -161,26 +162,32 @@ class ExceptionSuppressorBoundaryTest : CodeInsightFixtureTestCase<EmptyModuleFi
     }
 
     fun testMemberAnnotationLookupDoesNotDependOnClassAnnotationIndex() {
-        val file = myFixture.addFileToProject(
-            "demo/Annotated.java",
-            """
-            package demo;
-            @interface Mark {}
-            @interface Other {}
-            class Annotated {
-                @Other @Mark int field;
-                @Other void method() {}
-            }
-            """.trimIndent(),
-        )
+        val file =
+            myFixture.addFileToProject(
+                "demo/Annotated.java",
+                """
+                package demo;
+                @interface Mark {}
+                @interface Other {}
+                class Annotated {
+                    @Other @Mark int field;
+                    @Other void method() {}
+                }
+                """.trimIndent(),
+            )
         val index = ProjectRoleIndexSnapshot(emptyMap(), emptyMap(), emptyMap(), emptyMap())
         val finding = Finding("fixture.rule", "finding", file.virtualFile.path, FindingSeverity.ERROR, "demo.Annotated")
         val field = finding.copy(memberName = "field")
         val method = finding.copy(memberName = "method")
         val unknown = finding.copy(memberName = "absent")
-        val exception = ShamashException(
-            "reviewed", "intentional", null, emptyMatch().copy(hasAnnotation = "demo.Mark"), listOf(finding.ruleId),
-        )
+        val exception =
+            ShamashException(
+                "reviewed",
+                "intentional",
+                null,
+                emptyMatch().copy(hasAnnotation = "demo.Mark"),
+                listOf(finding.ruleId),
+            )
         assertEquals(
             listOf(finding, method, unknown),
             ExceptionSuppressor.apply(listOf(finding, field, method, unknown), config(listOf(exception)), index, file),

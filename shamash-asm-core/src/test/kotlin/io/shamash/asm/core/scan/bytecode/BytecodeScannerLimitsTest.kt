@@ -374,11 +374,13 @@ class BytecodeScannerLimitsTest {
     fun `module descriptors in separate outputs are not duplicate logical classes`() {
         withProject { project ->
             fun descriptor(name: String): ByteArray =
-                org.objectweb.asm.ClassWriter(0).apply {
-                    visit(org.objectweb.asm.Opcodes.V17, org.objectweb.asm.Opcodes.ACC_MODULE, "module-info", null, null, null)
-                    visitModule(name, 0, null).visitEnd()
-                    visitEnd()
-                }.toByteArray()
+                org.objectweb.asm
+                    .ClassWriter(0)
+                    .apply {
+                        visit(org.objectweb.asm.Opcodes.V17, org.objectweb.asm.Opcodes.ACC_MODULE, "module-info", null, null, null)
+                        visitModule(name, 0, null).visitEnd()
+                        visitEnd()
+                    }.toByteArray()
 
             write(project, "build/classes/one/module-info.class", descriptor("one"))
             jar(project, "lib/two.jar", "module-info.class" to descriptor("two"))
