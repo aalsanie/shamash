@@ -890,7 +890,9 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                 val summary =
                     descendants(panel.explore).filterIsInstance<JButton>().single { it.text == "About selection" }
                 assertFalse(summary.isEnabled)
-                panel.explore.relationList.actionMap.get("backToTree").actionPerformed(null)
+                panel.explore.relationList.actionMap
+                    .get("backToTree")
+                    .actionPerformed(null)
             } finally {
                 Disposer.dispose(panel)
             }

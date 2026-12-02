@@ -222,7 +222,9 @@ class KotlinFactOwnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder
     }
 
     fun testUnresolvedKotlinCallOwnerFallbackDoesNotInventClassNames() {
-        val factory = org.jetbrains.kotlin.psi.KtPsiFactory(project)
+        val factory =
+            org.jetbrains.kotlin.psi
+                .KtPsiFactory(project)
         val resolver = io.shamash.psi.core.facts.kotlin.KotlinAnalysisCallOwnerResolver
         val expressions =
             listOf(

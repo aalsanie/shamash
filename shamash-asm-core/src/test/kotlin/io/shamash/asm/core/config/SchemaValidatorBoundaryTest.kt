@@ -45,13 +45,15 @@ class SchemaValidatorBoundaryTest {
         val numericKeys = mapOf("version" to 1, 17 to true)
         val stringKeys = mapOf("version" to 1, "17" to true)
         assertEquals(SchemaValidatorNetworkNt.validate(stringKeys), SchemaValidatorNetworkNt.validate(numericKeys))
-        val scalar = object {
-            override fun toString(): String = "not a configuration"
-        }
+        val scalar =
+            object {
+                override fun toString(): String = "not a configuration"
+            }
         assertEquals(SchemaValidatorNetworkNt.validate("not a configuration"), SchemaValidatorNetworkNt.validate(scalar))
-        val failingKey = object {
-            override fun toString(): String = throw IllegalStateException()
-        }
+        val failingKey =
+            object {
+                override fun toString(): String = throw IllegalStateException()
+            }
         val error = SchemaValidatorNetworkNt.validate(mapOf(failingKey to "value")).single()
         assertEquals(ValidationSeverity.ERROR, error.severity)
         assertTrue(error.message.contains("IllegalStateException"), error.message)
@@ -65,9 +67,10 @@ class SchemaValidatorBoundaryTest {
             SchemaValidatorNetworkNt.cancelCheck = {
                 if (++calls == 2) throw IllegalStateException("cancel before validation")
             }
-            val failure = assertFailsWith<IllegalStateException> {
-                SchemaValidatorNetworkNt.validate(mapOf("version" to 1))
-            }
+            val failure =
+                assertFailsWith<IllegalStateException> {
+                    SchemaValidatorNetworkNt.validate(mapOf("version" to 1))
+                }
             assertEquals("cancel before validation", failure.message)
             assertEquals(2, calls)
         } finally {

@@ -129,10 +129,11 @@ class SourceExtractionMatrixTest : CodeInsightFixtureTestCase<EmptyModuleFixture
             )
         val extractor = SourceDependencyExtractor { location(file) }
         val declarations =
-            com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(
-                file,
-                org.jetbrains.kotlin.psi.KtNamedDeclaration::class.java,
-            ).filter { it.name in setOf("Owner", "value", "work", "input", "Alias") }
+            com.intellij.psi.util.PsiTreeUtil
+                .findChildrenOfType(
+                    file,
+                    org.jetbrains.kotlin.psi.KtNamedDeclaration::class.java,
+                ).filter { it.name in setOf("Owner", "value", "work", "input", "Alias") }
         assertEquals(5, declarations.size)
         for (declaration in declarations) {
             val identifier = requireNotNull(declaration.nameIdentifier)

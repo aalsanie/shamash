@@ -158,7 +158,8 @@ class CliFailureMatrixTest {
             val cfg = init(project)
             compileClass(project)
             val yaml =
-                Files.readString(cfg)
+                Files
+                    .readString(cfg)
                     .replace("export: { enabled: true", "export: { enabled: false")
                     .replace("graphs: { enabled: true", "graphs: { enabled: false")
                     .replace("hotspots: { enabled: true", "hotspots: { enabled: false")
