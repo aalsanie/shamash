@@ -25,7 +25,10 @@ class KotlinCallOwnerCompatibilityTest {
         return ownerFromSymbol.invoke(resolver, symbol) as String?
     }
 
-    private fun callInfoMember(info: Any, name: String): Any? = invokeNoArg.invoke(resolver, info, name)
+    private fun callInfoMember(
+        info: Any,
+        name: String,
+    ): Any? = invokeNoArg.invoke(resolver, info, name)
 
     @Test
     fun readsCompatibleCallInfoMembersAndResolvesTheirSymbols() {

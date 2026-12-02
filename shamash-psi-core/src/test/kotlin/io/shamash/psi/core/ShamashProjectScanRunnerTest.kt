@@ -24,8 +24,16 @@ class ShamashProjectScanRunnerTest : CodeInsightFixtureTestCase<EmptyModuleFixtu
     fun testConstructorDefaultsPreserveInvalidConfigurationHandling() {
         val runners =
             listOf(
-                ShamashProjectScanRunner(engine = io.shamash.psi.core.engine.ShamashPsiEngine()),
-                ShamashProjectScanRunner(exportService = io.shamash.export.service.ShamashReportExportService()),
+                ShamashProjectScanRunner(
+                    engine =
+                        io.shamash.psi.core.engine
+                            .ShamashPsiEngine(),
+                ),
+                ShamashProjectScanRunner(
+                    exportService =
+                        io.shamash.export.service
+                            .ShamashReportExportService(),
+                ),
             )
         for (runner in runners) {
             val result =
