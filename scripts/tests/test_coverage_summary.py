@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -40,6 +42,27 @@ class CoverageSummaryTest(unittest.TestCase):
         ET.SubElement(root, "counter", type="BRANCH", covered=str(count * 3), missed=str(count))
         ET.ElementTree(root).write(self.report, encoding="unicode")
 
+    def test_cli_help_renders_literal_percent(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "coverage-summary.py"), "--help"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("90% line and branch coverage", result.stdout)
+
+    def test_cli_writes_summary_and_enforces_threshold(self):
+        self.write_report()
+        output = self.report.with_name("summary.json")
+        command = [
+            sys.executable, str(SCRIPTS / "coverage-summary.py"),
+            str(self.report), "--output", str(output),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertTrue(output.is_file())
+        self.assertIn("TOTAL", result.stdout)
+        result = subprocess.run([*command, "--enforce"], capture_output=True, text=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("TOTAL: line coverage must exceed 90%", result.stderr)
+
     def test_reports_all_modules_and_merged_totals(self):
         self.write_report()
         result = coverage_summary.coverage_report(self.report)
@@ -48,6 +71,42 @@ class CoverageSummaryTest(unittest.TestCase):
         self.assertEqual(60, result["total"]["line"]["total"])
         self.assertEqual(80.0, result["total"]["line"]["percent"])
         self.assertEqual(75.0, result["total"]["branch"]["percent"])
+
+    def test_enforcement_rejects_exactly_ninety_percent_even_when_rounded_values_match(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            item["line"] = {"covered": 9000, "missed": 1000, "total": 10000, "percent": 90.0}
+            item["branch"] = {"covered": 90001, "missed": 9999, "total": 100000, "percent": 90.0}
+        with self.assertRaisesRegex(ValueError, r"TOTAL: line coverage must exceed 90%"):
+            coverage_summary.enforce_coverage(report)
+
+    def test_enforcement_checks_each_metric_and_module(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            for metric in ("line", "branch"):
+                item[metric] = {"covered": 91, "missed": 9, "total": 100, "percent": 91.0}
+        coverage_summary.enforce_coverage(report)
+        report["modules"]["shamash-psi-core"]["branch"] = {
+            "covered": 90, "missed": 10, "total": 100, "percent": 90.0,
+        }
+        with self.assertRaisesRegex(ValueError, "shamash-psi-core: branch coverage"):
+            coverage_summary.enforce_coverage(report)
+        report["modules"]["shamash-psi-core"]["branch"] = {
+            "covered": 91, "missed": 9, "total": 100, "percent": 91.0,
+        }
+        report["total"]["line"] = {"covered": 89, "missed": 11, "total": 100, "percent": 89.0}
+        with self.assertRaisesRegex(ValueError, "TOTAL: line coverage"):
+            coverage_summary.enforce_coverage(report)
+
+    def test_enforcement_accepts_unrounded_values_strictly_above_threshold(self):
+        self.write_report()
+        report = coverage_summary.coverage_report(self.report)
+        for item in [*report["modules"].values(), report["total"]]:
+            for metric in ("line", "branch"):
+                item[metric] = {"covered": 90001, "missed": 9999, "total": 100000, "percent": 90.0}
+        coverage_summary.enforce_coverage(report)
 
     def test_missing_module_is_not_silently_ignored(self):
         self.write_report(missing="shamash-psi-core")

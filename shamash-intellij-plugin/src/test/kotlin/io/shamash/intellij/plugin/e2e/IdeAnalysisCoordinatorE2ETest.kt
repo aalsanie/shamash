@@ -924,6 +924,44 @@ class IdeAnalysisCoordinatorE2ETest : ShamashPluginE2eTestBase() {
         assertFalse(scope.affects(listOf(VFileContentChangeEvent(this, outside, 1L, 2L, false))))
     }
 
+    fun testBackendCancellationWithoutUserActionIsTerminal() {
+        val coordinator = IdeAnalysisCoordinator.getInstance(project)
+        val failures =
+            listOf(
+                com.intellij.openapi.progress
+                    .ProcessCanceledException(),
+                InterruptedException(),
+            )
+        for (failure in failures) {
+            val request = kotlin.test.assertNotNull(coordinator.analyze { _, _ -> throw failure })
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            awaitTerminal()
+            assertEquals(AnalysisPhase.CANCELLED, coordinator.state().phase)
+            assertTrue(coordinator.state().visibleResult?.request != request)
+            assertFalse(coordinator.graphStarted(request))
+        }
+    }
+
+    fun testBackendFailureWithoutMessageRetainsExceptionType() {
+        val coordinator = IdeAnalysisCoordinator.getInstance(project)
+        kotlin.test.assertNotNull(coordinator.analyze { _, _ -> throw IllegalStateException() })
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        awaitTerminal()
+        assertEquals(AnalysisPhase.FAILED, coordinator.state().phase)
+        assertTrue(coordinator.state().diagnostics.any { it.contains("IllegalStateException") })
+    }
+
+    fun testAlreadyDisposedSubscriptionOwnerIsIgnored() {
+        val coordinator = IdeAnalysisCoordinator.getInstance(project)
+        val owner = Disposer.newDisposable()
+        Disposer.dispose(owner)
+        val delivered = AtomicInteger()
+        coordinator.subscribe(owner) { delivered.incrementAndGet() }
+        completeInjected(coordinator)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertEquals(0, delivered.get())
+    }
+
     private fun completeInjected(
         coordinator: IdeAnalysisCoordinator,
     ): io.shamash.intellij.plugin.analysis.AnalysisSnapshot<IdeAnalysisCoordinator.SourcePresentation> {

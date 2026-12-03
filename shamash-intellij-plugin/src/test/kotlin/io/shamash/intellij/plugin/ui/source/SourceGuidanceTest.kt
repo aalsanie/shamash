@@ -56,6 +56,13 @@ class SourceGuidanceTest {
     }
 
     @Test
+    fun unavailableWithoutCoverageDoesNotInventAnExclusionReason() {
+        val unavailable = state(AnalysisPhase.UNAVAILABLE)
+        assertEquals("Source analysis is unavailable for this project", SourceGuidance.status(unavailable))
+        assertEquals("", SourceGuidance.detailStatus(unavailable))
+    }
+
+    @Test
     fun unavailableNoSourceDoesNotClaimCleanArchitecture() {
         val s =
             state(AnalysisPhase.UNAVAILABLE).copy(
@@ -226,6 +233,22 @@ class SourceGuidanceTest {
     }
 
     @Test
+    fun absentProgressCountsAndZeroFailuresDoNotInventDiagnostics() {
+        val partial =
+            state(AnalysisPhase.PARTIAL).copy(
+                attemptCoverage = AnalysisCoverage(eligibleFiles = 5, unresolvedOccurrences = 0, failedFiles = 0),
+                diagnostics = listOf("One diagnostic"),
+            )
+        val detail = SourceGuidance.detailStatus(partial)
+        assertTrue(detail.contains("Analyzed 0 of 5"))
+        assertTrue(detail.contains("One diagnostic"))
+        assertTrue(!detail.contains("unresolved source references"))
+        assertTrue(!detail.contains("files could not be analyzed"))
+        assertTrue(!detail.contains("Showing 10"))
+        assertTrue(!detail.contains("Previous analysis evidence"))
+    }
+
+    @Test
     fun firstUseHelpIsOfflineAndExplainsLimitsAndAdvancedCapabilities() {
         val copy = SourceGuidance.detailStatus(state(AnalysisPhase.IDLE))
         assertTrue(copy.contains("Analyze project"))
@@ -237,6 +260,25 @@ class SourceGuidanceTest {
         assertTrue(SourceGuidance.SOURCE_URL.startsWith(SourceGuidance.REPOSITORY_URL))
         assertTrue(SourceGuidance.LICENSE_URL.endsWith("/shamash-intellij-plugin/LICENSE"))
         assertTrue(SourceGuidance.CORE_LICENSE_URL.endsWith("/LICENSE"))
+    }
+
+    @Test
+    fun completedWithoutGraphAndPartialAttemptDoNotInventSuccess() {
+        val previous =
+            AnalysisSnapshot(
+                AnalysisRequest(1, 0, 0),
+                Completeness.COMPLETE,
+                AnalysisCoverage(1, 1),
+                IdeAnalysisCoordinator.SourcePresentation(),
+                emptyList(),
+            )
+        val complete = state(AnalysisPhase.COMPLETED).copy(visibleResult = previous, resultRelation = ResultRelation.CURRENT)
+        assertEquals("Source analysis complete", SourceGuidance.status(complete))
+        assertEquals("Source analysis complete", SourceGuidance.status(complete.copy(visibleResult = previous.copy(payload = null))))
+        val partial = state(AnalysisPhase.PARTIAL).copy(attemptCoverage = AnalysisCoverage(unresolvedOccurrences = 0, failedFiles = 0))
+        assertTrue(SourceGuidance.detailStatus(partial).isEmpty())
+        val noRelation = complete.copy(resultRelation = null)
+        assertTrue(SourceGuidance.detailStatus(noRelation).contains("Previous analysis evidence"))
     }
 
     @Test

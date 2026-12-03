@@ -22,6 +22,16 @@ dependencies {
     kover(project(":shamash-intellij-plugin"))
 }
 
+val cliProcessCoverage = project(":shamash-cli").layout.buildDirectory.file("kover/cli-process.ic")
+
+kover {
+    reports {
+        total {
+            additionalBinaryReports.add(cliProcessCoverage.map { it.asFile })
+        }
+    }
+}
+
 allprojects {
     group = "io.github.aalsanie"
     version = "0.92.0"

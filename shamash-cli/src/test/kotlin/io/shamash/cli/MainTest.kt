@@ -9,11 +9,9 @@ package io.shamash.cli
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.test.assertContentEquals
@@ -22,12 +20,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MainTest {
-    data class ProcResult(
-        val exitCode: Int,
-        val stdout: String,
-        val stderr: String,
-    )
-
     @Test
     fun `license command exits successfully`() {
         val result = runCli("license")
@@ -183,25 +175,33 @@ class MainTest {
         assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), a.toString(), b.toString()))
 
         val base = discoveryLikeConfig(maxMethods = 10)
-        val ruleLine = Regex("(?m)^  - \\{ type: metrics,.*$")
-        for ((name, key) in listOf("maxCycles" to "maxCycles", "maxEdgeCount" to "maxEdges", "maxDependencyDensity" to "maxDensity")) {
+
+        fun graphConfig(
+            name: String,
+            key: String,
+            limit: String,
+        ): String {
+            val rule = "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $limit } }"
+            return base.substringBefore("rules:\n") + "rules:\n" + rule + "\nexceptions:" +
+                base.substringAfter("\nexceptions:")
+        }
+
+        for ((name, key) in listOf(
+            "maxCycles" to "maxCycles",
+            "maxEdgeCount" to "maxEdges",
+            "maxDependencyDensity" to "maxDensity",
+        )) {
             val max = if (name == "maxDependencyDensity") "0.0" else "0"
-            writeConfig(
-                tmp,
-                base.replace(ruleLine, "  - { type: graph, name: $name, enabled: true, severity: ERROR, params: { $key: $max } }"),
-            )
+            writeConfig(tmp, graphConfig(name, key, max))
             val violating = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
             assertEquals(4, violating.exitCode, diagnostics(violating))
             assertTrue(violating.stdout.contains(name), diagnostics(violating))
         }
-        writeConfig(
-            tmp,
-            base.replace(ruleLine, "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { maxCycles: 2 } }"),
-        )
+        writeConfig(tmp, graphConfig("maxCycles", "maxCycles", "2"))
         val allowed = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(0, allowed.exitCode, diagnostics(allowed))
 
-        writeConfig(tmp, base.replace(ruleLine, "  - { type: graph, name: maxCycles, enabled: true, severity: ERROR, params: { max: 0 } }"))
+        writeConfig(tmp, graphConfig("maxCycles", "max", "0"))
         val invalid = runCli("scan", "--project", tmp.toString(), "--fail-on", "ERROR")
         assertEquals(2, invalid.exitCode, diagnostics(invalid))
         assertTrue(invalid.stderr.contains("max") || invalid.stdout.contains("max"), diagnostics(invalid))
@@ -676,44 +676,297 @@ class MainTest {
         )
     }
 
+    @Test
+    fun cliAcceptsExplicitConfigPathsAndReadsAnalysisSidecars(
+        @TempDir tmp: Path,
+    ) {
+        val configPath = tmp.resolve("config/custom.yml")
+        val init = runCli("init", "--project", tmp.toString(), "--path", "config/custom.yml", "--preset", "default")
+        assertEquals(0, init.exitCode, diagnostics(init))
+        val yaml =
+            Files.readString(configPath).replace(
+                "overwrite: true }",
+                "overwrite: true, artifacts: {analysis: {enabled: true, graphs: true, hotspots: true, scoring: false}} }",
+            )
+        Files.writeString(configPath, yaml)
+        val validate = runCli("validate", "--project", tmp.toString(), "--config", "config/custom.yml")
+        assertEquals(0, validate.exitCode, diagnostics(validate))
+        compileJava(tmp, "demo.Busy", "package demo; public class Busy { private int unused; public void work() {} }")
+        val scan =
+            runCli(
+                "scan",
+                "--project",
+                tmp.toString(),
+                "--config",
+                configPath.toString(),
+                "--print-analysis-summary",
+                "--scope",
+                "ALL_SOURCES",
+                "--follow-symlinks",
+                "true",
+                "--fail-on",
+                "none",
+                "--verbose",
+            )
+        assertEquals(0, scan.exitCode, diagnostics(scan))
+        assertTrue(scan.stdout.contains("Graphs"), diagnostics(scan))
+        assertTrue(scan.stdout.contains("Hotspots     : packages"), diagnostics(scan))
+        assertTrue(scan.stdout.contains("ALL_SOURCES"), diagnostics(scan))
+        val analysis = runCli("analysis", "--dir", tmp.resolve(".shamash/out/asm").toString(), "--top", "1")
+        assertEquals(0, analysis.exitCode, diagnostics(analysis))
+        assertTrue(analysis.stdout.contains("demo.Busy"), diagnostics(analysis))
+        assertTrue(analysis.stdout.contains("Graphs"), diagnostics(analysis))
+        val absent = runCli("analysis", "--dir", tmp.resolve("missing").toString())
+        assertEquals(3, absent.exitCode, diagnostics(absent))
+        assertTrue(absent.stderr.contains("No analysis artifacts"), diagnostics(absent))
+    }
+
+    @Test
+    fun findingThresholdRespectsSeverityAndAliases(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(
+            tmp,
+            "demo.Busy",
+            "package demo; public class Busy { public void one() {} public void two() {} public void three() {} }",
+        )
+        val base = discoveryLikeConfig(1)
+        for ((severity, threshold, expected) in listOf(
+            Triple("WARNING", "ERROR", 0),
+            Triple("WARNING", "warn", 4),
+            Triple("WARNING", "INFO", 4),
+            Triple("WARNING", "NONE", 0),
+            Triple("INFO", "WARNING", 0),
+            Triple("INFO", "INFO", 4),
+            Triple("ERROR", "err", 4),
+        )) {
+            writeConfig(tmp, base.replace("severity: WARNING", "severity: " + severity))
+            val result =
+                runCli(
+                    "scan",
+                    "--project",
+                    tmp.toString(),
+                    "--fail-on",
+                    threshold,
+                    "--all-findings",
+                    "--print-analysis-summary",
+                )
+            assertEquals(expected, result.exitCode, diagnostics(result))
+            assertTrue(result.stdout.contains("metrics.maxMethodsPerClass"), diagnostics(result))
+            assertTrue(result.stdout.contains("Analysis: (none)"), diagnostics(result))
+        }
+    }
+
+    @Test
+    fun invalidPresetAndBaselineActionNeverModifyProject(
+        @TempDir tmp: Path,
+    ) {
+        val preset = runCli("init", "--project", tmp.toString(), "--preset", "unknown")
+        assertEquals(2, preset.exitCode, diagnostics(preset))
+        assertTrue(preset.stderr.contains("Unknown preset"), diagnostics(preset))
+        val action = runCli("baseline", "verify", "--project", tmp.toString())
+        assertEquals(2, action.exitCode, diagnostics(action))
+        assertTrue(action.stderr.contains("Unknown baseline action"), diagnostics(action))
+        val noConfig = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(2, noConfig.exitCode, diagnostics(noConfig))
+        assertTrue(noConfig.stderr.contains("No Shamash config found"), diagnostics(noConfig))
+        assertTrue(Files.list(tmp).use { it.findAny().isEmpty })
+        val directory = Files.createDirectory(tmp.resolve("blocked"))
+        val blocked = runCli("init", "--project", tmp.toString(), "--path", directory.toString(), "--force")
+        assertEquals(3, blocked.exitCode, diagnostics(blocked))
+        assertTrue(blocked.stderr.contains("Failed to write config"), diagnostics(blocked))
+        assertTrue(Files.isDirectory(directory))
+    }
+
+    @Test
+    fun scanRejectsInvalidOverridesAndAcceptsDocumentedFactsFormats(
+        @TempDir tmp: Path,
+    ) {
+        val invalid =
+            listOf(
+                listOf("--follow-symlinks", "maybe") to "--follow-symlinks",
+                listOf("--max-jar-bytes", "0") to "--max-jar-bytes",
+                listOf("--max-class-bytes", "-1") to "--max-class-bytes",
+                listOf("--export-facts", "--facts-format", "bad") to "--facts-format",
+            )
+        for ((args, expected) in invalid) {
+            val result = runCli("scan", "--project", tmp.toString(), *args.toTypedArray())
+            assertEquals(2, result.exitCode, diagnostics(result))
+            assertTrue(result.stderr.contains(expected), diagnostics(result))
+        }
+
+        compileJava(tmp, "demo.App", "package demo; public class App {}")
+        assertEquals(0, runCli("init", "--project", tmp.toString()).exitCode)
+        val formats = listOf("JSON" to "facts.json", "JSONL" to "facts.jsonl.gz", "JSONL.GZ" to "facts.jsonl.gz")
+        for ((format, name) in formats) {
+            val result =
+                runCli(
+                    "scan",
+                    "--project",
+                    tmp.toString(),
+                    "--scope",
+                    "PROJECT_WITH_EXTERNAL_BUCKETS",
+                    "--follow-symlinks",
+                    "false",
+                    "--export-facts",
+                    "--facts-format",
+                    format,
+                    "--fail-on",
+                    "NONE",
+                )
+            assertEquals(0, result.exitCode, diagnostics(result))
+            assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/$name")), diagnostics(result))
+        }
+    }
+
+    @Test
+    fun configuredScanCapsDefaultFindingsButAllowsCompleteOutput(
+        @TempDir tmp: Path,
+    ) {
+        for (i in 1..22) {
+            compileJava(tmp, "demo.Busy$i", "package demo; public class Busy$i { void a() {} void b() {} }")
+        }
+        writeConfig(tmp, discoveryLikeConfig(1))
+        val capped = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")
+        val full = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE", "--print-findings")
+        assertEquals(0, capped.exitCode, diagnostics(capped))
+        assertEquals(0, full.exitCode, diagnostics(full))
+        assertTrue(capped.stdout.contains("22 architecture issues"), diagnostics(capped))
+        assertEquals(20, capped.stdout.lineSequence().count { it.contains("metrics.maxMethodsPerClass") })
+        assertEquals(22, full.stdout.lineSequence().count { it.contains("metrics.maxMethodsPerClass") })
+    }
+
+    @Test
+    fun explicitConfigSupportsDiscoveryOverridesAndRejectsEmptyBaseline(
+        @TempDir tmp: Path,
+    ) {
+        val config = tmp.resolve("custom.yml")
+        assertEquals(0, runCli("init", "--project", tmp.toString(), "--path", config.toString()).exitCode)
+        val before = Files.readString(config)
+        val empty = runCli("baseline", "create", "--project", tmp.toString(), "--config", config.toString())
+        assertEquals(2, empty.exitCode, diagnostics(empty))
+        assertEquals(before, Files.readString(config))
+
+        compileJava(tmp, "App", "public class App {}")
+        val result =
+            runCli(
+                "scan",
+                "--project",
+                tmp.toString(),
+                "--config",
+                config.toString(),
+                "--scope",
+                "ALL_SOURCES",
+                "--verbose",
+                "--print-analysis-summary",
+                "--export-facts",
+                "--fail-on",
+                "NONE",
+            )
+        assertEquals(0, result.exitCode, diagnostics(result))
+        assertTrue(result.stdout.contains("scope=ALL_SOURCES"), diagnostics(result))
+        assertTrue(result.stdout.contains("Graphs"), diagnostics(result))
+        assertTrue(result.stdout.contains("Hotspots"), diagnostics(result))
+        assertEquals(before, Files.readString(config))
+    }
+
+    @Test
+    fun registryActionAndReferenceAliasHaveStableExitCodes() {
+        val invalid = runCli("registry", "invalid")
+        assertEquals(2, invalid.exitCode, diagnostics(invalid))
+        val reference = runCli("init", "--stdout", "--preset", "reference")
+        val full = runCli("init", "--stdout", "--preset", "full")
+        assertEquals(0, reference.exitCode, diagnostics(reference))
+        assertEquals(0, full.exitCode, diagnostics(full))
+        assertEquals(reference.stdout, full.stdout)
+    }
+
+    @Test
+    fun groovyBuildFilesProvideGradleHintsWithoutWrappers(
+        @TempDir tmp: Path,
+    ) {
+        for (name in listOf("build.gradle", "settings.gradle")) {
+            val file = Files.writeString(tmp.resolve(name), "")
+            assertEquals(BuildHint("Gradle", "gradle classes"), ProjectBuildDetector.detect(tmp))
+            Files.delete(file)
+        }
+        assertEquals(null, ProjectBuildDetector.detect(tmp))
+    }
+
+    @Test
+    fun verboseIncompleteScanPrintsFactDiagnosticsAndDoesNotClaimSuccess(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "demo.App", "package demo; public class App {}")
+        writeConfig(tmp, discoveryLikeConfig(100))
+        Files.write(tmp.resolve("build/classes/java/main/Broken.class"), byteArrayOf(1, 2, 3))
+        val result = runCli("scan", "--project", tmp.toString(), "--verbose", "--fail-on", "NONE")
+        assertEquals(3, result.exitCode, diagnostics(result))
+        assertTrue(result.stderr.contains("Facts errors:"), diagnostics(result))
+        assertTrue(result.stderr.contains("Broken.class"), diagnostics(result))
+        assertTrue(result.stdout.contains("No findings in the incomplete analysis."), diagnostics(result))
+        assertFalse(result.stdout.contains("No architecture issues found."), diagnostics(result))
+    }
+
+    @Test
+    fun relativeConfigAliasesAndFailedWritesDoNotDamageProject(
+        @TempDir tmp: Path,
+    ) {
+        val init = runCli("init", "--project", tmp.toString(), "--path", "custom.yml", "--preset", "default")
+        assertEquals(0, init.exitCode, diagnostics(init))
+        val config = tmp.resolve("custom.yml")
+        val original = Files.readString(config)
+        val valid = runCli("validate", "--project", tmp.toString(), "--config", "custom.yml", "--registry", " default ")
+        assertEquals(0, valid.exitCode, diagnostics(valid))
+        val blocked = Files.writeString(tmp.resolve("blocked"), "keep")
+        val failed = runCli("init", "--project", tmp.toString(), "--path", "blocked/config.yml")
+        assertEquals(3, failed.exitCode, diagnostics(failed))
+        assertTrue(failed.stderr.contains("Failed to write config"), diagnostics(failed))
+        assertEquals("keep", Files.readString(blocked))
+
+        val missing = runCli("baseline", "create", "--project", tmp.toString(), "--config", "missing.yml")
+        assertEquals(2, missing.exitCode, diagnostics(missing))
+        assertTrue(missing.stderr.contains("No Shamash config found"), diagnostics(missing))
+        Files.writeString(config, "version: [")
+        val malformed = runCli("baseline", "create", "--project", tmp.toString(), "--config", "custom.yml")
+        assertEquals(2, malformed.exitCode, diagnostics(malformed))
+        assertTrue(malformed.stderr.contains("Failed to parse YAML"), diagnostics(malformed))
+        assertEquals("version: [", Files.readString(config))
+        Files.writeString(config, original)
+
+        compileJava(tmp, "App", "public class App {}")
+        val variants =
+            listOf(
+                listOf("--scope", " ", "--follow-symlinks", " ", "--registry", " ", "--facts-format", "INVALID"),
+                listOf("--scope", " project_only ", "--follow-symlinks", " TRUE ", "--export-facts", "--facts-format", " "),
+                listOf("--export-facts", "--facts-format", "JSONL_GZ"),
+                listOf("--include-facts", "--print-analysis-summary", "--verbose"),
+            )
+        val factsPath = tmp.resolve(".shamash/out/asm/facts.jsonl.gz")
+        for (args in variants) {
+            val result = runCli("scan", "--project", tmp.toString(), "--config", "custom.yml", "--fail-on", "NONE", *args.toTypedArray())
+            assertEquals(0, result.exitCode, diagnostics(result))
+            assertTrue(result.stdout.contains("1 classes scanned"), diagnostics(result))
+            assertEquals(original, Files.readString(config))
+            if ("--export-facts" in args) {
+                assertTrue(Files.isRegularFile(factsPath), diagnostics(result))
+                val facts = runCli("facts", "--path", factsPath.toString())
+                assertEquals(0, facts.exitCode, diagnostics(facts))
+                assertTrue(facts.stdout.contains("Classes     : 1"), diagnostics(facts))
+            } else {
+                assertFalse(Files.exists(factsPath), diagnostics(result))
+            }
+        }
+    }
+
     private fun customRegistryConfig(): String =
         discoveryLikeConfig(1)
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")
             .replace("maxMethods: 1", "token: accepted")
 
-    private fun diagnostics(r: ProcResult) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
+    private fun diagnostics(r: CliTestProcess.Result) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
 
-    private fun runCli(vararg args: String): ProcResult {
-        val javaExe = resolveJavaExecutable()
-        val cp = System.getProperty("java.class.path")
-        val cmd = arrayListOf(javaExe.toString(), "-Dfile.encoding=UTF-8", "-cp", cp, "io.shamash.cli.MainKt").apply { addAll(args) }
-        val process = ProcessBuilder(cmd).redirectErrorStream(false).start()
-        val stdout = ByteArrayOutputStream()
-        val stderr = ByteArrayOutputStream()
-        val outThread =
-            Thread { process.inputStream.use { it.copyTo(stdout) } }.apply {
-                isDaemon = true
-                start()
-            }
-        val errThread =
-            Thread { process.errorStream.use { it.copyTo(stderr) } }.apply {
-                isDaemon = true
-                start()
-            }
-        if (!process.waitFor(60, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            error("CLI timed out: ${args.joinToString(" ")}")
-        }
-        outThread.join(1000)
-        errThread.join(1000)
-        return ProcResult(process.exitValue(), stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8))
-    }
-
-    private fun resolveJavaExecutable(): Path {
-        val bin = Path.of(System.getProperty("java.home"), "bin")
-        val name = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
-        return bin.resolve(name)
-    }
+    private fun runCli(vararg args: String): CliTestProcess.Result = CliTestProcess.run(*args)
 
     private fun compileJava(
         tmp: Path,
@@ -759,7 +1012,8 @@ class MainTest {
             godClass: { enabled: false, weights: null, thresholds: null }
             overall: { enabled: false, weights: null, thresholds: null }
         rules:
-          - { type: metrics, name: maxMethodsPerClass, roles: null, enabled: true, severity: WARNING, params: { maxMethods: $maxMethods } }
+          - { type: metrics, name: maxMethodsPerClass, roles: null, enabled: true, severity: WARNING,
+              params: { maxMethods: $maxMethods } }
         exceptions: []
         baseline:
           mode: NONE

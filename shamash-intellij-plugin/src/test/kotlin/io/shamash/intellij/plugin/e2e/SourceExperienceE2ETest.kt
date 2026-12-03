@@ -45,6 +45,7 @@ import io.shamash.psi.core.source.SourceDependencyKind
 import io.shamash.psi.core.source.SourceEntity
 import io.shamash.psi.core.source.SourceEntityId
 import io.shamash.psi.core.source.SourceEntityKind
+import io.shamash.psi.core.source.SourceExternalReference
 import io.shamash.psi.core.source.SourceGraphAnalyzer
 import io.shamash.psi.core.source.SourcePackageId
 import io.shamash.psi.core.source.SourceReference
@@ -709,6 +710,90 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         fail("Background navigation did not reject the missing source reference")
     }
 
+    fun testEvidenceNavigationRejectsOldCallbacksAndNonActivationClicks() {
+        runInEdtAndWait {
+            var requests = 0
+            var expired: (() -> Boolean)? = null
+            var completed: ((Boolean) -> Unit)? = null
+            val panel =
+                SourceEvidencePanel(
+                    project,
+                    io.shamash.intellij.plugin.ui.source.SourceEvidenceNavigator { _, isExpired, onCompleted ->
+                        requests++
+                        expired = isExpired
+                        completed = onCompleted
+                    },
+                )
+            try {
+                val id = SourceEntityId("module", "file:///src", "file:///src/A.kt", SourceEntityKind.CLASS, "A")
+                val witness = SourceEvidence(SourceReference(id.fileUrl, 0, 1, 1), id, "<A>")
+                val open = descendants(panel).filterIsInstance<JButton>().single { it.text == "Open source" }
+                panel.showEvidence(listOf(witness), 1L)
+                val emptyLabel =
+                    panel.list.cellRenderer.getListCellRendererComponent(
+                        panel.list,
+                        null,
+                        0,
+                        false,
+                        false,
+                    ) as javax.swing.JLabel
+                assertEquals("<html></html>", emptyLabel.text)
+                val label = panel.list.cellRenderer.getListCellRendererComponent(panel.list, witness, 0, false, false) as javax.swing.JLabel
+                assertTrue(label.text.contains("&lt;A&gt;"))
+                panel.list.selectedIndex = 0
+
+                fun click(
+                    count: Int,
+                    button: Int,
+                ) {
+                    val event =
+                        java.awt.event.MouseEvent(
+                            panel.list,
+                            java.awt.event.MouseEvent.MOUSE_CLICKED,
+                            0L,
+                            0,
+                            1,
+                            1,
+                            count,
+                            false,
+                            button,
+                        )
+                    panel.list.mouseListeners.forEach { it.mouseClicked(event) }
+                }
+                click(1, java.awt.event.MouseEvent.BUTTON1)
+                click(2, java.awt.event.MouseEvent.BUTTON3)
+                assertEquals(0, requests)
+                click(2, java.awt.event.MouseEvent.BUTTON1)
+                assertEquals(1, requests)
+                assertFalse(requireNotNull(expired).invoke())
+                assertFalse(open.isEnabled)
+                requireNotNull(completed).invoke(true)
+                assertTrue(open.isEnabled)
+
+                open.doClick()
+                val oldExpired = requireNotNull(expired)
+                val oldCompleted = requireNotNull(completed)
+                panel.showEvidence(emptyList(), 0L)
+                assertTrue(oldExpired())
+                oldCompleted(false)
+                assertFalse(open.isEnabled)
+                assertTrue(descendants(panel).filterIsInstance<JBTextArea>().none { it.text.contains("Analyze again") })
+
+                panel.showEvidence(listOf(witness), 1L)
+                panel.list.selectedIndex = 0
+                open.doClick()
+                val lastExpired = requireNotNull(expired)
+                val lastCompleted = requireNotNull(completed)
+                panel.dispose()
+                assertTrue(lastExpired())
+                lastCompleted(true)
+                assertFalse(open.isEnabled)
+            } finally {
+                panel.dispose()
+            }
+        }
+    }
+
     fun testPageControlsPreventOverflowAndDisableAtBoundaries() {
         runInEdtAndWait {
             val controls = PageControls()
@@ -762,6 +847,230 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
         }
     }
 
+    fun testExploreExternalSamplesRemainSeparateFromInternalRelationships() {
+        val base = sampleGraph(1)
+        val node = base.entities.first().id
+        val external =
+            SourceExternalReference(
+                node,
+                "external.Service",
+                SourceDependencyKind.TYPE,
+                SourceReference(node.fileUrl, 10, 2, 1),
+            )
+        val graph = base.copy(externalEvidence = listOf(external))
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(graph))
+                panel.tabs.selectedIndex = 1
+                val tree = panel.explore.tree
+                val model = tree.model
+                val module = model.getChild(model.root, 0)
+                val pkg = model.getChild(module, 0)
+                tree.selectionPath = TreePath(arrayOf(model.root, module, pkg))
+                assertEquals(1, panel.explore.relationList.model.size)
+                val direction =
+                    descendants(panel.explore)
+                        .filterIsInstance<JComboBox<*>>()
+                        .single { it.accessibleContext?.accessibleName == "Dependency direction" }
+                direction.selectedIndex = 2
+                val sample =
+                    panel.explore.relationList.model
+                        .getElementAt(0)
+                assertTrue(sample.sampled)
+                assertEquals("external.Service (external sample)", sample.label)
+                panel.explore.relationList.selectedIndex = 0
+                val evidence = descendants(panel.explore).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(1, evidence.list.model.size)
+                direction.selectedIndex = 1
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertEquals(0, evidence.list.model.size)
+                direction.selectedIndex = 0
+                assertEquals(1, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testPackageFilterAndGraphReplacementNeverRetainInvalidEvidence() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(sampleGraph(3)))
+                val filters = descendants(panel.findings.filterPopup).filterIsInstance<JComboBox<*>>()
+                val modules = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by IDE module" }
+                val packages = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by package" }
+                modules.selectedIndex = 1
+                packages.selectedIndex = 1
+                assertEquals(1, panel.findings.findingList.model.size)
+                val selected =
+                    panel.findings.findingList.model
+                        .getElementAt(0)
+                panel.render(presentation(sampleGraph(3)))
+                assertEquals(1, panel.findings.findingList.model.size)
+                assertEquals(
+                    selected.id,
+                    panel.findings.findingList.model
+                        .getElementAt(0)
+                        .id,
+                )
+                panel.render(presentation(sampleGraph(1)))
+                assertEquals(0, panel.findings.findingList.model.size)
+                assertEquals(0, panel.findings.edgeList.model.size)
+                val evidence = descendants(panel.findings).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(0, evidence.list.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testIncompleteEmptyGraphUsesHonestFindingsAndExploreEmptyStates() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                val graph = sampleGraph(1).copy(complete = false)
+                panel.findings.setGraph(SourceUiModel(graph))
+                val findingsText = descendants(panel.findings).filterIsInstance<JBTextArea>().map { it.text }
+                assertTrue(findingsText.any { it.contains("analysis is incomplete") })
+                assertEquals(0, panel.findings.findingList.model.size)
+                val empty = sampleGraph(0)
+                panel.explore.setGraph(SourceUiModel(empty))
+                assertTrue(
+                    descendants(panel.explore).filterIsInstance<JBTextArea>().any {
+                        it.text == "No supported declarations in this result"
+                    },
+                )
+                panel.findings.setGraph(null)
+                panel.explore.setGraph(null)
+                assertEquals(0, panel.findings.edgeList.model.size)
+                assertEquals(0, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testExploreLosingSelectedDeclarationClearsRelationshipEvidence() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.explore.setGraph(SourceUiModel(sampleGraph(2)))
+                val tree = panel.explore.tree
+                val model = tree.model
+                val module = model.getChild(model.root, 0)
+                val pkg = model.getChild(module, 0)
+                val declaration = model.getChild(pkg, 0)
+                tree.selectionPath = TreePath(arrayOf(model.root, module, pkg, declaration))
+                assertTrue(panel.explore.relationList.model.size > 0)
+                panel.explore.relationList.selectedIndex = 0
+                val evidence = descendants(panel.explore).filterIsInstance<SourceEvidencePanel>().single()
+                assertTrue(evidence.list.model.size > 0)
+                panel.explore.setGraph(SourceUiModel(sampleGraph(0)))
+                assertNull(tree.selectionPath)
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertEquals(0, evidence.list.model.size)
+                val summary =
+                    descendants(panel.explore).filterIsInstance<JButton>().single { it.text == "About selection" }
+                assertFalse(summary.isEnabled)
+                panel.explore.relationList.actionMap
+                    .get("backToTree")
+                    .actionPerformed(null)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testExploreModuleSummaryBoundsCycleSamplesWithoutLosingFindings() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                val graph = sampleGraph(5)
+                val large =
+                    graph.cycles.first().copy(
+                        members = graph.entities.take(6).map { SourcePackageId(it.id.moduleId, it.packageName) },
+                    )
+                val expanded = graph.copy(cycles = listOf(large) + graph.cycles.drop(1))
+                panel.render(presentation(expanded))
+                panel.tabs.selectedIndex = 1
+                val tree = panel.explore.tree
+                val root = tree.model.root
+                val module = tree.model.getChild(root, 0)
+                tree.selectionPath = TreePath(arrayOf(root, module))
+                val summary = panel.explore.summaryContent.text
+                assertTrue(summary.contains("Showing 3 of 5"))
+                assertTrue(summary.contains("+1"))
+                assertEquals(5, panel.findings.findingList.model.size)
+                panel.explore.setGraph(null)
+                assertEquals(0, panel.explore.relationList.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testReplacingModuleAndPackageFiltersRestoresAllResultsAndClearsOldSelection() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            try {
+                panel.render(presentation(sampleGraph(3)))
+                val filters = descendants(panel.findings.filterPopup).filterIsInstance<JComboBox<*>>()
+                val modules = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by IDE module" }
+                val packages = filters.single { it.accessibleContext?.accessibleName == "Filter cycle findings by package" }
+                modules.selectedIndex = 1
+                packages.selectedIndex = 1
+                assertEquals(1, panel.findings.findingList.model.size)
+                panel.render(presentation(sampleGraph(3, moduleId = "replacement")))
+                assertEquals(0, modules.selectedIndex)
+                assertEquals(0, packages.selectedIndex)
+                assertEquals(3, panel.findings.findingList.model.size)
+                assertTrue(
+                    panel.findings.findingList.selectedValue.cycle.members
+                        .all { it.moduleId == "replacement" },
+                )
+                val list = panel.findings.findingList
+                list.valueIsAdjusting = true
+                list.selectedIndex = 1
+                list.valueIsAdjusting = false
+                val edges = panel.findings.edgeList
+                edges.valueIsAdjusting = true
+                edges.clearSelection()
+                edges.valueIsAdjusting = false
+                val evidence = descendants(panel.findings).filterIsInstance<SourceEvidencePanel>().single()
+                assertEquals(0, evidence.list.model.size)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testAbsentPayloadAndDisposedPanelCannotShowOldGraphAsCurrent() {
+        runInEdtAndWait {
+            val panel = ShamashSourcePanel(project)
+            val original = presentation(sampleGraph(2))
+            try {
+                panel.render(original)
+                assertEquals(2, panel.findings.findingList.model.size)
+                val withoutPayload =
+                    original.copy(
+                        visibleResult = requireNotNull(original.visibleResult).copy(payload = null),
+                        resultRelation = null,
+                    )
+                panel.render(withoutPayload)
+                assertEquals(0, panel.findings.findingList.model.size)
+                assertEquals(0, panel.explore.relationList.model.size)
+                assertTrue(panel.detailsContent.text.contains("Previous analysis evidence"))
+            } finally {
+                Disposer.dispose(panel)
+            }
+            val retained = panel.status.text
+            panel.render(original.copy(phase = AnalysisPhase.FAILED))
+            assertEquals(retained, panel.status.text)
+        }
+    }
+
     private fun presentation(
         graph: io.shamash.psi.core.source.SourceGraphSnapshot,
     ): IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation> {
@@ -784,12 +1093,13 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
     private fun sampleGraph(
         cyclePairs: Int,
         fanOutFromFirst: Boolean = false,
+        moduleId: String = "module",
     ): io.shamash.psi.core.source.SourceGraphSnapshot {
         val nodes =
             (0 until cyclePairs * 2).map { index ->
                 val id =
                     SourceEntityId(
-                        "module",
+                        moduleId,
                         "file:///src",
                         "file:///src/T" + index + ".kt",
                         SourceEntityKind.CLASS,
