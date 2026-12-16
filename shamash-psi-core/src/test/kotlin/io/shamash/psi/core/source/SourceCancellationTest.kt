@@ -30,6 +30,27 @@ class SourceCancellationTest {
     }
 
     @Test
+    fun nullReflectionTargetAndCyclicCauseChainTerminateNormally() {
+        rethrowSourceCancellation(InvocationTargetException(null))
+        val first = IllegalStateException("first")
+        val second = IllegalStateException("second", first)
+        first.initCause(second)
+        rethrowSourceCancellation(first)
+    }
+
+    @Test
+    fun wrappedInterruptionRestoresThreadInterruptFlag() {
+        try {
+            assertFailsWith<ProcessCanceledException> {
+                rethrowSourceCancellation(IllegalStateException("wrapped", InterruptedException()))
+            }
+            kotlin.test.assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test
     fun `ordinary extractor exceptions are not treated as cancellation`() {
         rethrowSourceCancellation(IllegalStateException("broken resolution"))
     }

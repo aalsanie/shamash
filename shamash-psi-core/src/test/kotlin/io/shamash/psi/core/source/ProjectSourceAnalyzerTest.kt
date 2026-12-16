@@ -473,6 +473,129 @@ class ProjectSourceAnalyzerTest : CodeInsightFixtureTestCase<EmptyModuleFixtureB
         assertTrue(snapshot.diagnostics.any { it.phase == "limit" })
     }
 
+    fun testEmptyProductionScopeDoesNotInvokeGraphAssemblyCallback() {
+        val snapshot = analyze { error("Empty source scope must not invoke graph assembly") }
+        assertEquals(0, snapshot.coverage.eligibleFiles)
+        assertEquals(0, snapshot.coverage.analyzedFiles)
+        assertEquals(0, snapshot.coverage.failedFiles)
+        assertTrue(snapshot.entities.isEmpty())
+        assertTrue(snapshot.references.isEmpty())
+        assertTrue(snapshot.relationships.isEmpty())
+        assertTrue(snapshot.complete, snapshot.diagnostics.toString())
+    }
+
+    fun testCancellationBeforeGraphAssemblyCannotPublishSnapshot() {
+        java("Owner.java", "package demo; class Owner {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val indicator = ProgressIndicatorBase()
+        assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+            ProjectSourceAnalyzer(project).analyze(indicator) { indicator.cancel() }
+        }
+        val recovered = analyze()
+        assertEquals(1, recovered.coverage.analyzedFiles)
+        assertTrue(recovered.entities.any { it.id.signature == "demo.Owner" })
+    }
+
+    fun testChainedAliasesResolveToRealClassRatherThanAliasEntity() {
+        java("Peer.java", "package demo; public class Peer {}")
+        kotlin("Aliases.kt", "package demo\ntypealias First = Peer\ntypealias Second = First")
+        kotlin("AliasOwner.kt", "package demo\nclass AliasOwner { val value: Second? = null }")
+        val snapshot = analyze()
+        val references = snapshot.references.filter { it.from.signature == "demo.AliasOwner.value" }
+        assertTrue(
+            references.any { (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Peer" },
+            references.toString(),
+        )
+        assertTrue(
+            references.none {
+                val target = (it.target as? SourceTarget.Internal)?.entity?.signature
+                target == "demo.First" || target == "demo.Second"
+            },
+        )
+    }
+
+    fun testUnresolvedAliasReportsMissingTargetInsteadOfResolvedDependency() {
+        kotlin("Aliases.kt", "package demo\ntypealias Alias = UnavailableTarget")
+        kotlin("Owner.kt", "package demo\nclass Owner { val value: Alias? = null }")
+        val snapshot = analyze()
+        assertFalse(snapshot.complete)
+        assertTrue(
+            snapshot.references.any {
+                it.target is SourceTarget.Unresolved && it.target.name.contains("UnavailableTarget")
+            },
+            snapshot.references.toString(),
+        )
+        assertTrue(
+            snapshot.references.none {
+                it.from.signature == "demo.Owner.value" &&
+                    (it.target as? SourceTarget.Internal)?.entity?.signature == "demo.Alias"
+            },
+        )
+        assertTrue(snapshot.diagnostics.any { it.phase == "resolve" })
+    }
+
+    fun testKotlinExternalScopeUsesQualifiedDeclarationNames() {
+        val file =
+            kotlin(
+                "Owner.kt",
+                """
+                package demo
+                class Peer { val count = 1; fun work() {} }
+                class Owner { fun run(peer: Peer) { peer.work(); val n = peer.count } }
+                """.trimIndent(),
+            )
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val location = SourceDependencyExtractor.SourceLocation("fixture", "file:///src", file.virtualFile.url)
+        val result = SourceDependencyExtractor { null }.extract(file, location)
+        assertTrue(result.references.none { it.target is SourceTarget.Internal })
+        assertTrue(result.references.any { it.target == SourceTarget.External("demo.Peer") }, result.references.toString())
+        assertTrue(result.references.any { it.target == SourceTarget.External("demo.Peer.work") }, result.references.toString())
+    }
+
+    fun testPerFileFailurePreservesOtherFilesAndReportsIncompleteCoverage() {
+        java("A.java", "package demo; class A {}")
+        java("B.java", "package demo; class B {}")
+        java("C.java", "package demo; class C {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val analyzer =
+            ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { extractor, file, location ->
+                when (file.name) {
+                    "A.java" -> throw IllegalStateException("file unavailable")
+                    "B.java" -> throw IllegalArgumentException()
+                    else -> extractor.extract(file, location)
+                }
+            }
+        val result = analyzer.analyze(ProgressIndicatorBase())
+        assertFalse(result.complete)
+        assertEquals(3, result.coverage.eligibleFiles)
+        assertEquals(1, result.coverage.analyzedFiles)
+        assertEquals(2, result.coverage.failedFiles)
+        assertEquals(listOf("demo.C"), result.entities.map { it.id.signature })
+        assertTrue(result.diagnostics.any { it.phase == "extract" && it.message == "IllegalStateException: file unavailable" })
+        assertTrue(result.diagnostics.any { it.phase == "extract" && it.message == "IllegalArgumentException: source failed" })
+    }
+
+    fun testPerFileCancellationDoesNotBecomeAnIncompleteSuccessfulSnapshot() {
+        java("A.java", "package demo; class A {}")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        for (failure in listOf(
+            com.intellij.openapi.progress
+                .ProcessCanceledException(),
+            java.util.concurrent.CancellationException(),
+            InterruptedException(),
+        )) {
+            val analyzer = ProjectSourceAnalyzer(project, SourceAnalysisProfile()) { _, _, _ -> throw failure }
+            try {
+                assertFailsWith<com.intellij.openapi.progress.ProcessCanceledException> {
+                    analyzer.analyze(ProgressIndicatorBase())
+                }
+            } finally {
+                Thread.interrupted()
+            }
+        }
+        assertEquals(1, analyze().coverage.analyzedFiles)
+    }
+
     private fun analyze(
         profile: SourceAnalysisProfile = SourceAnalysisProfile(),
         beforeGraphAssembly: () -> Unit = {},

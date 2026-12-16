@@ -45,32 +45,84 @@ import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
 import kotlin.system.exitProcess
 
-@OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
-    val parser = ArgParser(programName = "shamash")
+    exitProcess(executeCli(args))
+}
+
+private class ParserExit(
+    val text: String,
+    val help: Boolean,
+) : RuntimeException()
+
+// kotlinx-cli 0.3.6 exits the JVM even for a misspelled option. Intercept its single exit hook
+// before registering commands so both parent and child parsers return to our process boundary.
+@Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+private fun cliParser() =
+    ArgParser(programName = "shamash", strictSubcommandOptionsOrder = true).apply {
+        outputAndTerminate = { text, code -> throw ParserExit(text, code == 0) }
+    }
+
+@OptIn(ExperimentalCli::class)
+internal fun executeCli(
+    args: Array<String>,
+    applyBaselineConfig: (BaselineConfigEditPlan) -> Unit = BaselineConfigEditPlan::apply,
+    restoreBaselineFile: (Path, ByteArray?) -> Unit = ::restoreBaseline,
+): Int {
+    if (args.isEmpty()) {
+        Console.println("Shamash checks the architecture of compiled Java and Kotlin code.")
+        Console.println("Start in your project directory: build the project, then run `shamash scan`.")
+        Console.println("Without a config, scan is report-only and changes no project files.")
+        Console.println("For project policies, run `shamash init`, review the config, then scan again.")
+        Console.println("Commands and options: shamash --help | shamash <command> --help")
+        return ExitCode.OK.code
+    }
+    val parser = cliParser()
+    val scanCommand = ScanCommand(args.toList())
     val commands =
         listOf(
             InitCommand(),
             ValidateCommand(),
-            ScanCommand(),
-            BaselineCommand(),
+            scanCommand,
+            BaselineCommand(applyBaselineConfig, restoreBaselineFile),
             FactsCommand(),
             AnalysisCommand(),
             RegistryCommand(),
             VersionCommand(),
             LicenseCommand(),
-        )
-    parser.subcommands(*commands.toTypedArray())
+        ).associateBy { it.name }
+    parser.subcommands(*commands.values.toTypedArray())
 
-    try {
-        parser.parse(args)
-    } catch (t: Throwable) {
-        Console.errln(t.message ?: t::class.java.simpleName)
-        exitProcess(ExitCode.CONFIG_ERROR.code)
+    var failure: String? = null
+    val requested = args.first()
+    val helpCommand = CliGuidance.command(listOfNotNull(commands[requested]?.name, "--help"))
+    val code =
+        try {
+            val parsed = parser.parse(args)
+            commands.getValue(parsed.commandName).exitCode.code
+        } catch (notice: ParserExit) {
+            if (notice.help) {
+                Console.println(notice.text)
+                return ExitCode.OK.code
+            }
+            failure = notice.text.lineSequence().first()
+            Console.errln(failure)
+            Console.errln("List the available commands and options with $helpCommand")
+            ExitCode.CONFIG_ERROR.code
+        } catch (e: IllegalArgumentException) {
+            failure = e.message ?: "Invalid input."
+            Console.errln(failure)
+            Console.errln("Check options with $helpCommand")
+            ExitCode.CONFIG_ERROR.code
+        } catch (e: Exception) {
+            failure = e.message ?: e.javaClass.simpleName
+            Console.errln("Shamash could not finish. $failure")
+            Console.errln("If this repeats, include the command and this message in your Shamash issue.")
+            ExitCode.RUNTIME_ERROR.code
+        }
+    if (requested == "scan") {
+        GitHubScanFeedback.publish(args.toList(), code, scanCommand.result, failure ?: scanCommand.recovery, scanCommand.threshold)
     }
-
-    val invoked = commands.firstOrNull { it.wasInvoked }
-    exitProcess((invoked?.exitCode ?: ExitCode.OK).code)
+    return code
 }
 
 private object Console {
@@ -131,13 +183,10 @@ private abstract class CommandBase(
     name: String,
     actionDescription: String,
 ) : Subcommand(name, actionDescription) {
-    var wasInvoked: Boolean = false
-        private set
     var exitCode: ExitCode = ExitCode.OK
         protected set
 
     final override fun execute() {
-        wasInvoked = true
         exitCode = run()
     }
 
@@ -177,27 +226,27 @@ private class LicenseCommand : CommandBase("license", "Show license and source")
     }
 }
 
-private fun discoverConfig(projectRoot: Path): Path? =
-    ProjectLayout.ASM_CONFIG_CANDIDATES
-        .asSequence()
-        .map { projectRoot.resolve(it).normalize() }
-        .firstOrNull { it.exists() && it.isRegularFile() }
+private fun discoverConfig(
+    projectRoot: Path,
+    option: String = "--config",
+): Path? {
+    val candidates =
+        ProjectLayout.ASM_CONFIG_CANDIDATES
+            .map { projectRoot.resolve(it).normalize() }
+            .filter { it.isRegularFile() }
+    require(candidates.size <= 1) {
+        "More than one Shamash config was found:\n" + candidates.joinToString("\n") { "  $it" } +
+            "\nChoose one explicitly with $option <path>. Relative paths are resolved under --project."
+    }
+    return candidates.singleOrNull()
+}
 
 private fun loadResourceBytes(path: String): ByteArray? = ProjectLayout::class.java.getResourceAsStream(path)?.use { it.readBytes() }
 
-private fun printNoBytecode(projectRoot: Path) {
-    Console.errln("No compiled JVM classes found.")
-    Console.errln()
-    Console.errln("Shamash analyzes compiled Java/Kotlin code.")
-    ProjectBuildDetector.detect(projectRoot)?.let {
-        Console.errln("This looks like a ${it.tool} project. Build it first:")
-        Console.errln()
-        Console.errln("    ${it.command}")
-        Console.errln()
-        Console.errln("Then run:")
-        Console.errln()
-        Console.errln("    shamash scan")
-    } ?: Console.errln("Build the project first, then run `shamash scan` again.")
+private fun noBytecode(projectRoot: Path): String {
+    val build = ProjectBuildDetector.detect(projectRoot)?.let { "run ${it.command}" } ?: "build the project's JVM classes"
+    return "No compiled JVM classes found. In $projectRoot, $build. " +
+        "If you already built the project, check the configured class directories and JAR patterns."
 }
 
 private class InitCommand : CommandBase("init", "Create a small production-ready Shamash config") {
@@ -242,19 +291,24 @@ private class InitCommand : CommandBase("init", "Create a small production-ready
             return ExitCode.OK
         }
 
-        val target = outPath?.let { projectRoot.resolve(it).normalize() } ?: projectRoot.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
+        val target =
+            outPath?.let { projectRoot.resolve(it).normalize() }
+                ?: discoverConfig(projectRoot, "--path") ?: projectRoot.resolve(ProjectLayout.ASM_CONFIG_RELATIVE_YML)
         return try {
             target.parent?.createDirectories()
             if (target.exists() && !force) {
                 Console.errln("Config already exists: $target (use --force to overwrite)")
+                Console.errln("To use it without replacing it: " + CliGuidance.projectCommand("validate", projectRoot, target))
                 ExitCode.CONFIG_ERROR
             } else {
                 Files.write(target, bytes)
                 Console.println("Created: $target")
                 Console.println("Preset : ${preset.trim().lowercase()}")
                 Console.println()
-                Console.println("For an existing project, accept current debt once with:")
-                Console.println("    shamash baseline create")
+                Console.println("Review the rules, then validate and scan:")
+                Console.println("    " + CliGuidance.projectCommand("validate", projectRoot, target))
+                Console.println("    " + CliGuidance.projectCommand("scan", projectRoot, target))
+                Console.println("Review findings before deciding whether any existing violations should be accepted in a baseline.")
                 ExitCode.OK
             }
         } catch (t: Throwable) {
@@ -273,7 +327,8 @@ private class ValidateCommand : CommandBase("validate", "Validate the project Sh
         val projectRoot = Paths.get(project).normalize().absolute()
         val configPath = config?.let { projectRoot.resolve(it).normalize() } ?: discoverConfig(projectRoot)
         if (configPath == null || !configPath.isRegularFile()) {
-            Console.errln("ASM config not found under ${ProjectLayout.ASM_CONFIG_DIR}")
+            Console.errln("ASM config not found: " + (configPath ?: projectRoot.resolve(ProjectLayout.ASM_CONFIG_DIR)))
+            Console.errln("Select an existing file with --config <path>, or create one: " + CliGuidance.projectCommand("init", projectRoot))
             return ExitCode.CONFIG_ERROR
         }
         val registry = RegistryProviders.resolve(registryId) ?: return ExitCode.CONFIG_ERROR
@@ -342,7 +397,7 @@ private object RegistryProviders {
         val provider = loaded.providers[id]
         if (provider == null) {
             Console.errln("Unknown registry id: '$id'")
-            Console.errln("Available registry ids: ${loaded.providers.keys.sorted().joinToString().ifBlank { "default" }}")
+            Console.errln("Available registry ids: ${(loaded.providers.keys + "default").sorted().joinToString()}")
             Console.errln("Run: shamash registry list")
             return null
         }
@@ -370,7 +425,7 @@ private class RegistryCommand : CommandBase("registry", "List available advanced
         }
         val providers = loaded.providers.values.sortedBy { it.id }
         if (providers.isEmpty()) {
-            Console.println("No registry providers found on the classpath.")
+            Console.println("No registry providers found on the classpath. The built-in 'default' registry is available.")
             return ExitCode.OK
         }
         Console.println("ID       NAME                              IMPLEMENTATION")
@@ -381,7 +436,15 @@ private class RegistryCommand : CommandBase("registry", "List available advanced
     }
 }
 
-private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for architecture risks and violations") {
+private class ScanCommand(
+    private val invocation: List<String>,
+) : CommandBase("scan", "Check compiled JVM code against architecture rules") {
+    var result: io.shamash.asm.core.scan.ScanResult? = null
+        private set
+    var recovery: String? = null
+        private set
+    var threshold: String? = null
+        private set
     private val project by option(ArgType.String, fullName = "project", description = "Project root").default(".")
     private val config: String? by option(ArgType.String, fullName = "config", description = "Explicit asm.yml path")
     private val scopeRaw: String? by option(ArgType.String, fullName = "scope", description = "Override scan scope")
@@ -411,67 +474,37 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
 
     override fun run(): ExitCode {
         val projectRoot = Paths.get(project).normalize().absolute()
-        val failOn =
-            try {
-                FailOn.parse(failOnRaw)
-            } catch (t: Throwable) {
-                Console.errln(t.message ?: "Invalid --fail-on")
-                return ExitCode.CONFIG_ERROR
-            }
-        val scope =
-            try {
-                parseScanScopeOrNull(scopeRaw)
-            } catch (t: Throwable) {
-                Console.errln(t.message ?: "Invalid --scope")
-                return ExitCode.CONFIG_ERROR
-            }
-        val follow =
-            try {
-                parseBoolOrNull(followSymlinksRaw, "--follow-symlinks")
-            } catch (t: Throwable) {
-                Console.errln(t.message ?: "Invalid --follow-symlinks")
-                return ExitCode.CONFIG_ERROR
-            }
+        require(Files.isDirectory(projectRoot)) { "Project directory not found: $projectRoot. Use --project with the directory you built." }
+        val failOn = FailOn.parse(failOnRaw)
+        threshold = failOn.name
+        val scope = parseScanScopeOrNull(scopeRaw)
+        val follow = parseBoolOrNull(followSymlinksRaw, "--follow-symlinks")
 
         fun positive(
             value: Int?,
             name: String,
         ): Int? {
-            if (value != null && value <= 0) throw IllegalArgumentException("Invalid $name: $value (must be > 0)")
+            require(value == null || value > 0) { "Invalid $name: $value (must be > 0)" }
             return value
         }
-        val maxClasses: Int?
-        val maxJarBytes: Int?
-        val maxClassBytes: Int?
-        try {
-            maxClasses = positive(maxClassesOverride, "--max-classes")
-            maxJarBytes = positive(maxJarBytesOverride, "--max-jar-bytes")
-            maxClassBytes = positive(maxClassBytesOverride, "--max-class-bytes")
-        } catch (t: Throwable) {
-            Console.errln(t.message ?: "Invalid scan limit")
-            return ExitCode.CONFIG_ERROR
-        }
-        val factsFormat =
-            try {
-                parseFactsFormatOrNull(factsFormatRaw, exportFacts)
-            } catch (t: Throwable) {
-                Console.errln(t.message ?: "Invalid --facts-format")
-                return ExitCode.CONFIG_ERROR
-            }
-
-        val explicitConfig = config?.let { projectRoot.resolve(it).normalize() }
-        val projectConfig = explicitConfig ?: discoverConfig(projectRoot)
-        val discoveryMode = projectConfig == null
-        if (discoveryMode && exportFacts) {
-            Console.errln("--export-facts requires a project config. Run `shamash init` first.")
-            return ExitCode.CONFIG_ERROR
+        val maxClasses = positive(maxClassesOverride, "--max-classes")
+        val maxJarBytes = positive(maxJarBytesOverride, "--max-jar-bytes")
+        val maxClassBytes = positive(maxClassBytesOverride, "--max-class-bytes")
+        val factsFormat = parseFactsFormatOrNull(factsFormatRaw, exportFacts)
+        val projectConfig = config?.let { projectRoot.resolve(it).normalize() } ?: discoverConfig(projectRoot)
+        require(projectConfig != null || !exportFacts) {
+            "--export-facts requires a project config. Create and review one first: " + CliGuidance.projectCommand("init", projectRoot)
         }
         val scanOverrides = ScanOverrides(scope, follow, maxClasses, maxJarBytes, maxClassBytes)
         val overrides =
             RunOverrides(scan = scanOverrides).takeIf {
                 listOf(scope, follow, maxClasses, maxJarBytes, maxClassBytes).any { value -> value != null }
             }
-        val registry = RegistryProviders.resolve(registryId) ?: return ExitCode.CONFIG_ERROR
+        val registry =
+            RegistryProviders.resolve(registryId) ?: run {
+                recovery = "Could not load the selected rule registry. Check its provider and run shamash registry list."
+                return ExitCode.CONFIG_ERROR
+            }
         val runner = ShamashAsmScanRunner(ShamashAsmEngine(registry = registry, toolName = "Shamash", toolVersion = CliMeta.version))
         val res =
             runner.run(
@@ -485,11 +518,18 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
                 ),
                 overrides,
             )
+        result = res
+        val discoveryMode = res.configPath == null
 
         if (res.configErrors.isNotEmpty()) {
             Console.errln("Config issues: ${res.configErrors.size}")
             res.configErrors.forEach { Console.errln("- ${it.severity.name} ${it.path}: ${it.message}") }
-            if (res.hasConfigErrors) return ExitCode.CONFIG_ERROR
+            if (res.hasConfigErrors) {
+                Console.errln(
+                    "Validate the corrected rules: " + CliGuidance.projectCommand("validate", projectRoot, projectConfig, registryId),
+                )
+                return ExitCode.CONFIG_ERROR
+            }
         }
         if (res.scanErrors.isNotEmpty()) {
             Console.errln("Scan errors: ${res.scanErrors.size}")
@@ -500,7 +540,7 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
             if (verbose) {
                 res.factsErrors.forEach { Console.errln("- ${it.originId} :: ${it.phase}: ${it.message}") }
             } else {
-                Console.errln("Use --verbose for details.")
+                Console.errln("Inspect the affected bytecode: " + CliGuidance.command(invocation + "--verbose"))
             }
         }
         if (res.truncated) {
@@ -509,9 +549,15 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
         val engine = res.engine
         if (engine == null) {
             val configReadFailed = projectConfig != null && res.scanErrors.all { it.phase == ScanError.Phase.CONFIG_READ }
-            if (res.hasScanErrors) return if (configReadFailed) ExitCode.CONFIG_ERROR else ExitCode.RUNTIME_ERROR
+            if (res.hasScanErrors) {
+                Console.errln("Correct the paths or permissions shown above, then retry: " + CliGuidance.command(invocation))
+                return if (configReadFailed) ExitCode.CONFIG_ERROR else ExitCode.RUNTIME_ERROR
+            }
             if (res.classUnits == 0) {
-                printNoBytecode(projectRoot)
+                val hint = noBytecode(projectRoot)
+                recovery = hint
+                Console.errln(hint)
+                Console.errln("Then retry: " + CliGuidance.command(invocation))
                 return ExitCode.CONFIG_ERROR
             }
             Console.errln("Engine did not run.")
@@ -527,7 +573,13 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
             Console.println()
         }
         if (findings.isEmpty()) {
-            Console.println(if (res.isSuccess) "No architecture issues found." else "No findings in the incomplete analysis.")
+            val message =
+                if (res.isSuccess) {
+                    "No findings from the rules evaluated against the scanned classes."
+                } else {
+                    "No findings in the incomplete analysis."
+                }
+            Console.println(message)
         } else {
             Console.println("Shamash found ${findings.size} architecture issue${if (findings.size == 1) "" else "s"}")
             Console.println()
@@ -553,18 +605,27 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
 
         if (discoveryMode) {
             Console.println()
-            Console.println("Ready to enforce architecture? Run: shamash init")
+            Console.println("Project rules were not enforced; --fail-on does not apply in discovery mode.")
+            Console.println("To choose project rules, create and review a config: " + CliGuidance.projectCommand("init", projectRoot))
         }
+
+        engine.export?.outputDir?.let { Console.println("Reports: $it") }
 
         if (verbose) printVerbose(res, engine.summary)
         if (printAnalysisSummary) printAnalysis(engine)
 
-        if (!res.isSuccess) return ExitCode.RUNTIME_ERROR
+        if (!res.isSuccess) {
+            Console.errln("Check incomplete (exit 3). Resolve the errors above before treating this check as a pass.")
+            return ExitCode.RUNTIME_ERROR
+        }
         return if (discoveryMode) {
             ExitCode.OK
         } else if (failOn.shouldFail(counts)) {
+            Console.errln("Check failed (exit 4): findings reached --fail-on ${failOn.name}.")
+            Console.errln("Review the findings, make the intended changes, then rerun: " + CliGuidance.command(invocation))
             ExitCode.FINDINGS_THRESHOLD
         } else {
+            Console.println("Check complete: the configured --fail-on ${failOn.name} threshold was not reached.")
             ExitCode.OK
         }
     }
@@ -609,7 +670,10 @@ private class ScanCommand : CommandBase("scan", "Scan compiled JVM code for arch
     }
 }
 
-private class BaselineCommand : CommandBase("baseline", "Manage accepted architecture debt") {
+private class BaselineCommand(
+    private val applyBaselineConfig: (BaselineConfigEditPlan) -> Unit,
+    private val restoreBaselineFile: (Path, ByteArray?) -> Unit,
+) : CommandBase("baseline", "Manage accepted architecture debt") {
     private val action by argument(ArgType.String, description = "Action (supported: create)")
     private val project by option(ArgType.String, fullName = "project", description = "Project root").default(".")
     private val config: String? by option(ArgType.String, fullName = "config", description = "Explicit asm.yml path")
@@ -624,7 +688,8 @@ private class BaselineCommand : CommandBase("baseline", "Manage accepted archite
         val projectRoot = Paths.get(project).normalize().absolute()
         val configPath = config?.let { projectRoot.resolve(it).normalize() } ?: discoverConfig(projectRoot)
         if (configPath == null || !configPath.isRegularFile()) {
-            Console.errln("No Shamash config found. Run `shamash init` first.")
+            Console.errln("No Shamash config found: " + (configPath ?: projectRoot.resolve(ProjectLayout.ASM_CONFIG_DIR)))
+            Console.errln("Use --config <path>, or create a config: " + CliGuidance.projectCommand("init", projectRoot))
             return ExitCode.CONFIG_ERROR
         }
         val registry = RegistryProviders.resolve(registryId) ?: return ExitCode.CONFIG_ERROR
@@ -651,7 +716,8 @@ private class BaselineCommand : CommandBase("baseline", "Manage accepted archite
         val baselinePath = resolveBaselinePath(projectRoot, cfg.baseline.path)
         if (baselinePath.exists() && !force) {
             Console.errln("Baseline already exists: $baselinePath")
-            Console.errln("Use --force to replace it.")
+            Console.errln("Review new findings with " + CliGuidance.projectCommand("scan", projectRoot, configPath, registryId))
+            Console.errln("Use --force only if you intend to replace the accepted baseline with the current findings.")
             return ExitCode.CONFIG_ERROR
         }
         val previousBaseline =
@@ -677,7 +743,8 @@ private class BaselineCommand : CommandBase("baseline", "Manage accepted archite
             return ExitCode.RUNTIME_ERROR
         }
         if (res.classUnits == 0) {
-            printNoBytecode(projectRoot)
+            Console.errln(noBytecode(projectRoot))
+            Console.errln("Then retry: " + CliGuidance.projectCommand("baseline create", projectRoot, configPath, registryId))
             return ExitCode.CONFIG_ERROR
         }
         val engine = res.engine ?: return ExitCode.RUNTIME_ERROR.also { Console.errln("Engine did not run.") }
@@ -694,11 +761,11 @@ private class BaselineCommand : CommandBase("baseline", "Manage accepted archite
             return ExitCode.RUNTIME_ERROR
         }
         try {
-            configEdit.apply()
+            applyBaselineConfig(configEdit)
         } catch (t: Throwable) {
             Console.errln("Failed to switch baseline config to VERIFY: ${t.message ?: t::class.java.simpleName}")
             try {
-                restoreBaseline(baselinePath, previousBaseline)
+                restoreBaselineFile(baselinePath, previousBaseline)
             } catch (restore: Throwable) {
                 Console.errln("Baseline restoration also failed: ${restore.message ?: restore::class.java.simpleName}")
             }
@@ -810,6 +877,10 @@ private class AnalysisCommand : CommandBase("analysis", "Print summaries from ex
     private val top by option(ArgType.Int, fullName = "top", description = "Entries per section").default(5)
 
     override fun run(): ExitCode {
+        if (top < 0) {
+            Console.errln("--top must be >= 0; use 0 to show section totals only.")
+            return ExitCode.CONFIG_ERROR
+        }
         val projectBase = Paths.get(".").toAbsolutePath().normalize()
         val defaultOut = ExportOutputLayout.normalizeOutputDir(projectBasePath = projectBase, outputDir = null)
         val dir = (dirRaw?.let { Paths.get(it) } ?: defaultOut).toAbsolutePath().normalize()
@@ -818,15 +889,22 @@ private class AnalysisCommand : CommandBase("analysis", "Print summaries from ex
         val scores = dir.resolve(ExportOutputLayout.ANALYSIS_SCORES_JSON_FILE_NAME)
         if (!Files.exists(graphs) && !Files.exists(hotspots) && !Files.exists(scores)) {
             Console.errln("No analysis artifacts found under: $dir")
+            Console.errln("Run a configured scan with analysis exports enabled, then use --dir with the printed Reports directory.")
             return ExitCode.RUNTIME_ERROR
         }
-        AnalysisCliFormatter
-            .summaryLines(
-                AnalysisSidecarReader.readAll(graphs, hotspots, scores),
-                top,
-                top,
-                top,
-            ).forEach { Console.println(it) }
+        try {
+            AnalysisCliFormatter
+                .summaryLines(
+                    AnalysisSidecarReader.readAll(graphs, hotspots, scores),
+                    top,
+                    top,
+                    top,
+                ).forEach { Console.println(it) }
+        } catch (e: Exception) {
+            Console.errln("Could not read analysis reports in $dir: ${e.message}")
+            Console.errln("Regenerate the reports with the configured scan, then retry with the printed Reports directory.")
+            return ExitCode.RUNTIME_ERROR
+        }
         return ExitCode.OK
     }
 }
@@ -879,6 +957,8 @@ private class FactsCommand : CommandBase("facts", "Inspect exported facts") {
         val raw = path?.trim().orEmpty()
         if (raw.isEmpty()) {
             Console.errln("Missing --path")
+            Console.errln("Choose an exported facts file: shamash facts --path <facts.json or facts.jsonl.gz>")
+            Console.errln("To generate it, run a configured scan with --export-facts and use the printed Reports directory.")
             return ExitCode.CONFIG_ERROR
         }
         val p = Paths.get(raw).normalize().absolute()

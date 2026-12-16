@@ -20,11 +20,23 @@ dependencies {
     kover(project(":shamash-psi-core"))
     kover(project(":shamash-cli"))
     kover(project(":shamash-intellij-plugin"))
+    kover(project(":shamash-gradle-plugin"))
+    kover(project(":shamash-maven-plugin"))
+}
+
+val cliProcessCoverage = project(":shamash-cli").layout.buildDirectory.file("kover/cli-process.ic")
+
+kover {
+    reports {
+        total {
+            additionalBinaryReports.add(cliProcessCoverage.map { it.asFile })
+        }
+    }
 }
 
 allprojects {
     group = "io.github.aalsanie"
-    version = "0.92.0"
+    version = "1.0.0"
 
     repositories {
         mavenCentral()
@@ -59,7 +71,7 @@ subprojects {
         }
     }
     tasks.withType<org.gradle.api.tasks.bundling.Zip>()
-        .matching { it is Jar || it.name == "dokkaJavadocJar" }
+        .matching { it is Jar || it.name in setOf("dokkaJavadocJar", "plainJavadocJar") }
         .configureEach {
             dependsOn(writeSourcePointer)
             from(licenseFile) {
@@ -172,6 +184,17 @@ tasks.register("publishLibrariesToTestRepository") {
         ":shamash-artifacts:publishAllPublicationsToTestRepository",
         ":shamash-export:publishAllPublicationsToTestRepository",
         ":shamash-asm-core:publishAllPublicationsToTestRepository",
+    )
+}
+
+tasks.register("publishBuildToolsToTestRepository") {
+    group = "publishing"
+    description = "Publishes the CLI runtime, Gradle marker and build plugins with their matching libraries."
+    dependsOn(
+        "publishLibrariesToTestRepository",
+        ":shamash-cli:publishAllPublicationsToTestRepository",
+        ":shamash-gradle-plugin:publishAllPublicationsToTestRepository",
+        ":shamash-maven-plugin:publishAllPublicationsToTestRepository",
     )
 }
 

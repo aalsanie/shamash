@@ -25,6 +25,22 @@ publications = load("verify-publications")
 plugin_tests = load("verify-plugin-tests")
 
 
+class PackagedCliSelectionTest(unittest.TestCase):
+    def test_ambiguous_glob_names_candidates_before_opening_either_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("shamash-previous.zip", "shamash-candidate.zip"):
+                (root / name).touch()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "cli-smoke-test.py"), str(root / "*.zip")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Pass the exact candidate ZIP", result.stderr)
+            self.assertIn("shamash-previous.zip", result.stderr)
+            self.assertIn("shamash-candidate.zip", result.stderr)
+
+
 class SignatureVerificationTest(unittest.TestCase):
     PRIMARY = "A" * 40
     SUBKEY = "B" * 40

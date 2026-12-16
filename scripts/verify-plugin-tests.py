@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import re
+import sys
 import xml.etree.ElementTree as ET
 
 from verification_support import ROOT
@@ -86,20 +88,47 @@ def verify(
     print(f"Verified execution of {sum(map(len, expected.values()))} IntelliJ tests across {len(expected)} classes.")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify all expected IntelliJ tests actually executed")
+    parser.add_argument("--module", choices=("all", "plugin", "psi"), default="all",
+                        help="Fixture module to check (default: both plugin and PSI core)")
     parser.add_argument("--integration", action="store_true", help="Check JUnit 5 Starter/Driver IDE journeys")
     parser.add_argument("--essential", action="store_true", help="Check only JUnit 5 tests tagged essential")
     parser.add_argument("--benchmark", action="store_true", help="Check only opt-in JUnit 5 benchmarks")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if (args.essential or args.benchmark) and not args.integration:
         parser.error("--essential and --benchmark require --integration")
     if args.essential and args.benchmark:
         parser.error("--essential and --benchmark cannot be combined")
-    module = ROOT / "shamash-intellij-plugin"
-    source_root = module / ("src/integrationTest/kotlin" if args.integration else "src/test/kotlin")
-    results_root = module / ("build/test-results/integrationTest" if args.integration else "build/test-results/test")
-    verify(
-        source_root, results_root,
-        junit5=args.integration, essential_only=args.essential, benchmark_only=args.benchmark,
+    if args.integration and args.module == "psi":
+        parser.error("Real IDE journeys belong to the plugin; omit --module or use --module plugin")
+    modules = (
+        ["shamash-intellij-plugin"] if args.integration or args.module == "plugin" else
+        ["shamash-psi-core"] if args.module == "psi" else
+        ["shamash-intellij-plugin", "shamash-psi-core"]
     )
+    for name in modules:
+        module = ROOT / name
+        source_root = module / ("src/integrationTest/kotlin" if args.integration else "src/test/kotlin")
+        results_root = module / ("build/test-results/integrationTest" if args.integration else "build/test-results/test")
+        try:
+            print(f"Checking {name}:")
+            verify(
+                source_root, results_root,
+                junit5=args.integration, essential_only=args.essential, benchmark_only=args.benchmark,
+            )
+        except (ValueError, OSError, ET.ParseError) as failure:
+            print(f"Test execution could not be verified: {failure}", file=sys.stderr)
+            task = "integrationTest" if args.integration else "test"
+            wrapper = "gradlew.bat" if os.name == "nt" else "./gradlew"
+            suite = "benchmark" if args.benchmark else "essential" if args.essential else "full"
+            selection = f" -PshamashIdeJourneySuite={suite}" if args.integration else ""
+            print(f"Next: run {wrapper} :{name}:{task}{selection}, inspect any failing tests, then rerun this check.",
+                  file=sys.stderr)
+            print(f"Expected test reports: {results_root}", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

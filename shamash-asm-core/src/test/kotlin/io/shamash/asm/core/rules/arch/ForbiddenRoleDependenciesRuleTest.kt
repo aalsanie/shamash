@@ -11,6 +11,7 @@ import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.SchemaResources
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
+import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
 import io.shamash.asm.core.engine.rules.arch.ForbiddenRoleDependenciesRule
 import io.shamash.asm.core.facts.model.ClassFact
 import io.shamash.asm.core.facts.model.DependencyEdge
@@ -133,6 +134,71 @@ class ForbiddenRoleDependenciesRuleTest {
             )
 
         assertTrue(findings.isEmpty())
+    }
+
+    @Test
+    fun malformedAndUnreachableForbiddenPairsDoNotProduceFindings() {
+        val config = validatedReferenceConfig()
+        val base = forbiddenRoleRule(config)
+        val facts = facts(listOf(CONTROLLER to SERVICE, SERVICE to CONTROLLER))
+        val malformed =
+            listOf(
+                emptyMap<String, Any?>(),
+                mapOf("forbidden" to "bad"),
+                mapOf("forbidden" to emptyMap<String, Any>()),
+                mapOf("forbidden" to mapOf(" " to listOf("service"), "controller" to 1)),
+                mapOf("forbidden" to mapOf("controller" to listOf(1, " "))),
+                mapOf("forbidden" to mapOf("controller" to listOf("controller"))),
+                mapOf("forbidden" to mapOf("controller" to listOf("repository")), "direction" to "bad"),
+                mapOf("forbidden" to mapOf("controller" to listOf("repository")), "direction" to "transitive"),
+                mapOf("forbidden" to mapOf("missing" to listOf("repository")), "direction" to "transitive"),
+            )
+        for (params in malformed) {
+            assertTrue(evaluator.evaluate(facts, base.copy(params = params), config).isEmpty(), params.toString())
+        }
+    }
+
+    @Test
+    fun roleRulesBoundExamplesAndIgnoreDuplicateOrUnclassifiedEdges() {
+        val config = validatedReferenceConfig()
+        val sources = (1..12).map { classFact("demo.Controller$it") }
+        val target = classFact(REPOSITORY)
+        val external = TypeRef.fromInternalName("external/Missing")
+        val knownEdges = sources.map { dependency(it.type, target.type) }
+        val allEdges = knownEdges + knownEdges.first() + dependency(sources.first().type, external)
+        val roles = sources.associate { it.fqName to "controller" } + (target.fqName to "repository")
+        val index =
+            FactIndex(
+                classes = sources + target,
+                methods = emptyList(),
+                fields = emptyList(),
+                edges = allEdges,
+                roles = mapOf("controller" to sources.map { it.fqName }.toSet(), "repository" to setOf(target.fqName)),
+                classToRole = roles,
+            )
+        val forbidden = forbiddenRoleRule(config)
+        val forbiddenFinding = evaluator.evaluate(index, forbidden, config).single()
+        val allowed = forbidden.copy(name = "allowedRoleDependencies", params = mapOf("allow" to listOf("controller -> service")))
+        val allowedFinding = AllowedRoleDependenciesRule().evaluate(index, allowed, config).single()
+        for (finding in listOf(forbiddenFinding, allowedFinding)) {
+            assertEquals("true", finding.data["examplesTruncated"])
+            assertEquals(
+                10,
+                finding.data
+                    .getValue("examples")
+                    .split(',')
+                    .size,
+            )
+            assertTrue(
+                finding.data
+                    .getValue("examples")
+                    .split(',')
+                    .all { it.endsWith("->$REPOSITORY") },
+            )
+            assertEquals("demo.Controller1", finding.classFqn)
+        }
+        val permitted = allowed.copy(params = mapOf("allow" to listOf("controller -> repository")))
+        assertTrue(AllowedRoleDependenciesRule().evaluate(index, permitted, config).isEmpty())
     }
 
     private fun validatedReferenceConfig(): ShamashAsmConfigV1 {

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<plugin>
+  <name>Shamash Maven plugin</name>
+  <description>Create and check JVM architecture policies.</description>
+  <groupId>io.github.aalsanie</groupId>
+  <artifactId>shamash-maven-plugin</artifactId>
+  <version>@VERSION@</version>
+  <goalPrefix>shamash</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <requiredJavaVersion>17</requiredJavaVersion>
+  <requiredMavenVersion>3.9.0</requiredMavenVersion>
+  <mojos>
+    <mojo>
+      <goal>check</goal>
+      <description>Verify compiled production code against the project architecture policy.</description>
+      <requiresProject>true</requiresProject>
+      <requiresOnline>false</requiresOnline>
+      <phase>verify</phase>
+      <implementation>io.shamash.maven.ShamashMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter><name>projectDirectory</name><type>java.io.File</type><required>true</required><editable>false</editable><description>Current module directory.</description></parameter>
+        <parameter><name>configFile</name><type>java.io.File</type><required>true</required><editable>true</editable><description>Architecture policy file.</description></parameter>
+        <parameter><name>command</name><type>java.lang.String</type><required>true</required><editable>false</editable><description>Shamash CLI subcommand.</description></parameter>
+        <parameter><name>packaging</name><type>java.lang.String</type><required>true</required><editable>false</editable><description>Maven module packaging.</description></parameter>
+        <parameter><name>pluginArtifacts</name><type>java.util.List</type><required>true</required><editable>false</editable><description>Resolved tool and rule provider artifacts.</description></parameter>
+        <parameter><name>failOn</name><type>java.lang.String</type><required>true</required><editable>true</editable><description>Lowest finding severity that fails the build.</description></parameter>
+        <parameter><name>registry</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Rule registry provider ID.</description></parameter>
+      </parameters>
+      <configuration>
+        <projectDirectory implementation="java.io.File" default-value="${project.basedir}"/>
+        <configFile implementation="java.io.File" default-value="${project.basedir}/shamash/configs/asm.yml">${shamash.configFile}</configFile>
+        <command implementation="java.lang.String" default-value="scan"/>
+        <packaging implementation="java.lang.String" default-value="${project.packaging}"/>
+        <pluginArtifacts implementation="java.util.List" default-value="${plugin.artifacts}"/>
+        <failOn implementation="java.lang.String" default-value="ERROR">${shamash.failOn}</failOn>
+        <registry implementation="java.lang.String">${shamash.registry}</registry>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>init</goal>
+      <description>Create a starter policy and preserve existing configuration.</description>
+      <requiresProject>true</requiresProject>
+      <requiresOnline>false</requiresOnline>
+      <implementation>io.shamash.maven.ShamashMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter><name>projectDirectory</name><type>java.io.File</type><required>true</required><editable>false</editable><description>Current module directory.</description></parameter>
+        <parameter><name>configFile</name><type>java.io.File</type><required>true</required><editable>true</editable><description>Architecture policy file.</description></parameter>
+        <parameter><name>command</name><type>java.lang.String</type><required>true</required><editable>false</editable><description>Shamash CLI subcommand.</description></parameter>
+        <parameter><name>packaging</name><type>java.lang.String</type><required>true</required><editable>false</editable><description>Maven module packaging.</description></parameter>
+        <parameter><name>pluginArtifacts</name><type>java.util.List</type><required>true</required><editable>false</editable><description>Resolved tool and rule provider artifacts.</description></parameter>
+      </parameters>
+      <configuration>
+        <projectDirectory implementation="java.io.File" default-value="${project.basedir}"/>
+        <configFile implementation="java.io.File" default-value="${project.basedir}/shamash/configs/asm.yml">${shamash.configFile}</configFile>
+        <command implementation="java.lang.String" default-value="init"/>
+        <packaging implementation="java.lang.String" default-value="${project.packaging}"/>
+        <pluginArtifacts implementation="java.util.List" default-value="${plugin.artifacts}"/>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>

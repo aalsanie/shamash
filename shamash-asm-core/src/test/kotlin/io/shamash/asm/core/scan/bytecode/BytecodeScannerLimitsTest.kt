@@ -370,6 +370,71 @@ class BytecodeScannerLimitsTest {
         }
     }
 
+    @Test
+    fun `module descriptors in separate outputs are not duplicate logical classes`() {
+        withProject { project ->
+            fun descriptor(name: String): ByteArray =
+                org.objectweb.asm
+                    .ClassWriter(0)
+                    .apply {
+                        visit(org.objectweb.asm.Opcodes.V17, org.objectweb.asm.Opcodes.ACC_MODULE, "module-info", null, null, null)
+                        visitModule(name, 0, null).visitEnd()
+                        visitEnd()
+                    }.toByteArray()
+
+            write(project, "build/classes/one/module-info.class", descriptor("one"))
+            jar(project, "lib/two.jar", "module-info.class" to descriptor("two"))
+            val result = BytecodeScanner().scan(project, bytecode(), limits())
+            assertEquals(2, result.units.size)
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertFalse(result.truncated)
+        }
+    }
+
+    @Test
+    fun `truncated directory prevents later jar origins from being read`() {
+        withProject { project ->
+            write(project, "build/classes/A.class", byteArrayOf(1))
+            write(project, "build/classes/B.class", byteArrayOf(2))
+            write(project, "lib/broken.jar", byteArrayOf(3))
+            val result = BytecodeScanner().scan(project, bytecode(), limits(maxClasses = 1))
+            assertEquals(1, result.units.size)
+            assertTrue(result.truncated)
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(2, result.origins.size)
+        }
+    }
+
+    @Test
+    fun `symlink traversal reports cycles only when explicitly enabled`() {
+        withProject { project ->
+            val path = write(project, "build/classes/App.class", byteArrayOf(1))
+            val link = path.parent.resolve("cycle")
+            try {
+                Files.createSymbolicLink(link, path.parent)
+            } catch (_: UnsupportedOperationException) {
+                return@withProject
+            } catch (_: java.nio.file.FileSystemException) {
+                // Windows may require developer mode or additional privileges.
+                return@withProject
+            } catch (_: SecurityException) {
+                return@withProject
+            }
+            try {
+                val disabled = BytecodeScanner().scan(project, bytecode(), limits())
+                assertEquals(listOf("build/classes/App.class"), disabled.units.map { it.originId })
+                assertTrue(disabled.errors.isEmpty(), disabled.errors.toString())
+                val enabled = BytecodeScanner().scan(project, bytecode(), limits().copy(followSymlinks = true))
+                assertEquals(disabled.units.map { it.originId }, enabled.units.map { it.originId })
+                assertTrue(enabled.errors.any { it.message.startsWith("Failed to access path:") })
+                assertTrue(enabled.errors.any { it.message.startsWith("Failed to access class file:") })
+                assertFalse(enabled.truncated)
+            } finally {
+                Files.deleteIfExists(link)
+            }
+        }
+    }
+
     private fun bytecode(): BytecodeConfig =
         BytecodeConfig(
             roots = listOf("."),

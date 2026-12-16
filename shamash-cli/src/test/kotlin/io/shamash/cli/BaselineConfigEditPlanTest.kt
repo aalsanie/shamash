@@ -66,4 +66,68 @@ class BaselineConfigEditPlanTest {
             dir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun verifyModeDoesNotReadOrRewriteTheConfig() {
+        val dir = Files.createTempDirectory("shamash-baseline-verify")
+        try {
+            val missing = dir.resolve("missing.yml")
+            BaselineConfigEditPlan.prepare(missing, BaselineMode.VERIFY).apply()
+            assertEquals(false, Files.exists(missing))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commentsAndMissingFinalNewlineSurviveModeUpdate() {
+        val dir = Files.createTempDirectory("shamash-baseline-comment")
+        try {
+            val path = dir.resolve("asm.yml")
+            val original = "version: 1\nbaseline:\n  # accepted debt\n  mode: NONE # preserve\n  path: baseline.json"
+            Files.writeString(path, original)
+            BaselineConfigEditPlan.prepare(path, BaselineMode.NONE).apply()
+            assertEquals(original.replace("mode: NONE", "mode: VERIFY"), Files.readString(path))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun modeInAnotherTopLevelBlockIsNotModified() {
+        val dir = Files.createTempDirectory("shamash-baseline-mode")
+        try {
+            val path = dir.resolve("asm.yml")
+            val original = "baseline:\n  path: baseline.json\nother:\n  mode: GENERATE\n"
+            Files.writeString(path, original)
+            val error =
+                assertFailsWith<IllegalArgumentException> {
+                    BaselineConfigEditPlan.prepare(path, BaselineMode.GENERATE)
+                }
+            assertEquals(true, error.message.orEmpty().contains("baseline.mode not found"))
+            assertEquals(original, Files.readString(path))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun blankLinesAndUnindentedCommentsDoNotTerminateBaselineBlock() {
+        val dir = Files.createTempDirectory("shamash-baseline-blank")
+        try {
+            val path = dir.resolve("asm.yml")
+            val original = "baseline:\n\n# retained comment\n  path: baseline.json\n  mode: NONE\n"
+            Files.writeString(path, original)
+            BaselineConfigEditPlan.prepare(path, BaselineMode.NONE).apply()
+            assertEquals(original.replace("mode: NONE", "mode: VERIFY"), Files.readString(path))
+            val malformed = "baseline:\n  mode: NONE\rtrailing\n"
+            Files.writeString(path, malformed)
+            assertFailsWith<IllegalStateException> {
+                BaselineConfigEditPlan.prepare(path, BaselineMode.NONE)
+            }
+            assertEquals(malformed, Files.readString(path))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
 }

@@ -41,6 +41,9 @@ tasks.test {
 
 kover {
     currentProject {
+        sources {
+            excludedSourceSets.add("integrationTest")
+        }
         instrumentation {
             disabledForTestTasks.add("integrationTest")
         }
@@ -68,6 +71,17 @@ dependencies {
 }
 
 val pluginArchive = tasks.named<Zip>("buildPlugin")
+// Community is a separate distribution through 2025.2. Later versions use the free core of unified IDEA.
+val supportedIdes = listOf("2024.2.1", "2024.3", "2025.1", "2025.2", "2025.3", "2026.1", "2026.2")
+
+fun ideProduct(version: String): IntelliJPlatformType {
+    val release = version.split('.').take(2).map { it.toIntOrNull() }
+    require(release.size == 2 && release.all { it != null }) { "Use an IntelliJ release version such as 2025.2 or 2025.3" }
+    val (year, minor) = release.filterNotNull()
+    return if (year < 2025 || (year == 2025 && minor < 3)) IntelliJPlatformType.IntellijIdeaCommunity else IntelliJPlatformType.IntellijIdea
+}
+
+val journeyVersion = providers.gradleProperty("shamashIdeJourneyVersion").orElse("2024.2.1").get()
 val journeySuite = providers.gradleProperty("shamashIdeJourneySuite").orElse("full").get()
 require(journeySuite in setOf("full", "essential", "benchmark")) {
     "shamashIdeJourneySuite must be 'full', 'essential' or 'benchmark'"
@@ -100,7 +114,8 @@ val integrationTest by intellijPlatformTesting.testIdeUi.registering {
                 .dir("src/integrationTest/fixtures")
                 .asFile.absolutePath,
         )
-        systemProperty("shamash.ide.version", providers.gradleProperty("shamashIdeJourneyVersion").orElse("2024.2.1").get())
+        systemProperty("shamash.ide.version", journeyVersion)
+        systemProperty("shamash.ide.community", ideProduct(journeyVersion) == IntelliJPlatformType.IntellijIdeaCommunity)
         maxParallelForks = 1
     }
 }
@@ -128,11 +143,7 @@ intellijPlatform {
 
     pluginVerification {
         ides {
-            create(IntelliJPlatformType.IntellijIdea, "2024.2.1")
-            create(IntelliJPlatformType.IntellijIdea, "2025.2")
-            create(IntelliJPlatformType.IntellijIdea, "2025.3")
-            create(IntelliJPlatformType.IntellijIdea, "2026.1")
-            create(IntelliJPlatformType.IntellijIdea, "2026.2")
+            supportedIdes.forEach { version -> create(ideProduct(version), version) }
         }
     }
 

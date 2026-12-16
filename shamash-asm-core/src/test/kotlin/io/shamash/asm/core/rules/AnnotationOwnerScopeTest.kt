@@ -83,6 +83,43 @@ class AnnotationOwnerScopeTest {
         assertTrue(evaluator.evaluate(facts.copy(classToRole = emptyMap()), restricted, config).isEmpty())
     }
 
+    @Test
+    fun annotationPatternsMatchInternalNamesAndDescriptorsAndSkipMissingOwners() {
+        val index = facts()
+        val cfg =
+            SchemaResources.openReferenceYaml().reader().use {
+                assertNotNull(ConfigValidation.loadAndValidateV1(it).config)
+            }
+        val annotations = setOf("flag.Forbidden", "flag.Safe", " ")
+        val enriched =
+            index.copy(
+                classes = index.classes.dropLast(1).map { it.copy(annotationsFqns = annotations) },
+                methods = index.methods.map { it.copy(annotationsFqns = annotations) },
+                fields = index.fields.map { it.copy(annotationsFqns = annotations) },
+            )
+        val evaluator = ForbiddenAnnotationUsageRule()
+        for (pattern in listOf("^flag\\.Forbidden$", "^flag/Forbidden$", "^Lflag/Forbidden;$")) {
+            val definition =
+                RuleDef(
+                    "api",
+                    "forbiddenAnnotationUsage",
+                    null,
+                    true,
+                    FindingSeverity.ERROR,
+                    null,
+                    mapOf("forbid" to listOf("^other$", pattern)),
+                )
+            val findings = evaluator.evaluate(enriched, definition, cfg)
+            assertEquals(6, findings.size)
+            assertTrue(findings.all { it.data["matchedPattern"] == pattern })
+            assertTrue(findings.all { it.data["annotationFqn"] == "flag.Forbidden" })
+            assertTrue(findings.none { it.classFqn == "b.Excluded" })
+            for (invalid in listOf(emptyMap(), mapOf("forbid" to emptyList<String>()), mapOf("forbid" to "bad"))) {
+                assertTrue(evaluator.evaluate(enriched, definition.copy(params = invalid), cfg).isEmpty())
+            }
+        }
+    }
+
     private fun facts(): FactIndex {
         val classes =
             listOf(

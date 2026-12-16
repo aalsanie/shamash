@@ -43,7 +43,7 @@ object PsiTypeClassReferences {
                 truncated = true
                 return
             }
-            if (!visited.add(current.canonicalText)) return
+            if (!visited.add(current.internalCanonicalText)) return
             when (current) {
                 is PsiCapturedWildcardType -> {
                     visit(current.wildcard, depth + 1)

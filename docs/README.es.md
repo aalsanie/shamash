@@ -1,115 +1,62 @@
-<p align="center">
-  <a href="../README.md">English</a> •
-  <a href="./README.es.md">Español</a> •
-  <a href="./README.zh-CN.md">简体中文</a> •
-  <a href="./README.pt-BR.md">Português (Brasil)</a> •
-  <a href="./README.ru.md">Русский</a>
-</p>
-
-<p align="center">
-  <img src="../assets/shamash_logo.png" alt="Shamash" width="180"/>
-</p>
+[English](../README.md) · [Español](./README.es.md) · [简体中文](./README.zh-CN.md) · [Português (Brasil)](./README.pt-BR.md) · [Русский](./README.ru.md)
 
 # Shamash
 
-**Controla la arquitectura de Java y Kotlin sin escribir pruebas de arquitectura.**
+Define qué partes de una aplicación JVM pueden depender unas de otras. Asigna responsabilidades a las clases mediante roles, expresa los límites en una política y compruébalos en cada compilación. En IntelliJ puedes explorar esas relaciones y seguir un ciclo hasta el código Java o Kotlin que lo origina.
 
-Investiga las dependencias Java/Kotlin y los ciclos entre paquetes desde IntelliJ. Para aplicar políticas arquitectónicas al código compilado, utiliza la CLI o la integración de CI.
+## Inicio rápido
 
-[![Release](https://img.shields.io/github/v/release/aalsanie/shamash?label=release)](https://github.com/aalsanie/shamash/releases)
-![CI](https://github.com/aalsanie/shamash/actions/workflows/ci.yml/badge.svg)
-[![Licencia](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](../LICENSE)
+Instala Shamash 1.0.0 con Homebrew en macOS o Linux. Homebrew también instala Java 17. En Windows puedes usar el instalador de PowerShell o descargar el ZIP. [Instalación](./QUICK_START.es.md).
 
-## Primer análisis
+```sh
+brew install aalsanie/tap/shamash
+```
 
-Necesitas **Java 17 o posterior** y las clases compiladas. Descarga el [archivo de la CLI y las sumas de verificación](https://github.com/aalsanie/shamash/releases/latest), verifica el archivo y añade el directorio `bin` al `PATH` (`shamash` en Unix, `shamash.bat` en Windows).
+Desde el proyecto JVM, compila el código y ejecuta la política. Para Maven, sustituye `./gradlew classes` por `./mvnw compile`.
 
-```bash
-./gradlew classes  # or ./mvnw package
+```sh
+./gradlew classes
+shamash init
+shamash validate
 shamash scan
 ```
 
-Sin configuración, el análisis muestra los hallazgos sin modificar archivos del proyecto ni devolver un error por las infracciones arquitectónicas.
+`init` crea `shamash/configs/asm.yml` con una regla de ciclos entre paquetes. `validate` comprueba la política. `scan` analiza las clases compiladas. Para explorar un proyecto sin política, compílalo y ejecuta solo `shamash scan`.
 
-## Aplicar reglas
+## Un límite de arquitectura
 
-```bash
-shamash init
-shamash validate
-shamash scan --fail-on ERROR
-```
-
-`init` crea `shamash/configs/asm.yml` con una regla para detectar ciclos de dependencias. Usa `shamash init --preset spring` para los valores predeterminados de Spring o `--preset reference` para el ejemplo completo.
-
-En un proyecto existente, ejecuta `shamash baseline create` para aceptar los hallazgos actuales. Incluye en el repositorio la configuración actualizada y `.shamash/baseline/asm-baseline.json`; los siguientes análisis mostrarán las infracciones nuevas.
-
-## GitHub Actions
+Supón que `OrderPolicy` en `orders.domain` usa `JdbcOrders` en `orders.storage`. El código compila, pero el dominio depende de una implementación de almacenamiento. La política de ejemplo asigna los roles `domain` y `storage` por segmento de paquete y prohíbe esa dirección de dependencia.
 
 ```yaml
-name: Architecture
-
-on: [pull_request, push]
-
-jobs:
-  architecture:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: ./gradlew classes
-      - uses: aalsanie/shamash@v0.92.0
-        with:
-          config: shamash/configs/asm.yml
-          fail-on: ERROR
+params:
+  direction: direct
+  forbidden: { domain: [storage] }
 ```
 
-Para Maven, sustituye el paso de compilación por `./mvnw package`. La acción verifica la suma de comprobación de la CLI antes de analizar.
+Comprueba la política con `shamash scan --config ruta/a/domain-boundary.yml`. Al eliminar la dependencia y recompilar, desaparece ese hallazgo. [Política completa](./asm/domain-boundary.yml).
 
-**Códigos de salida:** `0` análisis completado sin alcanzar el umbral; `2` error de configuración o entrada; `3` análisis fallido o incompleto; `4` hallazgos que alcanzan o superan el umbral.
+## Qué puedes comprobar
 
-## IntelliJ
+- **Responsabilidades y límites.** Asigna roles por paquete, sufijo o anotación. Permite o prohíbe dependencias directas o transitivas. [Ejemplos de reglas](./asm/schema/v1/examples/).
+- **Acoplamiento y API.** Examina ciclos, dependencias entrantes y salientes y puntos de concentración. Limita la superficie pública, las dependencias entre JAR y los orígenes permitidos.
+- **Adopción gradual.** Revisa los hallazgos existentes con el equipo antes de aceptarlos con `shamash baseline create`. Guarda la línea base junto a la política y usa excepciones para casos concretos.
+- **Reglas propias.** Añade reglas ejecutables y su validación a un registro de equipo. Comparte el JAR y selecciónalo con `--registry`. [Registro de ejemplo](./REGISTRY_GUIDE.es.md).
+- **Informes y bibliotecas.** Genera HTML, SARIF, JSON o XML. Desde Java o Kotlin puedes consultar los hechos y ejecutar reglas con `shamash-asm-core`. [Informes de ejemplo](./reports_samples/reports/asm/) · [Código Java de ejemplo](../verification/consumers/maven-java/src/main/java/shamash/verification/JavaSmoke.java).
 
-[Instala el complemento desde JetBrains Marketplace](https://plugins.jetbrains.com/plugin/29504-shamash) y abre **Tools → Shamash**. Usa **Findings** y **Explore** y pulsa **Analyze project**. El complemento no ejecuta las políticas YAML del proyecto ni ofrece correcciones automáticas; utiliza la CLI para políticas, informes y líneas base.
+## Dónde usarlo
 
-## Biblioteca
+**IntelliJ IDEA.** En **Tools → Shamash**, pulsa **Analyze project**. **Findings** explica los ciclos y abre sus referencias. **Explore** muestra qué paquetes dependen de otros. Este flujo funciona sin compilar ni escribir YAML. [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/29504-shamash).
 
-Disponible en Maven Central para Java 17 o posterior.
+**Gradle / Maven.** Shamash 1.0.0 publica el complemento de Gradle en el Gradle Plugin Portal y el de Maven en Maven Central. Ambos aplican la misma política con `./gradlew check` o `./mvnw verify`. [Configurar Gradle o Maven](./build-plugins.md).
 
-**Gradle**
-```kotlin
-dependencies {
-    implementation("io.github.aalsanie:shamash-asm-core:0.92.0")
-}
+**GitHub Actions.** Tras configurar Java y compilar, indica la ruta de la política en el flujo de CI.
+
+```yaml
+- run: ./gradlew classes
+- uses: aalsanie/shamash@v1.0.0
+  with:
+    config: shamash/configs/asm.yml
+    fail-on: ERROR
 ```
 
-**Maven**
-```xml
-<dependency>
-    <groupId>io.github.aalsanie</groupId>
-    <artifactId>shamash-asm-core</artifactId>
-    <version>0.92.0</version>
-</dependency>
-```
-
-```kotlin
-import io.shamash.asm.core.scan.ScanOptions
-import io.shamash.asm.core.scan.ShamashAsmScanRunner
-import java.nio.file.Path
-
-val result = ShamashAsmScanRunner().run(ScanOptions(projectBasePath = Path.of(".")))
-check(result.isSuccess) { result.toString() }
-val findings = requireNotNull(result.engine).findings
-```
-
-`isSuccess` confirma que el análisis terminó correctamente, no que esté libre de infracciones.
-
-## Funciones avanzadas
-
-Configura restricciones de API y anotaciones, reglas sobre el origen de archivos JAR, métricas de dependencias y comprobaciones de grafos. Exporta informes JSON, SARIF, HTML o XML y consulta hechos, puntos críticos y puntuaciones arquitectónicas. Amplía las reglas mediante registros personalizados.
-
-[Opciones de la CLI y sumas de verificación](./QUICK_START.es.md) · [Ejemplos de configuración](../docs/asm/schema/) · [Registros personalizados](./REGISTRY_GUIDE.es.md) · [Pruebas de rendimiento](../benchmarks/)
-
-[Historial de cambios](../CHANGELOG.md) · [Seguridad](../SECURITY.md) · [Contribuir](../CONTRIBUTING.md) · [License](../LICENSE)
+[AGPL-3.0-only](../LICENSE) · [IntelliJ Apache-2.0](../shamash-intellij-plugin/LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Changelog](../CHANGELOG.md)

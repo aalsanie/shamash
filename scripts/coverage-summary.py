@@ -15,6 +15,8 @@ MODULE_PACKAGES = {
     "shamash-psi-core": "io/shamash/psi",
     "shamash-cli": "io/shamash/cli",
     "shamash-intellij-plugin": "io/shamash/intellij",
+    "shamash-gradle-plugin": "io/shamash/gradle",
+    "shamash-maven-plugin": "io/shamash/maven",
 }
 METRICS = ("LINE", "BRANCH")
 
@@ -102,10 +104,30 @@ def coverage_report(path: Path) -> dict:
     }
 
 
+MINIMUM = 90
+
+
+def enforce_coverage(report: dict) -> None:
+    failures = []
+    for name, item in [*report["modules"].items(), ("TOTAL", report["total"])]:
+        for metric in ("line", "branch"):
+            coverage = item[metric]
+            covered = coverage["covered"]
+            total = coverage["total"]
+            if 100 * covered <= MINIMUM * total:
+                failures.append(
+                    f"{name}: {metric} coverage must exceed {MINIMUM}% "
+                    f"({covered}/{total}, {coverage['percent']:.2f}%)"
+                )
+    if failures:
+        raise ValueError("\n".join(failures))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validate and summarize merged Kover line and branch coverage")
     parser.add_argument("xml", type=Path, help="Merged JaCoCo-compatible Kover XML report")
     parser.add_argument("--output", required=True, type=Path, help="Summary JSON artifact")
+    parser.add_argument("--enforce", action="store_true", help="Require over 90%% line and branch coverage in every module and overall")
     args = parser.parse_args()
 
     report = coverage_report(args.xml)
@@ -116,6 +138,9 @@ def main() -> None:
     print("-" * 52)
     for name, item in [*report["modules"].items(), ("TOTAL", report["total"])]:
         print(f"{name:30} {item['line']['percent']:7.2f}% {item['branch']['percent']:9.2f}%")
+
+    if args.enforce:
+        enforce_coverage(report)
 
 
 if __name__ == "__main__":

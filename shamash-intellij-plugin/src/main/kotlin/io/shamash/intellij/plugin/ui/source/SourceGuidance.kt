@@ -138,17 +138,49 @@ internal object SourceGuidance {
             }
         }
 
+    fun nextStep(state: IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation>): String =
+        when (state.phase) {
+            AnalysisPhase.WAITING_FOR_INDEX -> {
+                "Analysis will start when IntelliJ finishes indexing. You can cancel while waiting."
+            }
+
+            AnalysisPhase.PARTIAL -> {
+                "Review the diagnostics below before drawing conclusions about missing cycles. " +
+                    "If a reference could not be resolved, check the source and module dependencies, then choose Analyze again."
+            }
+
+            AnalysisPhase.FAILED -> {
+                "Review the diagnostics below, then choose Analyze again. If the same error persists, report it through Help → GitHub."
+            }
+
+            AnalysisPhase.UNAVAILABLE -> {
+                when (state.attemptCoverage?.reason) {
+                    "UNKNOWN_PLATFORM" -> "Sync the project or configure its Kotlin JVM target in IntelliJ, then choose Analyze again."
+                    "NO_SOURCE" -> "Import a Java/Kotlin JVM module. Check its source roots in Project Structure, then analyze again."
+                    "REVISION_CHANGED" -> "The source changed during this scan. Choose Analyze again after the edits are complete."
+                    else -> "Choose Analyze again when the project is ready."
+                }
+            }
+
+            AnalysisPhase.CANCELLED -> {
+                "Choose Analyze again when you are ready. Any previous result remains visible with its freshness label."
+            }
+
+            AnalysisPhase.STALE -> {
+                "Choose Analyze again to inspect the current code and project structure."
+            }
+
+            else -> {
+                ""
+            }
+        }
+
     fun detailStatus(state: IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation>): String {
         val attempt = state.attemptCoverage
         val result = state.visibleResult
         val details = ArrayList<String>()
+        nextStep(state).takeIf { it.isNotEmpty() }?.let { details += "Next step\n$it\n" }
         if (state.phase == AnalysisPhase.IDLE) details += FIRST_RUN
-        if (state.phase == AnalysisPhase.UNAVAILABLE && attempt?.reason == "NO_SOURCE") {
-            details += "Import a Java/Kotlin JVM module and mark its production source roots in IntelliJ."
-        }
-        if (state.phase == AnalysisPhase.UNAVAILABLE && attempt?.reason == "UNKNOWN_PLATFORM") {
-            details += "Kotlin target platform metadata is unavailable; import or configure the JVM target in IntelliJ."
-        }
         val scopeExclusions =
             attempt?.excludedReasons?.takeIf { it.isNotEmpty() }
                 ?: result
@@ -160,7 +192,8 @@ internal object SourceGuidance {
         scopeExclusions.takeIf { it.isNotEmpty() }?.let { reasons ->
             val summary =
                 reasons.entries.joinToString(", ") { (reason, count) ->
-                    count.toString() + " " + reason.lowercase().replace('_', ' ') + " source files"
+                    val label = if (reason == "NON_JVM") "non-JVM" else reason.lowercase().replace('_', ' ')
+                    "$count $label source " + if (count == 1) "file" else "files"
                 }
             details += "Outside this JVM scope: " + summary
         }
@@ -172,9 +205,14 @@ internal object SourceGuidance {
             details += attempt.unresolvedOccurrences.toString() + " unresolved source references"
         }
         if (attempt?.failedFiles != null && attempt.failedFiles > 0) {
-            details += attempt.failedFiles.toString() + " files could not be analyzed"
+            val files = if (attempt.failedFiles == 1) "file" else "files"
+            details += "${attempt.failedFiles} $files could not be analyzed"
         }
-        if (attempt?.reason != null && attempt.reason !in setOf("NO_SOURCE", "UNKNOWN_PLATFORM")) details += attempt.reason
+        if (attempt?.reason != null &&
+            attempt.reason !in setOf("NO_SOURCE", "UNKNOWN_PLATFORM", "REVISION_CHANGED")
+        ) {
+            details += attempt.reason
+        }
         if (state.diagnostics.isNotEmpty()) {
             details += state.diagnostics.take(10)
             if (state.diagnostics.size > 10) {

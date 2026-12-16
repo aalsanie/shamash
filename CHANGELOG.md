@@ -1,11 +1,28 @@
 # Changelog
 
-## [unreleased]
+## [1.0.0]
+
+### Added
+
+- Gradle and Maven plugins check a module's architecture during `check` or `verify`. Each resolves a matching CLI runtime and accepts team rule providers. A runnable Java example shows how to implement, validate and share a rule.
+- The V1 release workflow signs and submits `io.github.aalsanie:shamash-maven-plugin` to Maven Central and `io.github.aalsanie.shamash` to the Gradle Plugin Portal.
+- Distroplane submits the Homebrew formula for the released CLI to `aalsanie/homebrew-tap`. It installs the full distribution and Java 17. Registered SDKMAN vendors can enable distribution of the same universal ZIP.
+
+- The IntelliJ tool window can analyze Java and Kotlin source without project setup. Findings explain package cycles and link to supporting references. Explore shows package relationships.
+- CLI and GitHub Actions scans explain missing build output, incomplete results and policy failures, with a command to reproduce them. The Action accepts a project directory and exposes the numeric exit code.
 
 ### Fixed
+
+- The Bash and PowerShell installers recognize the top-level directory in the published CLI ZIP. Both return the same launcher path used by the GitHub Action.
+
+- Unresolved Kotlin member references now mark source analysis as partial, including when a local parameter shares the member name.
+- The CLI reports malformed arguments and ambiguous configuration paths with exit code 2. Initialization recognizes an existing `asm.yaml`.
+- A word matching another command can now be used as an option value. An extra command after `scan` fails with guidance instead of succeeding without checking code.
 - Reject malformed baseline JSON, duplicate keys/fingerprints and non-SHA-256 fingerprint values before applying suppressions.
 
 ### Changed
+
+- Core libraries and the CLI use AGPL-3.0-only. The IntelliJ plugin source remains Apache-2.0 and its packaged core libraries retain AGPL-3.0-only.
 - Shared baseline JSON parsing/serialization across the artifact store and ASM engine; exposed exact-path baseline loading and encoding in the artifacts API.
 - Removed `layeringViolations` from ASM `OverallWeights` (breaking constructor/data-class ABI) and the overall scoring configuration; configurations containing the removed weight now fail validation.
 

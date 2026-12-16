@@ -1,121 +1,40 @@
 [English](./QUICK_START.md) · [Español](./docs/QUICK_START.es.md) · [简体中文](./docs/QUICK_START.zh-CN.md) · [Português (Brasil)](./docs/QUICK_START.pt-BR.md) · [Русский](./docs/QUICK_START.ru.md)
 
-# Shamash quick start
+# Install the Shamash CLI
 
-## 1. Build the JVM project
+Choose Homebrew, a platform installer or the release ZIP. The version command should print `shamash-cli 1.0.0`. The [README quick start](./README.md#quick-start) takes you from compiled code to an architecture check.
 
-```bash
-./gradlew classes
-# or
-./mvnw package
+## Homebrew on macOS or Linux
+
+Distroplane publishes the Shamash 1.0.0 formula to the project’s Homebrew tap. Once the V1 tap update is merged, Homebrew downloads the release archive, verifies its digest and supplies Java 17.
+
+```sh
+brew install aalsanie/tap/shamash
+shamash version
 ```
 
-## 2. Get immediate value without configuration
+For a later release, run `brew update` and `brew upgrade shamash`.
 
-```bash
-shamash scan
+## Shell or PowerShell
+
+Use Java 17 or later. From the Shamash checkout, run the installer for your platform. It verifies the checksum and prints the launcher's full path. The examples add its directory to the current terminal's `PATH`.
+
+```sh
+launcher="$(bash scripts/install-shamash.sh 1.0.0)"
+export PATH="$(dirname "$launcher"):$PATH"
+shamash version
 ```
-
-The first scan uses a built-in report-only discovery profile. It does not write project files and findings do not fail the process.
-
-## 3. Turn discovery into enforcement
-
-```bash
-shamash init
-shamash validate
-```
-
-For Spring-specific role/boundary defaults:
-
-```bash
-shamash init --preset spring
-```
-
-The full reference remains available for advanced users:
-
-```bash
-shamash init --preset reference
-```
-
-## 4. Existing codebase? Baseline current debt once
-
-```bash
-shamash baseline create
-```
-
-Commit the generated config and baseline. Then:
-
-```bash
-shamash scan
-```
-
-will expose new violations according to the configured threshold/baseline policy.
-
-## 5. CI
-
-```yaml
-- run: ./gradlew classes
-- uses: aalsanie/shamash@v0.92.0
-  with:
-    config: shamash/configs/asm.yml
-    fail-on: ERROR
-```
-
-The action downloads `shamash-cli-0.92.0.zip`, verifies it against `SHA256SUMS.txt`, and propagates Shamash's exit code.
-
-## Useful CLI options
-
-```bash
-shamash scan --all-findings
-shamash scan --verbose
-shamash scan --print-analysis-summary
-shamash scan --fail-on WARNING
-shamash scan --fail-on NONE
-```
-
-`--print-findings` remains accepted for 0.x compatibility but is no longer necessary because findings are shown by default.
-
-## IntelliJ
-
-Install Shamash and open:
-
-```text
-Tools → Shamash
-```
-
-Use **Findings** and **Explore** in **Tools → Shamash**, then choose **Analyze project** to inspect Java/Kotlin production-source dependencies. The plugin does not run compiled-code policy checks or custom fixes; use the CLI for enforcement, reports and baselines.
-
-## Checksum
-
-Releases publish one canonical checksum file:
-
-```text
-SHA256SUMS.txt
-```
-
-Linux:
-
-```bash
-grep 'shamash-cli-0.92.0.zip' SHA256SUMS.txt | sha256sum -c -
-```
-
-macOS:
-
-```bash
-EXPECTED=$(awk '/shamash-cli-0.92.0.zip/ {print $1}' SHA256SUMS.txt)
-ACTUAL=$(shasum -a 256 shamash-cli-0.92.0.zip | awk '{print $1}')
-test "$EXPECTED" = "$ACTUAL"
-```
-
-Windows PowerShell:
 
 ```powershell
-$line = Get-Content .\SHA256SUMS.txt |
-  Where-Object { $_ -match '\s+shamash-cli-0\.92\.0\.zip$' } |
-  Select-Object -First 1
-if (-not $line) { throw "Checksum entry not found" }
-$expected = ($line -split '\s+')[0].ToLowerInvariant()
-$actual = (Get-FileHash .\shamash-cli-0.92.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($expected -ne $actual) { throw "Checksum mismatch" }
-"Checksum OK"
+$launcher = .\scripts\install-shamash.ps1 -Version 1.0.0
+$env:Path = (Split-Path $launcher) + [IO.Path]::PathSeparator + $env:Path
+shamash version
 ```
+
+The shell installer uses Bash, curl and Python 3. To keep the command available in future terminals, add that same `bin` directory to your user `PATH`.
+
+## Download a ZIP
+
+Download `shamash-cli-<version>.zip` and `SHA256SUMS.txt` from the same release. Compare the archive's digest with the line for its exact filename, extract the ZIP, and add the extracted `bin` directory to `PATH`. Use `sha256sum` on Linux, `shasum -a 256` on macOS, or `Get-FileHash -Algorithm SHA256` in PowerShell. [Shamash releases](https://github.com/aalsanie/shamash/releases).
+
+To run Shamash through an existing build, use the Gradle or Maven plugin. Both resolve their own runtime. [Build plugin setup](./docs/build-plugins.md).
