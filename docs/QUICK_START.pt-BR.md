@@ -2,31 +2,21 @@
 
 # Instalar a CLI do Shamash
 
-## Homebrew no macOS ou Linux
-
-O Distroplane prepara a fórmula do Shamash 1.0.0 para o tap do projeto. O comando ficará disponível após a aprovação da atualização do tap.
+## macOS ou Linux com Homebrew
 
 ```sh
 brew install aalsanie/tap/shamash
 shamash version
 ```
 
-Para atualizar, execute `brew update` e `brew upgrade shamash`.
+O Homebrew instala o Java. Para atualizar o Shamash, execute `brew update` e `brew upgrade shamash`.
 
-## Bash / PowerShell
+## Windows ou instalação manual
 
-Use Java 17 ou posterior. Em uma cópia do repositório, o instalador baixa a versão escolhida, verifica o SHA-256 e imprime o caminho do executável. O exemplo usa a versão 1.0.0.
+1. Instale o Java 17 ou posterior. Baixe o ZIP da CLI na [página de versões do Shamash](https://github.com/aalsanie/shamash/releases). Para a versão 1.0.0, escolha `shamash-cli-1.0.0.zip`.
+2. Extraia o ZIP e adicione o diretório `bin` à variável `PATH` do seu usuário.
+3. Abra um novo terminal e execute `shamash version`. Para a versão 1.0.0, a saída é `shamash-cli 1.0.0`.
 
-```bash
-bash scripts/install-shamash.sh 1.0.0
-```
+Para verificar o download, compare o SHA-256 do ZIP com a entrada correspondente em `SHA256SUMS.txt` da mesma versão.
 
-```powershell
-.\scripts\install-shamash.ps1 -Version 1.0.0
-```
-
-Execute o programa no seu projeto JVM ou acrescente o diretório `bin` ao `PATH`. Compile o projeto, execute `shamash scan` e consulte as opções com `shamash scan --help`.
-
-Para instalar manualmente, baixe o ZIP e `SHA256SUMS.txt` da [mesma versão](https://github.com/aalsanie/shamash/releases). Antes de extrair, compare o SHA-256 com a entrada do nome exato do ZIP. Use `sha256sum` no Linux, `shasum -a 256` no macOS ou `Get-FileHash -Algorithm SHA256` no PowerShell.
-
-[IntelliJ, regras da equipe e CI](./README.pt-BR.md)
+No PowerShell, na raiz do projeto, compile com `.\gradlew.bat classes` ou `.\mvnw.cmd compile` e execute `shamash scan`. Com o plugin do Gradle ou do Maven, a verificação faz parte do build. [Início rápido](./README.pt-BR.md#início-rápido) · [Gradle e Maven](./build-plugins.md).

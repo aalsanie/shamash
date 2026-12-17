@@ -19,9 +19,9 @@ Use JDK 17 and the Gradle wrapper. On Windows, replace `./gradlew` with `.\gradl
 
 In a pull request, describe the user-visible change and the checks you ran. If CI fails, open the **Required checks** job summary for the affected job and its next step.
 
-## Test 1.0.0 before publication
+## Test a local build
 
-Build the stand-alone CLI with `./gradlew :shamash-cli:installDist` and run `shamash-cli/build/install/shamash/bin/shamash version` (use `shamash.bat` on Windows). For Maven and Gradle, `publishBuildToolsToTestRepository` stages the 1.0.0 artifacts in `build/test-maven-repository`. Add its absolute `file:///` URL ahead of Central in Gradle’s plugin and dependency repositories, or in Maven’s `<pluginRepositories>` for the Shamash plugin. The consumer verification script does this automatically. [Distribution and recovery](docs/release-distribution.md).
+Build the CLI with `./gradlew :shamash-cli:installDist` and run `shamash-cli/build/install/shamash/bin/shamash version`. On Windows, use `shamash.bat`. To try the build plugins, run `./gradlew publishBuildToolsToTestRepository` and `python scripts/verify-build-plugins.py`. This exercises both plugins in separate consumer projects. Maintainers can find the release jobs in the [release workflow](.github/workflows/release.yml).
 
 ## Licensing contributions
 

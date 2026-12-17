@@ -1,6 +1,32 @@
-## ASM Documentation & Examples
-Refer to examples under [schema](./schema) to view detailed asm schema configuration examples.
+# Write rules for compiled JVM code
 
-### Pit violation
-pit violation is an example test bed application that violates all rule in its asm.yml configuration.
-Can be used as a reference and currently maintained as a test bed application
+To keep your domain independent of storage, save the [domain boundary policy](./domain-boundary.yml) in the root of a compiled Gradle or Maven project and run `shamash scan --config domain-boundary.yml`. It assigns classes to roles by package and reports dependencies from `domain` to `storage`.
+
+For a different constraint, choose a [built-in rule example](./schema/v1/examples/). The examples cover role dependencies, allowed packages, cycles, coupling, public APIs and the origin of classes and JARs.
+
+To see findings on code that deliberately breaks the rules, run the [sample project](./pit-violation/README.md).
+
+## Use the JVM API
+
+Add the dependency `io.github.aalsanie:shamash-asm-core:1.0.0` to your Java or Kotlin application. This Java example reads the policy and compiled classes from the current directory. Run it from the root of the project you want to check.
+
+```java
+import io.shamash.asm.core.scan.ScanOptions;
+import io.shamash.asm.core.scan.ShamashAsmScanRunner;
+import java.nio.file.Path;
+
+class CheckArchitecture {
+    public static void main(String[] args) {
+        var project = Path.of(".").toAbsolutePath().normalize();
+        var result = new ShamashAsmScanRunner().run(new ScanOptions(project));
+        if (!result.isSuccess()) {
+            throw new IllegalStateException("Architecture check incomplete: " + result);
+        }
+        for (var finding : result.getEngine().getFindings()) {
+            System.out.println(finding.getRuleId() + " " + finding.getMessage());
+        }
+    }
+}
+```
+
+With no policy, the runner uses discovery defaults. A completed check can contain violations. Use each finding’s severity to choose whether your application should fail.

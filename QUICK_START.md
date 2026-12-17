@@ -2,39 +2,21 @@
 
 # Install the Shamash CLI
 
-Choose Homebrew, a platform installer or the release ZIP. The version command should print `shamash-cli 1.0.0`. The [README quick start](./README.md#quick-start) takes you from compiled code to an architecture check.
-
-## Homebrew on macOS or Linux
-
-Distroplane publishes the Shamash 1.0.0 formula to the project’s Homebrew tap. Once the V1 tap update is merged, Homebrew downloads the release archive, verifies its digest and supplies Java 17.
+## macOS or Linux with Homebrew
 
 ```sh
 brew install aalsanie/tap/shamash
 shamash version
 ```
 
-For a later release, run `brew update` and `brew upgrade shamash`.
+Homebrew supplies Java. To upgrade later, run `brew update` and `brew upgrade shamash`.
 
-## Shell or PowerShell
+## Windows or manual installation
 
-Use Java 17 or later. From the Shamash checkout, run the installer for your platform. It verifies the checksum and prints the launcher's full path. The examples add its directory to the current terminal's `PATH`.
+1. Install Java 17 or later. Download the CLI ZIP from [Shamash releases](https://github.com/aalsanie/shamash/releases). For 1.0.0, choose `shamash-cli-1.0.0.zip`.
+2. Extract the ZIP and add its `bin` directory to your user `PATH`.
+3. Open a new terminal and run `shamash version`. For 1.0.0, the output is `shamash-cli 1.0.0`.
 
-```sh
-launcher="$(bash scripts/install-shamash.sh 1.0.0)"
-export PATH="$(dirname "$launcher"):$PATH"
-shamash version
-```
+To check the download, compare the ZIP’s SHA-256 with its entry in the same release’s `SHA256SUMS.txt`.
 
-```powershell
-$launcher = .\scripts\install-shamash.ps1 -Version 1.0.0
-$env:Path = (Split-Path $launcher) + [IO.Path]::PathSeparator + $env:Path
-shamash version
-```
-
-The shell installer uses Bash, curl and Python 3. To keep the command available in future terminals, add that same `bin` directory to your user `PATH`.
-
-## Download a ZIP
-
-Download `shamash-cli-<version>.zip` and `SHA256SUMS.txt` from the same release. Compare the archive's digest with the line for its exact filename, extract the ZIP, and add the extracted `bin` directory to `PATH`. Use `sha256sum` on Linux, `shasum -a 256` on macOS, or `Get-FileHash -Algorithm SHA256` in PowerShell. [Shamash releases](https://github.com/aalsanie/shamash/releases).
-
-To run Shamash through an existing build, use the Gradle or Maven plugin. Both resolve their own runtime. [Build plugin setup](./docs/build-plugins.md).
+From the project root in PowerShell, compile with `.\gradlew.bat classes` or `.\mvnw.cmd compile`, then run `shamash scan`. With the Gradle or Maven plugin, your build runs the check. [Quick start](./README.md#quick-start) · [Build plugin setup](./docs/build-plugins.md).

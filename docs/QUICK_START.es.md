@@ -2,31 +2,21 @@
 
 # Instalar la CLI de Shamash
 
-## Homebrew en macOS o Linux
-
-Distroplane prepara la fórmula de Shamash 1.0.0 para el tap del proyecto. El comando estará disponible cuando se apruebe la actualización del tap.
+## macOS o Linux con Homebrew
 
 ```sh
 brew install aalsanie/tap/shamash
 shamash version
 ```
 
-Para actualizar, ejecuta `brew update` y `brew upgrade shamash`.
+Homebrew instala Java. Para actualizar Shamash, ejecuta `brew update` y `brew upgrade shamash`.
 
-## Bash / PowerShell
+## Windows o instalación manual
 
-Necesitas Java 17 o posterior. Desde una copia del repositorio, el instalador descarga la versión elegida, verifica su SHA-256 e imprime la ruta del ejecutable. El ejemplo usa la versión 1.0.0.
+1. Instala Java 17 o posterior. Descarga el ZIP de la CLI desde [las versiones de Shamash](https://github.com/aalsanie/shamash/releases). Para la versión 1.0.0, elige `shamash-cli-1.0.0.zip`.
+2. Descomprime el ZIP y añade su directorio `bin` a la variable `PATH` de tu usuario.
+3. Abre una terminal nueva y ejecuta `shamash version`. Para la versión 1.0.0 verás `shamash-cli 1.0.0`.
 
-```bash
-bash scripts/install-shamash.sh 1.0.0
-```
+Para verificar la descarga, compara el SHA-256 del ZIP con su entrada en `SHA256SUMS.txt` de la misma versión.
 
-```powershell
-.\scripts\install-shamash.ps1 -Version 1.0.0
-```
-
-Ejecuta el programa desde tu proyecto JVM o añade su directorio `bin` al `PATH`. Compila el proyecto, ejecuta `shamash scan` y consulta las opciones con `shamash scan --help`.
-
-Para instalar manualmente, descarga el ZIP y `SHA256SUMS.txt` de la [misma versión](https://github.com/aalsanie/shamash/releases). Antes de extraerlo, compara el SHA-256 con la entrada del nombre exacto del ZIP. Usa `sha256sum` en Linux, `shasum -a 256` en macOS o `Get-FileHash -Algorithm SHA256` en PowerShell.
-
-[IntelliJ, reglas de equipo y CI](./README.es.md)
+En PowerShell, desde la raíz del proyecto, compila con `.\gradlew.bat classes` o `.\mvnw.cmd compile` y ejecuta `shamash scan`. Con el complemento de Gradle o Maven, la comprobación forma parte de la compilación. [Inicio rápido](./README.es.md#inicio-rápido) · [Gradle y Maven](./build-plugins.md).

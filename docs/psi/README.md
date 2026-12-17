@@ -1,6 +1,5 @@
-## PSI Documentation & Examples
-Refer to examples under [schema](./schema) to view detailed psi schema configuration examples.
+# Configure source rules in the PSI library
 
-### Pit violation
-pit violation is an example test bed application that violates all rule in its psi.yml configuration.
-Can be used as a reference and currently maintained as a test bed application
+When integrating `shamash-psi-core` in an IntelliJ-based tool, a `psi.yml` policy can assign roles to source declarations and check conventions such as package placement, method counts and dependencies between roles. [Policy reference](./schema/v1/README.md) · [Example policies](./schema/v1/examples/).
+
+To explore dependencies in Shamash’s IntelliJ plugin, open **Tools → Shamash** in an imported JVM project and click **Analyze project**. That workflow reads the source directly. [IntelliJ guide](../intellij-migration.md).

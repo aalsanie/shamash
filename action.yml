@@ -1,5 +1,5 @@
 name: Shamash Architecture Check
-description: Scan compiled JVM code for architecture violations with Shamash.
+description: Check dependency rules in compiled Java and Kotlin projects and report violations in the job summary.
 author: aalsanie
 
 branding:

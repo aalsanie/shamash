@@ -14,7 +14,7 @@ From the Shamash checkout, use JDK 17+ and Maven. The example compiles against `
 mvn -f examples/team-rules/pom.xml install
 ```
 
-This produces `examples/team-rules/target/team-rules-1.0.0.jar` and installs `example.shamash:team-rules:1.0.0` in your local Maven repository. The example has three moving parts.
+This produces `examples/team-rules/target/team-rules-1.0.0.jar` and installs `example.shamash:team-rules:1.0.0` in your local Maven repository.
 
 | Part | What it does |
 | --- | --- |
@@ -43,7 +43,7 @@ A class such as `orders.domain.OrderPolicy` with a Java `public static void main
 
 **Gradle or Maven.** Add the provider to `shamashRules` in Gradle or to the Maven plugin's `<dependencies>`, then select registry `team`. Developers and CI can now run the same check with the normal build command. [Build plugin examples](./docs/build-plugins.md#choose-a-policy-or-a-team-registry).
 
-**Standalone CLI.** The released launcher enumerates its bundled JARs. Supply an explicit Java classpath to load an external provider and any of its dependencies. Set `SHAMASH_HOME` to the extracted distribution directory containing `lib`. For Homebrew use `SHAMASH_HOME="$(brew --prefix shamash)/libexec"`. Set the provider path to the built JAR and run these commands from the compiled project's root, with the policy saved as `architecture/policy.yml`.
+**Standalone CLI.** Set `SHAMASH_HOME` to the directory containing `lib` and `TEAM_RULES` to the provider JAR. For Homebrew use `SHAMASH_HOME="$(brew --prefix shamash)/libexec"`. Run the commands from your compiled project, with the policy saved as `architecture/policy.yml`. Add any other JARs your rule needs to the same classpath.
 
 ```sh
 SHAMASH_HOME=/absolute/path/to/shamash-1.0.0
@@ -65,6 +65,6 @@ Invoke-TeamShamash validate --config architecture/policy.yml --registry team
 Invoke-TeamShamash scan --config architecture/policy.yml --registry team
 ```
 
-If `registry list` shows only `default`, check that the JAR is on this invocation's classpath and contains the provider registration. If validation rejects `params.role`, choose a role declared under `roles`. Rebuild and test the provider when upgrading Shamash. IntelliJ's source explorer works independently of organization-specific bytecode rules.
+If `registry list` shows only `default`, check that the JAR is on this invocation's classpath and contains the provider registration. If validation rejects `params.role`, choose a role declared under `roles`. Rebuild and test the provider when upgrading Shamash.
 
-To embed a registry directly in a JVM application, pass it to the core API. [Kotlin consumer with a custom rule](./verification/consumers/kotlin-gradle/src/main/kotlin/shamash/verification/KotlinSmoke.kt).
+To use the example registry from Kotlin, construct `ShamashAsmScanRunner(ShamashAsmEngine(registry = TeamRegistry().create()))` and run it with your project’s policy. [Use the JVM API](./docs/asm/README.md#use-the-jvm-api).

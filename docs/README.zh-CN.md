@@ -2,61 +2,60 @@
 
 # Shamash
 
-为 JVM 项目定义清晰的架构边界。给类分配职责角色，描述哪些角色可以相互依赖，并在每次构建时检查约定。在 IntelliJ 中可以探索包之间的关系，沿着依赖环定位到相应的 Java 或 Kotlin 代码。
+使用 Shamash 可以为 Java 或 Kotlin 项目定义并执行架构规则，例如禁止领域模型依赖数据库代码，或检测包之间的循环依赖。同一份策略可以在 CLI、Gradle、Maven 或 CI 中运行。
 
 ## 快速开始
 
-在 macOS 或 Linux 上，可以使用 Homebrew 安装 Shamash 1.0.0 和 Java 17。在 Windows 上可使用 PowerShell 安装器或下载 ZIP。 [安装说明](./QUICK_START.zh-CN.md).
+在 macOS 或 Linux 上，可以通过 Homebrew 安装 CLI。Windows 用户或需要 ZIP 安装包的用户，请参阅[安装指南](./QUICK_START.zh-CN.md)。
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-在 JVM 项目的根目录编译并检查代码。Maven 项目请将 `./gradlew classes` 换成 `./mvnw compile`。
+在项目根目录运行以下命令。Maven 项目将 `./gradlew classes` 换成 `./mvnw compile`。如果项目已有 Shamash 策略，请跳过 `shamash init`。
 
 ```sh
 ./gradlew classes
 shamash init
-shamash validate
 shamash scan
 ```
 
-`init` 创建 `shamash/configs/asm.yml`，其中包含包依赖环规则。`validate` 校验配置，`scan` 对编译后的类执行规则。如果只是想了解尚未配置策略的项目，编译后直接运行 `shamash scan`。
+初始策略会在发现包之间的循环依赖时让检查失败。将 `shamash/configs/asm.yml` 提交到仓库，团队即可共用这份策略。如果想先了解已编译项目的依赖关系，可以在 `shamash init` 之前运行 `shamash scan`。
 
-## 用一条规则保护领域层
+## 检查分层依赖
 
-假设 `orders.domain` 中的 `OrderPolicy` 使用了 `orders.storage` 中的 `JdbcOrders`。代码可以编译，但领域逻辑已经依赖具体的存储实现。示例策略根据包名中的片段分配 `domain` 和 `storage` 两个角色，并禁止这个方向的依赖。
+假设 `orders.domain.OrderPolicy` 引用了 `orders.storage.JdbcOrders`。将[示例策略](./asm/domain-boundary.yml)另存为项目根目录下的 `domain-boundary.yml`。策略按包名分配 `domain` 和 `storage` 两种角色，并禁止领域层依赖存储层。
 
-```yaml
-params:
-  direction: direct
-  forbidden: { domain: [storage] }
+```sh
+shamash scan --config domain-boundary.yml
 ```
 
-运行 `shamash scan --config 路径/domain-boundary.yml`。移除依赖并重新编译，再次运行即可验证修复。 [完整策略](./asm/domain-boundary.yml).
+Shamash 会指出这条依赖来自 `orders.domain.OrderPolicy`，并返回退出码 `4`。调整依赖并重新编译，再运行检查即可验证修改。
 
-## 可以检查什么
+## 在构建中执行规则
 
-- **角色与边界.** 按包名、类名后缀或注解分配角色，允许或禁止角色之间的直接或传递依赖。 [内置规则示例](./asm/schema/v1/examples/).
-- **耦合与 API.** 查看依赖环、扇入、扇出以及依赖集中的位置。限制公开类型、JAR 依赖及允许的来源。
-- **渐进式采用.** 先审查已有问题，再用 `shamash baseline create` 接受已知问题。将基线和策略一起提交，针对特定情况设置例外。
-- **自定义规则.** 将规则实现和参数校验加入团队注册表，打包为 JAR 并通过 `--registry` 选择。 [注册表示例](./REGISTRY_GUIDE.zh-CN.md).
-- **报告与库.** 导出 HTML、SARIF、JSON 或 XML。Java 和 Kotlin 程序可以调用 `shamash-asm-core` 查询事实数据并运行规则。 [报告示例](./reports_samples/reports/asm/) · [Java 调用示例](../verification/consumers/maven-java/src/main/java/shamash/verification/JavaSmoke.java).
+- Gradle：应用 `io.github.aalsanie.shamash`，首次运行 `./gradlew shamashInit`，之后运行 `./gradlew check`。[Gradle 配置](./build-plugins.md#gradle)
+- Maven：添加 `io.github.aalsanie:shamash-maven-plugin`，首次运行 `./mvnw shamash:init`，之后运行 `./mvnw verify`。[Maven 配置](./build-plugins.md#maven)
 
-## 在现有工作流中使用
-
-**IntelliJ IDEA.** 打开 **Tools → Shamash** 并选择 **Analyze project**。**Findings** 解释依赖环并定位引用代码，**Explore** 展示包之间的关系。此流程可在编译或编写 YAML 之前使用。 [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/29504-shamash).
-
-**Gradle / Maven.** Shamash 1.0.0 的 Gradle 插件发布到 Gradle Plugin Portal，Maven 插件发布到 Maven Central。两者在 `./gradlew check` 或 `./mvnw verify` 中执行同一份策略。 [配置 Gradle 或 Maven](./build-plugins.md).
-
-**GitHub Actions.** 配置 Java 并编译后，在 CI 中明确指定策略文件路径。
+在 GitHub Actions 中，配置 Java 并编译项目后，添加以下步骤。检查失败时，任务摘要会给出可在本地复现的命令。
 
 ```yaml
-- run: ./gradlew classes
 - uses: aalsanie/shamash@v1.0.0
   with:
     config: shamash/configs/asm.yml
-    fail-on: ERROR
 ```
 
-[AGPL-3.0-only](../LICENSE) · [IntelliJ Apache-2.0](../shamash-intellij-plugin/LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Changelog](../CHANGELOG.md)
+## 可用的规则和结果
+
+- 按包名、类名或注解分配角色。限制直接或传递依赖、类间耦合、公开 API 和 JAR 的使用。[内置规则示例](./asm/schema/v1/examples/)
+- 为已有项目引入规则时，先审查现有问题，再用 `shamash baseline create` 将团队接受的问题记录为基线。将基线和策略一起提交，以后即可发现新增的违规。
+- 将自定义规则打包成团队共用的注册表，并通过 `--registry` 选择它。[编写自定义规则](./REGISTRY_GUIDE.zh-CN.md)
+- 可以导出 HTML、SARIF、JSON 或 XML。使用初始策略时，先运行 `shamash scan --export-facts`，再用 `shamash facts --path .shamash/out/asm/facts.jsonl.gz` 查看导出的数据。Java 或 Kotlin 程序可以通过 `shamash-asm-core` 执行规则并读取结果。[报告示例](./reports_samples/reports/asm/) · [在 Java 中使用 API](./asm/README.md#use-the-jvm-api)
+
+## 在 IntelliJ IDEA 中查看依赖关系
+
+如果想在编译前查看源码中的依赖关系，可以在 **Settings → Plugins** 中安装 Shamash。打开已导入的 JVM 项目，在 **Tools → Shamash** 中点击 **Analyze project**。**Explore** 显示包之间的依赖。要查看 **Findings** 中某个循环依赖的来源，请选中一条引用，再点击 **Open source**。[IntelliJ 插件](https://plugins.jetbrains.com/plugin/29504-shamash)。
+
+---
+
+[AGPL-3.0-only](../LICENSE) · [IntelliJ 插件源码（Apache-2.0）](../shamash-intellij-plugin/LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [更新记录](../CHANGELOG.md)

@@ -2,61 +2,60 @@
 
 # Shamash
 
-Опишите, какие части JVM-приложения могут зависеть друг от друга. Назначьте классам архитектурные роли, задайте допустимые зависимости и проверяйте их при каждой сборке. В IntelliJ можно изучать связи между пакетами и переходить от цикла к строкам Java или Kotlin, которые его образуют.
+Shamash проверяет правила архитектуры, которые вы задаёте для проекта на Java или Kotlin. Можно запретить зависимости доменной модели от кода базы данных и выявлять циклы между пакетами. Одни и те же правила действуют при запуске из CLI, Gradle, Maven или CI.
 
 ## Быстрый старт
 
-Установите Shamash 1.0.0 через Homebrew в macOS или Linux. Homebrew также установит Java 17. Для Windows используйте установщик PowerShell или ZIP-архив. [Установка](./QUICK_START.ru.md).
+В macOS или Linux установите CLI через Homebrew. Для Windows и установки из ZIP-архива см. [инструкцию по установке](./QUICK_START.ru.md).
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-В каталоге JVM-проекта скомпилируйте код и запустите проверку. Для Maven замените `./gradlew classes` на `./mvnw compile`.
+Выполните команды из корня проекта. Для Maven замените `./gradlew classes` на `./mvnw compile`. Если в проекте уже настроены правила Shamash, пропустите `shamash init`.
 
 ```sh
 ./gradlew classes
 shamash init
-shamash validate
 shamash scan
 ```
 
-`init` создаёт `shamash/configs/asm.yml` с правилом для циклов между пакетами. `validate` проверяет конфигурацию, а `scan` применяет её к скомпилированным классам. Чтобы изучить проект без конфигурации, соберите его и выполните `shamash scan`.
+Со стартовыми правилами проверка завершается ошибкой, если найдёт цикл между пакетами. Добавьте `shamash/configs/asm.yml` в репозиторий, чтобы вся команда использовала одни правила. Чтобы сначала изучить зависимости в собранном проекте, выполните `shamash scan` до `shamash init`.
 
-## Пример архитектурной границы
+## Проверка границы между слоями
 
-Предположим, `OrderPolicy` из `orders.domain` обращается к `JdbcOrders` из `orders.storage`. Код компилируется, но доменная логика зависит от реализации хранилища. Политика в примере назначает роли `domain` и `storage` по сегменту имени пакета и запрещает такую зависимость.
+Предположим, что `orders.domain.OrderPolicy` использует `orders.storage.JdbcOrders`. Сохраните [пример правил](./asm/domain-boundary.yml) под именем `domain-boundary.yml` в корне проекта. По имени пакета классам назначаются роли `domain` и `storage`. Правило запрещает доменному слою зависеть от хранилища.
 
-```yaml
-params:
-  direction: direct
-  forbidden: { domain: [storage] }
+```sh
+shamash scan --config domain-boundary.yml
 ```
 
-Выполните `shamash scan --config путь/к/domain-boundary.yml`. Уберите зависимость и пересоберите проект, чтобы подтвердить исправление. [Полная конфигурация](./asm/domain-boundary.yml).
+Shamash укажет класс `orders.domain.OrderPolicy`, в котором возникает зависимость, и вернёт код `4`. Измените зависимость, пересоберите проект и повторите проверку.
 
-## Возможности
+## Проверка при сборке
 
-- **Роли и границы.** Назначайте роли по пакету, суффиксу имени класса или аннотации. Разрешайте и запрещайте прямые и транзитивные зависимости. [Примеры правил](./asm/schema/v1/examples/).
-- **Связность и API.** Исследуйте циклы, входящие и исходящие зависимости, узлы с высокой связностью. Ограничивайте публичный API, зависимости между JAR и допустимые источники классов.
-- **Постепенное внедрение.** Изучите существующие нарушения перед вызовом `shamash baseline create`. Сохраните базовую линию вместе с политикой. Для отдельных случаев задайте исключения.
-- **Собственные правила.** Добавьте исполняемое правило и проверку его параметров в реестр команды. Распространяйте его как JAR и выбирайте через `--registry`. [Пример реестра](./REGISTRY_GUIDE.ru.md).
-- **Отчёты и библиотеки.** Создавайте отчёты в HTML, SARIF, JSON или XML. Через `shamash-asm-core` можно получать данные о классах и проверять правила из Java и Kotlin. [Примеры отчётов](./reports_samples/reports/asm/) · [Пример на Java](../verification/consumers/maven-java/src/main/java/shamash/verification/JavaSmoke.java).
+- Gradle. Подключите `io.github.aalsanie.shamash`, один раз выполните `./gradlew shamashInit`, затем запускайте `./gradlew check`. [Настройка Gradle](./build-plugins.md#gradle)
+- Maven. Добавьте `io.github.aalsanie:shamash-maven-plugin`, один раз выполните `./mvnw shamash:init`, затем запускайте `./mvnw verify`. [Настройка Maven](./build-plugins.md#maven)
 
-## Интеграции
-
-**IntelliJ IDEA.** Откройте **Tools → Shamash** и нажмите **Analyze project**. **Findings** объясняет циклы и открывает ссылки в редакторе. **Explore** показывает связи между пакетами. Для анализа исходного кода не нужна сборка или YAML. [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/29504-shamash).
-
-**Gradle / Maven.** Плагин Gradle для Shamash 1.0.0 публикуется в Gradle Plugin Portal, а плагин Maven — в Maven Central. Оба применяют одну и ту же политику при `./gradlew check` и `./mvnw verify`. [Настройка Gradle и Maven](./build-plugins.md).
-
-**GitHub Actions.** Настройте Java, скомпилируйте проект и укажите в CI явный путь к политике.
+В GitHub Actions добавьте этот шаг после настройки Java и компиляции проекта. В сводке задания появится команда для воспроизведения ошибки.
 
 ```yaml
-- run: ./gradlew classes
 - uses: aalsanie/shamash@v1.0.0
   with:
     config: shamash/configs/asm.yml
-    fail-on: ERROR
 ```
 
-[AGPL-3.0-only](../LICENSE) · [IntelliJ Apache-2.0](../shamash-intellij-plugin/LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Changelog](../CHANGELOG.md)
+## Что можно проверить
+
+- Назначайте роли по пакету, имени класса или аннотации. Ограничивайте прямые и транзитивные зависимости, связность классов, публичный API и использование JAR. [Примеры правил](./asm/schema/v1/examples/)
+- В существующем проекте разберите текущие нарушения, затем зафиксируйте принятые командой случаи с помощью `shamash baseline create`. Добавьте базовую линию и правила в репозиторий, чтобы отслеживать новые нарушения.
+- Соберите собственные правила в общий реестр и выбирайте его через `--registry`. [Пример своего правила](./REGISTRY_GUIDE.ru.md)
+- Экспортируйте отчёты в HTML, SARIF, JSON или XML. Со стартовой конфигурацией выполните `shamash scan --export-facts`, затем откройте данные командой `shamash facts --path .shamash/out/asm/facts.jsonl.gz`. Библиотека `shamash-asm-core` позволяет выполнять правила и читать результаты из Java или Kotlin. [Примеры отчётов](./reports_samples/reports/asm/) · [Пример работы с API на Java](./asm/README.md#use-the-jvm-api)
+
+## Просмотр зависимостей в IntelliJ IDEA
+
+Чтобы изучить зависимости в исходном коде до сборки, установите Shamash через **Settings → Plugins**. Откройте импортированный JVM-проект, выберите **Tools → Shamash** и нажмите **Analyze project**. В **Explore** видны зависимости между пакетами. Чтобы изучить цикл в **Findings**, выберите ссылку и нажмите **Open source**. [Плагин IntelliJ](https://plugins.jetbrains.com/plugin/29504-shamash).
+
+---
+
+[AGPL-3.0-only](../LICENSE) · [Исходный код плагина IntelliJ (Apache-2.0)](../shamash-intellij-plugin/LICENSE) · [Сторонние компоненты](../THIRD_PARTY_NOTICES.md) · [История изменений](../CHANGELOG.md)

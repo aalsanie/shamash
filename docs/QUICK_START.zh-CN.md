@@ -4,29 +4,19 @@
 
 ## 在 macOS 或 Linux 上使用 Homebrew
 
-Distroplane 为项目的 Homebrew tap 生成 Shamash 1.0.0 配方。tap 更新合并后即可使用以下命令。
-
 ```sh
 brew install aalsanie/tap/shamash
 shamash version
 ```
 
-升级时，运行 `brew update` 和 `brew upgrade shamash`。
+Homebrew 会安装 Java。以后要升级 Shamash，运行 `brew update` 和 `brew upgrade shamash`。
 
-## Bash / PowerShell
+## Windows 或手动安装
 
-需要 Java 17 或更高版本。在本地 Shamash 仓库中运行安装脚本，它会下载指定版本、校验 SHA-256，并输出启动程序路径。以下示例使用 1.0.0。
+1. 安装 Java 17 或更高版本。从 [Shamash 发布页](https://github.com/aalsanie/shamash/releases) 下载 CLI 的 ZIP 文件。1.0.0 版的文件名是 `shamash-cli-1.0.0.zip`。
+2. 解压 ZIP 文件，将其中的 `bin` 目录添加到用户的 `PATH` 环境变量。
+3. 打开新终端，运行 `shamash version`。1.0.0 版会输出 `shamash-cli 1.0.0`。
 
-```bash
-bash scripts/install-shamash.sh 1.0.0
-```
+如需校验下载的文件，请将 ZIP 的 SHA-256 与同一版本 `SHA256SUMS.txt` 中的对应条目进行比较。
 
-```powershell
-.\scripts\install-shamash.ps1 -Version 1.0.0
-```
-
-在待检查的 JVM 项目目录中运行启动程序，或将其 `bin` 目录加入 `PATH`。先构建项目，再运行 `shamash scan`。可通过 `shamash scan --help` 查看选项。
-
-如需手动安装，请从[同一发行版本](https://github.com/aalsanie/shamash/releases)下载 ZIP 和 `SHA256SUMS.txt`。解压前，将 ZIP 的 SHA-256 与对应文件名的记录进行核对。Linux 使用 `sha256sum`，macOS 使用 `shasum -a 256`，PowerShell 使用 `Get-FileHash -Algorithm SHA256`。
-
-[IntelliJ、团队规则与 CI](./README.zh-CN.md)
+在 PowerShell 中进入项目根目录，使用 `.\gradlew.bat classes` 或 `.\mvnw.cmd compile` 编译，再运行 `shamash scan`。使用 Gradle 或 Maven 插件时，构建会自动运行检查。[快速开始](./README.zh-CN.md#快速开始) · [Gradle 和 Maven](./build-plugins.md)。
