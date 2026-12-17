@@ -1,5 +1,5 @@
 name: Shamash Architecture Check
-description: Scan compiled JVM code for architecture violations with Shamash.
+description: Check dependency rules in compiled Java and Kotlin projects and report violations in the job summary.
 author: aalsanie
 
 branding:
@@ -10,15 +10,19 @@ inputs:
   version:
     description: Shamash release version to run.
     required: false
-    default: "0.92.0"
+    default: "1.0.0"
   java-version:
     description: Java runtime used by Shamash.
     required: false
     default: "17"
   config:
-    description: Optional path to asm.yml. Omit for configless discovery mode.
+    description: Config path relative to project. If omitted, discover a project config or run report-only when none exists.
     required: false
     default: ""
+  project:
+    description: Project directory containing compiled JVM classes. Build the project before this action.
+    required: false
+    default: "."
   fail-on:
     description: Failure threshold for configured scans (NONE|INFO|WARNING|ERROR).
     required: false
@@ -31,6 +35,11 @@ inputs:
     description: Print engine diagnostics.
     required: false
     default: "false"
+
+outputs:
+  exit-code:
+    description: "Scan exit code: 0 completed, 2 input problem, 3 incomplete, 4 findings threshold. Empty if installation failed."
+    value: ${{ steps.scan-unix.outputs.exit-code || steps.scan-windows.outputs.exit-code }}
 
 runs:
   using: composite
@@ -66,35 +75,84 @@ runs:
         "bin=$bin" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
     - name: Run Shamash (Unix)
+      id: scan-unix
       if: runner.os != 'Windows'
       shell: bash
       env:
         SHAMASH_BIN: ${{ steps.install-unix.outputs.bin }}
         SHAMASH_CONFIG: ${{ inputs.config }}
+        SHAMASH_PROJECT: ${{ inputs.project }}
         SHAMASH_FAIL_ON: ${{ inputs.fail-on }}
         SHAMASH_ALL_FINDINGS: ${{ inputs.all-findings }}
         SHAMASH_VERBOSE: ${{ inputs.verbose }}
       run: |
         set -euo pipefail
-        args=(scan --fail-on "$SHAMASH_FAIL_ON")
+        args=(scan --project "$SHAMASH_PROJECT" --fail-on "$SHAMASH_FAIL_ON")
         [[ -n "$SHAMASH_CONFIG" ]] && args+=(--config "$SHAMASH_CONFIG")
         [[ "$SHAMASH_ALL_FINDINGS" == "true" ]] && args+=(--all-findings)
         [[ "$SHAMASH_VERBOSE" == "true" ]] && args+=(--verbose)
-        "$SHAMASH_BIN" "${args[@]}"
+        size() { if [[ -f "$GITHUB_STEP_SUMMARY" ]]; then wc -c < "$GITHUB_STEP_SUMMARY" || echo 0; else echo 0; fi; }
+        before=$(size)
+        code=0
+        if [[ ! "$SHAMASH_ALL_FINDINGS" =~ ^(true|false)$ || ! "$SHAMASH_VERBOSE" =~ ^(true|false)$ ]]; then
+          echo '::error title=Shamash inputs::Use true or false for the all-findings and verbose action inputs.'
+          code=2
+        else
+          "$SHAMASH_BIN" "${args[@]}" || code=$?
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # Older CLI releases do not produce a job summary. Keep them guided too.
+        after=$(size)
+        if [[ "$before" -eq "$after" ]]; then
+          case "$code" in
+            0) message="Scan completed. Review the mode and findings in the step log; discovery mode does not enforce project policy." ;;
+            2) message="Check could not start. Correct the configuration or arguments in the log. Build the project's JVM classes before this action." ;;
+            3) message="Check incomplete. Resolve the scan or report errors in the log, then rerun to get a complete result." ;;
+            4) message="Findings reached the configured failure threshold. Review the findings, make the intended code or policy changes, then rerun." ;;
+            *) message="Shamash did not complete. Inspect the failed step's log and correct the reported problem before retrying." ;;
+          esac
+          printf '\n### Shamash\n\n%s\n\nExit code: %s.\n' "$message" "$code" >> "$GITHUB_STEP_SUMMARY" || echo 'Could not write the job summary. See the scan log.' >&2
+          if [[ "$code" -ne 0 ]]; then printf '::error title=Shamash::%s\n' "$message"; fi
+        fi
+        exit "$code"
 
     - name: Run Shamash (Windows)
+      id: scan-windows
       if: runner.os == 'Windows'
       shell: pwsh
       env:
         SHAMASH_BIN: ${{ steps.install-windows.outputs.bin }}
         SHAMASH_CONFIG: ${{ inputs.config }}
+        SHAMASH_PROJECT: ${{ inputs.project }}
         SHAMASH_FAIL_ON: ${{ inputs.fail-on }}
         SHAMASH_ALL_FINDINGS: ${{ inputs.all-findings }}
         SHAMASH_VERBOSE: ${{ inputs.verbose }}
       run: |
-        $args = @("scan", "--fail-on", $env:SHAMASH_FAIL_ON)
-        if ($env:SHAMASH_CONFIG) { $args += @("--config", $env:SHAMASH_CONFIG) }
-        if ($env:SHAMASH_ALL_FINDINGS -eq "true") { $args += "--all-findings" }
-        if ($env:SHAMASH_VERBOSE -eq "true") { $args += "--verbose" }
-        & $env:SHAMASH_BIN @args
-        exit $LASTEXITCODE
+        $scanArgs = @("scan", "--project", $env:SHAMASH_PROJECT, "--fail-on", $env:SHAMASH_FAIL_ON)
+        if ($env:SHAMASH_CONFIG) { $scanArgs += @("--config", $env:SHAMASH_CONFIG) }
+        if ($env:SHAMASH_ALL_FINDINGS -ceq "true") { $scanArgs += "--all-findings" }
+        if ($env:SHAMASH_VERBOSE -ceq "true") { $scanArgs += "--verbose" }
+        function Get-SummarySize { if (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY -PathType Leaf) { return (Get-Item -LiteralPath $env:GITHUB_STEP_SUMMARY).Length }; return 0 }
+        $before = Get-SummarySize
+        $PSNativeCommandUseErrorActionPreference = $false
+        if ($env:SHAMASH_ALL_FINDINGS -cnotin @('true', 'false') -or $env:SHAMASH_VERBOSE -cnotin @('true', 'false')) {
+          Write-Output '::error title=Shamash inputs::Use true or false for the all-findings and verbose action inputs.'
+          $code = 2
+        } else {
+          & $env:SHAMASH_BIN @scanArgs
+          $code = $LASTEXITCODE
+        }
+        "exit-code=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        $after = Get-SummarySize
+        if ($before -eq $after) {
+          $message = switch ($code) {
+            0 { 'Scan completed. Review the mode and findings in the step log; discovery mode does not enforce project policy.' }
+            2 { "Check could not start. Correct the configuration or arguments in the log. Build the project's JVM classes before this action." }
+            3 { 'Check incomplete. Resolve the scan or report errors in the log, then rerun to get a complete result.' }
+            4 { 'Findings reached the configured failure threshold. Review the findings, make the intended code or policy changes, then rerun.' }
+            default { "Shamash did not complete. Inspect the failed step's log and correct the reported problem before retrying." }
+          }
+          try { "`n### Shamash`n`n$message`n`nExit code: $code." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append -ErrorAction Stop } catch { Write-Warning 'Could not write the job summary. See the scan log.' }
+          if ($code -ne 0) { Write-Output "::error title=Shamash::$message" }
+        }
+        exit $code

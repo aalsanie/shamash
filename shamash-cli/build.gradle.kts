@@ -5,7 +5,11 @@
  */
 plugins {
     application
+    id("org.jetbrains.dokka")
+    id("com.vanniktech.maven.publish")
 }
+
+description = "Shamash command-line runtime for JVM architecture checks and build integrations."
 
 val cliCoverageAgent by configurations.creating {
     isCanBeConsumed = false

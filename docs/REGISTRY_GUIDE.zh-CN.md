@@ -1,93 +1,37 @@
 [English](../REGISTRY_GUIDE.md) · [Español](./REGISTRY_GUIDE.es.md) · [简体中文](./REGISTRY_GUIDE.zh-CN.md) · [Português (Brasil)](./REGISTRY_GUIDE.pt-BR.md) · [Русский](./REGISTRY_GUIDE.ru.md)
 
-# 规则注册表指南
+# 编写和共享架构规则
 
-内置 ASM 规则注册表为 `default`。无需显式选择；未指定时将自动使用内置注册表。
+项目策略为类分配角色并启用规则。注册表提供规则实现并校验参数。未指定注册表时，CLI 使用内置的 `default`。
 
-注册表定义可用的 ASM 规则及其执行方式；`shamash/configs/asm.yml` 则负责为项目选择和配置规则，两者相互独立。
+Java 示例将 `team.noEntryPoints` 添加到内置规则中。它读取字节码事实，查找指定角色中包含 `main` 方法的类。在 Shamash 根目录使用 Java 17 和 Maven 构建并安装提供者。
 
-## 依赖
-
-注册表提供者需要依赖 Maven Central 上发布的 `shamash-asm-core` 进行编译。
-
-Gradle：
-
-```kotlin
-dependencies {
-    compileOnly("io.github.aalsanie:shamash-asm-core:0.92.0")
-}
+```sh
+mvn -f examples/team-rules/pom.xml install
 ```
 
-Maven：
+[Java 实现](../examples/team-rules/src/main/java/example/shamash/TeamRegistry.java) · [服务注册文件](../examples/team-rules/src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider).
 
-```xml
-<dependency>
-    <groupId>io.github.aalsanie</groupId>
-    <artifactId>shamash-asm-core</artifactId>
-    <version>0.92.0</version>
-    <scope>provided</scope>
-</dependency>
+使用领域层策略作为起点，将以下条目加入已有的 `rules` 列表。校验时要求 `roles` 中已定义 `domain`。 [完整领域层策略](./asm/domain-boundary.yml).
+
+```yaml
+  - type: team
+    name: noEntryPoints
+    roles: null
+    enabled: true
+    severity: ERROR
+    params: { role: domain }
 ```
 
-请使用与提供者目标版本匹配的依赖。CLI 在运行时提供 `shamash-asm-core`，因此提供者 JAR 不应重复打包该库。
+在 Gradle 中将 JAR 加入 `shamashRules`，在 Maven 中将其声明为插件依赖，然后选择 `team` 注册表。 [Gradle 和 Maven 配置](./build-plugins.md).
 
-## 命令行规则注册表提供者
+使用独立 CLI 时，将 `SHAMASH_HOME` 设为包含 `lib` 的发行目录，将 `TEAM_RULES` 设为提供者 JAR 的绝对路径。在已编译项目的根目录运行以下命令。
 
-命令行工具通过 Java 的 `ServiceLoader` 发现外部注册表。
-
-实现以下接口：
-
-```kotlin
-package com.acme.shamash
-
-import io.shamash.asm.core.engine.rules.DefaultRuleRegistry
-import io.shamash.asm.core.engine.rules.RuleRegistry
-import io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
-
-class AcmeRuleRegistryProvider : AsmRuleRegistryProvider {
-    override val id: String = "acme"
-    override val displayName: String = "Acme Rules"
-
-    override fun create(): RuleRegistry = DefaultRuleRegistry.create()
-}
+```sh
+team_shamash() { java -cp "$SHAMASH_HOME/lib/*:$TEAM_RULES" io.shamash.cli.MainKt "$@"; }
+team_shamash registry list
+team_shamash validate --config architecture/policy.yml --registry team
+team_shamash scan --config architecture/policy.yml --registry team
 ```
 
-在以下文件中注册提供者：
-
-```text
-src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
-```
-
-文件内容为提供者的完全限定类名：
-
-```text
-com.acme.shamash.AcmeRuleRegistryProvider
-```
-
-提供者 JAR 必须位于命令行工具的运行时类路径中。使用已打包的 CLI 时，请先将 JAR 放入发行包的 `lib` 目录。
-
-列出可用注册表：
-
-```bash
-shamash registry list
-```
-
-扫描时指定注册表：
-
-```bash
-shamash scan --registry acme
-```
-
-指定未知注册表 ID 会导致配置错误，同时列出可用 ID。
-
-## IntelliJ 注册表集成（已移除）
-
-新版 IntelliJ 插件仅分析源码，不再执行自定义 ASM 注册表，也不再提供 `io.shamash.asmRuleRegistryProvider` 扩展点。请从配套插件中移除该扩展声明。CLI 仍通过 `ServiceLoader` 发现提供者，已发布的 ASM 规则注册表 API 保持可用。
-
-## 兼容性
-
-注册表提供者与编译时使用的规则注册表 API 存在二进制兼容性约束。
-
-明确指定编译时使用的 `shamash-asm-core` 版本，并确保运行时版本兼容。如果升级改变了规则注册表 API，需要重新编译并测试提供者。
-
-CLI 通过 `ServiceLoader` 在运行时发现提供者，Maven Central 提供编译所需的 API 依赖。
+PowerShell 使用分号 `;` 分隔类路径。如果列表中没有注册表，请检查 JAR 路径和 `META-INF/services` 注册文件。使用与运行时相同版本的 `shamash-asm-core` 编译提供者。 [PowerShell 示例](../REGISTRY_GUIDE.md#load-the-provider).

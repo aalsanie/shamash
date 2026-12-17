@@ -1156,6 +1156,40 @@ class SourceDependencyCompletenessE2ETest : ShamashPluginE2eTestBase() {
         assertFalse(graph.cycleAbsenceEstablished)
     }
 
+    fun testUnresolvedKotlinCallDoesNotBorrowAParameterName() {
+        myFixture.addFileToProject(
+            "src/main/kotlin/a/Use.kt",
+            "package a\nclass Value\nfun use(peer: Value, missing: Value) = peer.missing()",
+        )
+        val (snapshot, graph) = analyze()
+        assertFalse("The qualified call is not a reference to the missing parameter", snapshot.complete)
+        assertTrue(snapshot.diagnostics.any { it.message.contains("missing") })
+        assertTrue(snapshot.references.any { it.target is SourceTarget.Unresolved })
+        assertFalse(graph.cycleAbsenceEstablished)
+    }
+
+    fun testUnresolvedKotlinPropertyDoesNotBorrowAParameterName() {
+        myFixture.addFileToProject(
+            "src/main/kotlin/a/Use.kt",
+            "package a\nclass Value\nfun use(peer: Value, missing: Value) = peer?.missing",
+        )
+        val (snapshot, graph) = analyze()
+        assertFalse("The qualified property is not a reference to the missing parameter", snapshot.complete)
+        assertTrue(snapshot.diagnostics.any { it.message.contains("missing") })
+        assertFalse(graph.cycleAbsenceEstablished)
+    }
+
+    fun testUnqualifiedKotlinParameterStillHasCompleteCoverage() {
+        myFixture.addFileToProject(
+            "src/main/kotlin/a/Use.kt",
+            "package a\nclass Value\nfun use(value: Value) = value",
+        )
+        val (snapshot, graph) = analyze()
+        assertTrue(snapshot.complete, snapshot.diagnostics.toString())
+        assertTrue(graph.cycleAbsenceEstablished)
+        assertTrue(snapshot.references.none { it.target is SourceTarget.Unresolved })
+    }
+
     private fun dependency(
         snapshot: ProjectSourceSnapshot,
         fromPackage: String,

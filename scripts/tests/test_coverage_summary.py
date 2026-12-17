@@ -67,8 +67,9 @@ class CoverageSummaryTest(unittest.TestCase):
         self.write_report()
         result = coverage_summary.coverage_report(self.report)
         self.assertEqual(set(coverage_summary.MODULE_PACKAGES), set(result["modules"]))
-        self.assertEqual(48, result["total"]["line"]["covered"])
-        self.assertEqual(60, result["total"]["line"]["total"])
+        module_count = len(coverage_summary.MODULE_PACKAGES)
+        self.assertEqual(8 * module_count, result["total"]["line"]["covered"])
+        self.assertEqual(10 * module_count, result["total"]["line"]["total"])
         self.assertEqual(80.0, result["total"]["line"]["percent"])
         self.assertEqual(75.0, result["total"]["branch"]["percent"])
 

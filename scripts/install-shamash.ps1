@@ -15,7 +15,7 @@ if (-not $destinationPath -or $destinationPath -eq $rootPath -or
     $destinationPath -eq $homePath -or $destinationPath -eq $cwdPath -or
     $homePath.StartsWith($destinationPath + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
     $cwdPath.StartsWith($destinationPath + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-  throw 'Unsafe installation destination'
+  throw 'Unsafe installation destination. Choose a new directory dedicated to this Shamash version.'
 }
 $ancestor = $destinationPath
 while ($ancestor) {
@@ -30,11 +30,11 @@ while ($ancestor) {
 $markerName = '.shamash-install'
 if (Test-Path -LiteralPath $destinationPath) {
   if (-not (Test-Path -LiteralPath $destinationPath -PathType Container)) {
-    throw "Refusing to replace a destination not owned by Shamash: $destinationPath"
+    throw "Refusing to replace a destination not owned by Shamash: $destinationPath. Choose a new directory for this version."
   }
   $marker = Join-Path $destinationPath $markerName
   if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
-    throw "Refusing to replace a destination not owned by Shamash: $destinationPath"
+    throw "Refusing to replace a destination not owned by Shamash: $destinationPath. Choose a new directory for this version."
   }
   if ((Get-Item -LiteralPath $marker -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw "Refusing to trust a linked installation marker: $destinationPath"
@@ -61,7 +61,7 @@ function Get-ReleaseFile {
       return
     } catch { $lastError = $_ }
   }
-  throw "Unable to download $Name for Shamash $Version. $lastError"
+  throw "Unable to download $Name for Shamash $Version. Check the version and assets at https://github.com/aalsanie/shamash/releases, then retry. $lastError"
 }
 try {
   [IO.Directory]::CreateDirectory($stage) | Out-Null
@@ -69,20 +69,23 @@ try {
   Get-ReleaseFile -Name 'SHA256SUMS.txt' -OutFile (Join-Path $tmp 'SHA256SUMS.txt')
   $checksumLines = @(Get-Content -LiteralPath (Join-Path $tmp 'SHA256SUMS.txt') |
     Where-Object { $_ -cmatch ('^([0-9a-fA-F]{64})\s+\*?' + [regex]::Escape($zipName) + '$') })
-  if ($checksumLines.Count -ne 1) { throw "Missing or ambiguous checksum for $zipName" }
+  if ($checksumLines.Count -ne 1) { throw "Missing or ambiguous checksum for $zipName. Check SHA256SUMS.txt in the same release." }
   $expected = ($checksumLines[0] -split '\s+')[0].ToLowerInvariant()
   $archivePath = Join-Path $tmp $zipName
   $actual = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($expected -cne $actual) { throw "Checksum mismatch for $zipName" }
+  if ($expected -cne $actual) { throw "Checksum mismatch for $zipName. Retry the download from the same release. If it repeats, report the affected version." }
 
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $archive = [IO.Compression.ZipFile]::OpenRead($archivePath)
   try {
     $entries = @($archive.Entries)
-    $root = "shamash-cli-$Version"
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $totalBytes = [long]0
     if ($entries.Count -lt 1 -or $entries.Count -gt 10000) { throw 'Invalid distribution archive size' }
+    $root = $entries[0].FullName.Split('/')[0]
+    if ($root -cnotin @("shamash-$Version", "shamash-cli-$Version")) {
+      throw "Unexpected Shamash distribution directory for version $Version."
+    }
     foreach ($entry in $entries) {
       $name = $entry.FullName
       $parts = $name.TrimEnd('/').Split('/')
@@ -116,6 +119,9 @@ try {
     }
   } finally { $archive.Dispose() }
   $distribution = Join-Path $stage "shamash-cli-$Version"
+  if ($root -cne "shamash-cli-$Version") {
+    [IO.Directory]::Move((Join-Path $stage $root), $distribution)
+  }
   $bat = Join-Path $distribution 'bin/shamash.bat'
   $unixLauncher = Join-Path $distribution 'bin/shamash'
   $lib = Join-Path $distribution 'lib'

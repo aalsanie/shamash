@@ -1,0 +1,183 @@
+/*
+ * Copyright © 2025-2026 | Shamash
+ *
+ * Author: @aalsanie
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+package io.shamash.cli
+
+import io.shamash.artifacts.contract.FindingSeverity
+import io.shamash.asm.core.scan.ScanResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+
+internal object CliGuidance {
+    fun command(
+        args: List<String>,
+        windows: Boolean = System.getProperty("os.name").startsWith("Windows"),
+    ): String =
+        (listOf("shamash") + args).joinToString(" ") { value ->
+            if (value.matches(Regex("[A-Za-z0-9_./:=+-]+"))) {
+                value
+            } else {
+                "'" + value.replace("'", if (windows) "''" else "'\"'\"'") + "'"
+            }
+        }
+
+    fun projectCommand(
+        command: String,
+        project: Path,
+        config: Path? = null,
+        registry: String? = null,
+    ): String =
+        command(
+            command.split(' ') + listOf("--project", project.toString()) +
+                (config?.let { listOf("--config", it.toString()) } ?: emptyList()) +
+                (registry?.let { listOf("--registry", it) } ?: emptyList()),
+        )
+
+    fun outcome(
+        exit: Int,
+        discovery: Boolean,
+    ): String =
+        when (exit) {
+            0 -> if (discovery) "Discovery complete (report only)" else "Configured check passed"
+            2 -> "Check could not start"
+            3 -> "Check incomplete"
+            4 -> "Findings reached the failure threshold"
+            else -> "Check failed before completion"
+        }
+
+    fun nextStep(exit: Int): String =
+        when (exit) {
+            0 -> "Review the findings for the classes analyzed."
+            2 -> "Correct the input shown below and rerun the check."
+            3 -> "Resolve the reported errors and rerun the check to get a complete result."
+            4 -> "Start with the highest-severity finding. Review the named class or dependency, make the intended change, then rerun."
+            else -> "Open the failed step's log to see what needs attention."
+        }
+}
+
+/** The job summary is optional. The scan remains authoritative if the runner cannot write it. */
+internal object GitHubScanFeedback {
+    fun publish(
+        args: List<String>,
+        exitCode: Int,
+        result: ScanResult?,
+        failure: String?,
+        threshold: String?,
+        environment: Map<String, String> = System.getenv(),
+        output: (String) -> Unit = ::println,
+        warning: (String) -> Unit = System.err::println,
+    ) {
+        if (environment["GITHUB_ACTIONS"] != "true") return
+        val destination = environment["GITHUB_STEP_SUMMARY"]?.takeIf { it.isNotBlank() } ?: return
+        val discovery = result != null && result.configPath == null
+        try {
+            val summary = render(args, exitCode, result, failure, threshold)
+            Files.writeString(Path.of(destination), summary, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+        } catch (e: Exception) {
+            warning("Could not write the GitHub job summary. Scan exit code remains $exitCode. See the step log. ${e.message}")
+        }
+        if (exitCode != 0 || discovery) {
+            val level = if (exitCode == 0) "notice" else "error"
+            val detail =
+                (failure ?: CliGuidance.nextStep(exitCode))
+                    .take(500)
+                    .replace("%", "%25")
+                    .replace("\r", "%0D")
+                    .replace("\n", "%0A")
+            output("::$level title=Shamash::${CliGuidance.outcome(exitCode, discovery)}. $detail")
+        }
+    }
+
+    internal fun render(
+        args: List<String>,
+        exitCode: Int,
+        result: ScanResult?,
+        failure: String?,
+        threshold: String?,
+    ): String =
+        buildString {
+            val discovery = result != null && result.configPath == null
+            appendLine("\n### Shamash · ${CliGuidance.outcome(exitCode, discovery)}")
+            appendLine()
+            appendLine("Exit **$exitCode**. ${CliGuidance.nextStep(exitCode)}")
+            appendLine()
+            if (result != null) {
+                if (discovery) {
+                    appendLine("**Discovery only.** This scan used the built-in rules. Project policy enforcement was off.")
+                } else {
+                    appendLine("**Project rules.** Failure threshold: **$threshold**.")
+                }
+                appendLine()
+                appendLine("<pre>Project: ${data(result.options.projectBasePath.toString())}")
+                result.configPath?.let { appendLine("Config: ${data(it.toString())}") }
+                result.engine?.export?.let { appendLine("Reports on the runner: ${data(it.outputDir.toString())}") }
+                appendLine("</pre>")
+                result.engine?.let { engine ->
+                    val findings = engine.findings
+                    val counts = findings.groupingBy { it.severity }.eachCount()
+                    val severities = FindingSeverity.entries
+                    val tallies = severities.joinToString(", ") { "${it.name.lowercase()}: ${counts[it] ?: 0}" }
+                    val scanned = if (result.truncated) "${result.classUnits}+ (limited)" else result.classUnits.toString()
+                    appendLine("Compiled classes: **$scanned**. Findings by severity: **$tallies**.")
+                    if (findings.isNotEmpty()) {
+                        appendLine()
+                        // A failing error must stay visible even if earlier rules produced many lower-severity findings.
+                        val sample =
+                            severities
+                                .asSequence()
+                                .flatMap { severity ->
+                                    findings.asSequence().filter { it.severity == severity }
+                                }.take(10)
+                        appendLine("<table><thead><tr><th>Severity</th><th>Rule</th><th>Finding</th><th>Location</th></tr></thead><tbody>")
+                        for (finding in sample) {
+                            val location = finding.classFqn ?: finding.filePath
+                            appendLine(
+                                "<tr><td>${finding.severity}</td><td>${data(finding.ruleId)}</td>" +
+                                    "<td>${data(finding.message)}</td><td>${data(location)}</td></tr>",
+                            )
+                        }
+                        appendLine("</tbody></table>")
+                        if (findings.size >
+                            10
+                        ) {
+                            appendLine("Showing 10 of ${findings.size} findings. Rerun with `--all-findings` for the full list.")
+                        }
+                    }
+                }
+            }
+            val diagnostics =
+                sequence {
+                    failure?.let { yield(it) }
+                    if (result != null) {
+                        if (result.truncated) yield("Class limit reached. Increase --max-classes or narrow the configured bytecode roots.")
+                        for (issue in result.configErrors) yield("${issue.path}: ${issue.message}")
+                        for (issue in result.scanErrors) yield("${issue.path ?: issue.phase}: ${issue.message}")
+                        for (issue in result.factsErrors) yield("${issue.originId}: ${issue.message}")
+                        for (issue in result.engine?.errors.orEmpty()) yield(issue.message)
+                    }
+                }.take(10).toList()
+            if (diagnostics.isNotEmpty()) {
+                appendLine()
+                appendLine("Diagnostics (up to 10)")
+                appendLine("<pre>" + diagnostics.joinToString("\n") { data(it) } + "</pre>")
+            }
+            appendLine()
+            appendLine("Rerun from the same directory after building the project:")
+            appendLine("<pre>${data(CliGuidance.command(args))}</pre>")
+            appendLine()
+        }
+
+    // Render project-controlled strings only inside block-level HTML, where Markdown is not interpreted.
+    private fun data(value: String): String =
+        value
+            .take(2000)
+            .replace(Regex("[\\p{Cntrl}]"), " ")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+}

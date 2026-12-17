@@ -1,13 +1,28 @@
 # Changelog
 
-## [unreleased]
+## [1.0.0]
+
+### Added
+
+- Run architecture checks in Gradle’s `check` or Maven’s `verify`. Both plugins support team rule registries. [Build setup](docs/build-plugins.md) · [Custom rule example](REGISTRY_GUIDE.md).
+- Install the CLI on macOS or Linux with `brew install aalsanie/tap/shamash`. [Installation](QUICK_START.md).
+- CLI and GitHub Actions checks explain missing build output, incomplete analysis and policy failures. The Action accepts a project directory and exposes the exit code.
+- Explore Java and Kotlin package dependencies in IntelliJ IDEA. Findings link cycles to the source references that form them. [Upgrading the plugin](docs/intellij-migration.md).
 
 ### Fixed
-- Reject malformed baseline JSON, duplicate keys/fingerprints and non-SHA-256 fingerprint values before applying suppressions.
+
+- The Bash and PowerShell installers handle the CLI release ZIP.
+- The CLI returns exit code `2` for malformed arguments and ambiguous config paths. `shamash init` recognizes an existing `asm.yaml`.
+- An option value can match a command name. An extra command after `scan` now produces an error and a recovery hint.
+- Baseline loading rejects malformed JSON, duplicate keys or fingerprints, and invalid SHA-256 fingerprints.
+- Unresolved Kotlin member references mark source analysis as partial, including when a local parameter shares the member name.
 
 ### Changed
-- Shared baseline JSON parsing/serialization across the artifact store and ASM engine; exposed exact-path baseline loading and encoding in the artifacts API.
-- Removed `layeringViolations` from ASM `OverallWeights` (breaking constructor/data-class ABI) and the overall scoring configuration; configurations containing the removed weight now fail validation.
+
+- Core libraries and the CLI use AGPL-3.0-only. The IntelliJ plugin source uses Apache-2.0 and its bundled core libraries use AGPL-3.0-only.
+- The artifacts API supports reading a baseline by path and encoding it as JSON.
+- Remove `layeringViolations` from `OverallWeights` constructor calls and scoring configurations when upgrading.
+- IntelliJ extensions that registered `io.shamash.asmRuleRegistryProvider` must remove that registration. Use a team registry with the CLI or build plugins for custom policy checks.
 
 ## [0.92.0]
 

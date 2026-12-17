@@ -40,7 +40,10 @@ def main() -> None:
 
     matches = sorted(Path(path).resolve() for path in glob.glob(sys.argv[1]))
     if not matches:
-        fail(f"CLI distribution not found: {sys.argv[1]}")
+        fail(f"CLI distribution not found: {sys.argv[1]}. Build :shamash-cli:distZip, then pass its ZIP path.")
+    if len(matches) != 1:
+        names = "\n".join(f"  {path}" for path in matches)
+        fail(f"Multiple CLI archives matched. Pass the exact candidate ZIP to cli-smoke-test.py:\n{names}")
 
     zip_path = matches[0]
     if not zipfile.is_zipfile(zip_path):

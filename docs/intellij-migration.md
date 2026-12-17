@@ -1,47 +1,14 @@
-# Upgrading the IntelliJ plugin from 0.92
+# Using the V1 IntelliJ plugin
 
-Shamash now opens a single source-first workspace with **Findings** and **Explore**.
-Select **Analyze project** to investigate Java/Kotlin production-source dependencies and
-package cycles. The analysis runs on demand, uses current in-memory editor documents,
-and does not create configuration files, export reports, or run application builds.
+Open an imported Java or Kotlin JVM project and open **Tools → Shamash**. Select **Analyze project**. In **Findings**, select a cycle, choose a reference and click **Open source**. **Explore** shows incoming and outgoing package dependencies. If results are incomplete, open **Details** to see which sources were included and what to do next.
 
-## Existing project data
+## Upgrading an existing project
 
-The upgrade **does not delete or rewrite** existing Shamash YAML configurations,
-baselines, exported reports, or source files. They remain available to the standalone
-Shamash CLI and libraries. The plugin no longer evaluates project-policy YAML, custom
-rules, roles, suppression lists, bytecode scan settings, or custom registry providers.
-Source findings are not persisted across IDE restarts.
+The V1 window reads the current source, including edits in the editor. To check an existing YAML policy, compile the project and run `shamash scan` from its root, or use the build plugin. Your existing configs, baselines and reports stay in place. [Build plugins](./build-plugins.md) · [Custom rules and registries](../REGISTRY_GUIDE.md).
 
-The plugin records a versioned acknowledgement in its own IntelliJ workspace state
-when the new window is opened; this does not migrate or modify project policy files.
-A new installation defaults to a bottom tool window. IntelliJ's saved per-user
-docking position is not changed by the migration.
-
-## Old actions and keyboard shortcuts
-
-These existing action IDs are retained as compatibility aliases for the 1.0 series:
-
-| Previous action | New behavior |
+| Previous shortcut | What it opens in V1 |
 | --- | --- |
-| Source Dashboard | Opens **Findings** |
-| Build Dashboard | Opens **Findings** |
-| Run Source Scan | Opens **Findings** and runs source analysis |
-| Run Build Scan | Opens **Findings** and runs **source** analysis, **not** a compiled-bytecode scan |
+| Source Dashboard or Build Dashboard | **Findings** |
+| Run Source Scan or Run Build Scan | **Findings** and a new source analysis |
 
-The old Build Scan shortcut does not validate ASM policies. Current analysis scope
-and limitations are shown in the tool window.
-
-Actions for creating/opening/validating YAML, exporting reports, cancelling through
-the old action ID, and configuring plugin registries have been retired. Shortcuts
-previously bound to these actions no longer perform those operations; you may remove
-those bindings in **Settings → Keymap**. Use the toolbar's **Cancel** button for
-an active source analysis.
-
-The plugin-specific `io.shamash.asmRuleRegistryProvider` extension point was removed.
-Third-party IntelliJ plugins using it must stop registering that extension.
-The standalone ASM/PSI library rule APIs and CLI custom-registry mechanisms remain
-available and are not modified by this upgrade.
-
-For policies, reports, baselines, custom registries and CI enforcement, see the
-[Shamash repository](https://github.com/aalsanie/shamash).
+Use the toolbar’s **Cancel** button to stop an analysis. You can remove obsolete configuration and export shortcuts in **Settings → Keymap**.

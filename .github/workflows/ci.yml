@@ -66,8 +66,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/environments/ci-approved" --jq \
-            '[.protection_rules[] | select(.type == "required_reviewers" and .prevent_self_review == false and (.reviewers | length) == 1 and .reviewers[0].type == "User" and .reviewers[0].reviewer.id == 22101794)] | length' | grep -qx '1'
+          if ! gh api "repos/${GITHUB_REPOSITORY}/environments/ci-approved" --jq \
+            '[.protection_rules[] | select(.type == "required_reviewers" and .prevent_self_review == false and (.reviewers | length) == 1 and .reviewers[0].type == "User" and .reviewers[0].reviewer.id == 22101794)] | length' | grep -qx '1'; then
+            echo '::error::Could not verify the required CI reviewer. A maintainer should check Settings → Environments → ci-approved and this step’s API response, then rerun Preflight.'
+            exit 1
+          fi
 
   authorize:
     name: Approve CI
@@ -191,6 +194,10 @@ jobs:
         include:
           - ide: "2024.2.1"
             suite: full
+          - ide: "2024.3"
+            suite: essential
+          - ide: "2025.1"
+            suite: essential
           - ide: "2025.2"
             suite: essential
           - ide: "2025.3"
@@ -199,6 +206,10 @@ jobs:
             suite: essential
           - ide: "2026.2"
             suite: full
+          - ide: "2024.2.1"
+            suite: benchmark
+          - ide: "2026.2"
+            suite: benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -225,6 +236,8 @@ jobs:
         run: |
           if [ "$TEST_SUITE" = "essential" ]; then
             python scripts/verify-plugin-tests.py --integration --essential
+          elif [ "$TEST_SUITE" = "benchmark" ]; then
+            python scripts/verify-plugin-tests.py --integration --benchmark
           else
             python scripts/verify-plugin-tests.py --integration
           fi
@@ -262,6 +275,49 @@ jobs:
           path: shamash-cli/build/distributions
       - name: Smoke packaged CLI
         run: python scripts/cli-smoke-test.py "shamash-cli/build/distributions/*.zip"
+      - name: Install the tested ZIP and invoke its launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          archives=(shamash-cli/build/distributions/*.zip)
+          export SHAMASH_INSTALLER_ARCHIVE="${archives[0]}"
+          python -m unittest discover -s scripts/tests -p test_installer_safety.py -k test_packaged_launcher -v
+      - name: Plan the Homebrew formula from the candidate ZIP
+        if: runner.os == 'macOS'
+        id: homebrew
+        uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
+        with:
+          version: 1.0.0
+          command: plan
+          config: distroplane.json
+      - name: Install and run Distroplane's formula
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          PLAN_PATH: ${{ steps.homebrew.outputs.plan-path }}
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git local/shamash
+          python scripts/verify-distribution.py --plan "$PLAN_PATH" --local-formula "$(brew --repo local/shamash)/Formula/shamash.rb"
+          brew install local/shamash/shamash
+          cd "$(mktemp -d)"
+          shamash version
+          shamash init
+          shamash validate
+      - name: Plan optional SDKMAN registration
+        if: runner.os == 'Linux'
+        id: sdkman
+        uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
+        with:
+          version: 1.0.0
+          command: plan
+          config: distroplane.sdkman.json
+          state-dir: .distroplane-sdkman
+      - name: Verify SDKMAN release metadata
+        if: runner.os == 'Linux'
+        env:
+          PLAN_PATH: ${{ steps.sdkman.outputs.plan-path }}
+        run: python scripts/verify-distribution.py --plan "$PLAN_PATH"
 
   plugin-verifier:
     name: IntelliJ Plugin Verifier
@@ -295,7 +351,7 @@ jobs:
           if-no-files-found: ignore
 
   library-verification:
-    name: Published library verification
+    name: Published libraries and build integrations
     needs: authorize
     if: needs.authorize.result == 'success'
     runs-on: ubuntu-latest
@@ -314,8 +370,10 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Verify validation scripts
         run: python -m unittest discover -s scripts/tests -v
-      - name: Publish candidate libraries locally
-        run: python scripts/ci-gradle-retry.py sh gradlew --no-configuration-cache --stacktrace publishLibrariesToTestRepository
+      - name: Publish candidate libraries and build plugins locally
+        run: python scripts/ci-gradle-retry.py sh gradlew --no-configuration-cache --stacktrace publishBuildToolsToTestRepository :shamash-gradle-plugin:validatePlugins
+      - name: Exercise Maven verify and Gradle check with a custom rule provider
+        run: python scripts/verify-build-plugins.py
       - name: Verify isolated Java and Kotlin consumers
         run: python scripts/verify-consumers.py
       - name: Verify library ABI against reviewed baseline
@@ -377,18 +435,35 @@ jobs:
           import json
           import os
           import sys
+          from pathlib import Path
 
           needs = json.loads(os.environ["NEEDS_JSON"])
           results = {name: job["result"] for name, job in needs.items()}
-          if results["preflight"] != "success":
-              sys.exit("Preflight did not succeed")
           expensive = needs["preflight"]["outputs"].get("expensive")
-          if expensive not in ("true", "false"):
-              sys.exit("Invalid change classification")
           expected = "success" if expensive == "true" else "skipped"
-          for name in ("authorize", "coverage", "build-test", "ide-journeys",
-                       "packaged-cli-smoke", "plugin-verifier", "library-verification", "qodana"):
-              if results[name] != expected:
-                  sys.exit(f"{name}: expected {expected}, got {results[name]}")
-          print("All applicable checks passed")
+          guidance = {
+              "authorize": "Open Approve CI and check the environment review.",
+              "coverage": "Open the coverage report to find the module or changed lines below the target.",
+              "build-test": "Open the failing OS job and its test or formatting report.",
+              "ide-journeys": "Open the failing IDE version and suite. Its artifact contains test results and IDE logs.",
+              "packaged-cli-smoke": "Open the failing OS job to see which packaged launcher or scan failed.",
+              "plugin-verifier": "Inspect the compatibility report for the affected IntelliJ version.",
+              "library-verification": "Open the failed Maven, Gradle, ABI or signing step for the failing command and report.",
+              "qodana": "Review the Qodana findings on this run.",
+          }
+          if results["preflight"] != "success" or expensive not in ("true", "false"):
+              issues = ["Open Preflight and resolve its first failed step before rerunning CI."]
+          else:
+              issues = [f"**{name}** ({results[name]}, expected {expected}). {hint}"
+                        for name, hint in guidance.items() if results[name] != expected]
+          if issues:
+              message = "### Required checks need attention\n\n" + "\n".join(f"- {issue}" for issue in issues)
+          elif expensive == "false":
+              message = "Preflight passed. This change contains documentation only, so code checks were skipped."
+          else:
+              message = "All required code, compatibility, and packaging checks passed."
+          print(message)
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+              out.write(message + "\n")
+          sys.exit(1 if issues else 0)
           PY

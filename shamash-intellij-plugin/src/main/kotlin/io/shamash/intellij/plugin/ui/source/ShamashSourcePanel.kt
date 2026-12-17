@@ -23,6 +23,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
 import com.intellij.util.ui.JBUI
+import io.shamash.intellij.plugin.analysis.AnalysisPhase
 import io.shamash.intellij.plugin.analysis.IdeAnalysisCoordinator
 import io.shamash.intellij.plugin.analysis.IdeAnalysisState
 import io.shamash.intellij.plugin.analysis.ResultRelation
@@ -37,10 +38,13 @@ import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JPopupMenu
 
-class ShamashSourcePanel(
+class ShamashSourcePanel internal constructor(
     private val project: Project,
+    private val openPopup: (JPopupMenu, JButton) -> Unit,
 ) : JPanel(BorderLayout()),
     Disposable {
+    constructor(project: Project) : this(project, { popup, button -> popup.show(button, 0, button.height) })
+
     private val coordinator = IdeAnalysisCoordinator.getInstance(project)
     val tabs = JBTabbedPane()
     internal val findings = SourceFindingsPanel(project) { tabs.selectedIndex = 1 }
@@ -48,6 +52,7 @@ class ShamashSourcePanel(
     val analyze = JButton("Analyze project")
     val cancel = JButton("Cancel")
     val help = JButton("Help")
+    val review = JButton("Details")
     val status = wrappedText("Understand your project's dependencies")
     val scope = wrappedText(SourceGuidance.SCOPE_LINE)
     internal val helpMenu = JPopupMenu()
@@ -81,16 +86,22 @@ class ShamashSourcePanel(
         status.accessibleContext.accessibleName = "Source analysis status"
         status.toolTipText = status.text
         val statusScroll = compactMessageScroll(status)
+        review.accessibleContext.accessibleName = "Review analysis diagnostics and next steps"
+        review.isVisible = false
+        review.addActionListener { showDetails(review) }
+        val statusRow = JPanel(BorderLayout())
+        statusRow.add(statusScroll, BorderLayout.CENTER)
+        statusRow.add(review, BorderLayout.EAST)
         details.accessibleContext.accessibleName = "Analysis scope and diagnostics"
         detailsContent.accessibleContext.accessibleName = "Analysis scope and diagnostics"
         val detailsScroll = JBScrollPane(detailsContent)
         detailsScroll.preferredSize = Dimension(JBUI.scale(360), JBUI.scale(180))
         detailsPopup.add(detailsScroll)
-        detailsPopup.accessibleContext.accessibleName = "Analysis scope and diagnostics"
+        detailsPopup.accessibleContext.accessibleName = "Analysis details window"
         detailsContent.text = SourceGuidance.FIRST_RUN + "\n\n" + scope.text
         val header = JPanel(BorderLayout(0, JBUI.scale(2)))
         header.add(toolbarScroll, BorderLayout.NORTH)
-        header.add(statusScroll, BorderLayout.SOUTH)
+        header.add(statusRow, BorderLayout.SOUTH)
         add(header, BorderLayout.NORTH)
 
         tabs.addTab("Findings", findings)
@@ -132,6 +143,7 @@ class ShamashSourcePanel(
         analyze.isEnabled = !state.active
         analyze.text = if (state.requestGeneration == 0L) "Analyze project" else "Analyze again"
         cancel.isEnabled = state.active
+        review.isVisible = state.phase in setOf(AnalysisPhase.PARTIAL, AnalysisPhase.FAILED, AnalysisPhase.UNAVAILABLE)
         val currentStatus = SourceGuidance.status(state)
         if (status.text != currentStatus) status.text = currentStatus
         status.accessibleContext.accessibleDescription = currentStatus
@@ -164,11 +176,12 @@ class ShamashSourcePanel(
     }
 
     private fun showHelp() {
-        helpMenu.show(help, 0, help.height)
+        openPopup(helpMenu, help)
     }
 
-    private fun showDetails() {
-        detailsPopup.show(help, 0, help.height)
+    private fun showDetails(anchor: JButton = help) {
+        openPopup(detailsPopup, anchor)
+        detailsContent.caretPosition = 0
         detailsContent.requestFocusInWindow()
     }
 

@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 MODULES = ("shamash-artifacts", "shamash-export", "shamash-asm-core")
+BUILD_TOOLS = ("shamash-cli", "shamash-gradle-plugin", "shamash-maven-plugin")
 GROUP = "io.github.aalsanie"
 GROUP_PATH = "io/github/aalsanie"
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -74,15 +75,22 @@ def verify_license_payload(archive, version, expected_license):
     require(bool(archive.read("META-INF/THIRD_PARTY_NOTICES.md").strip()), "Empty third-party notices")
 
 
-def verify(repository, version, signed=False, signer_fingerprint=None):
+def verify(repository, version, signed=False, signer_fingerprint=None, build_tools=False):
     if signed:
         require(signer_fingerprint is not None, "--signed requires --signer-fingerprint")
         signer_fingerprint = signer_fingerprint.replace(" ", "").upper()
     expected_license = (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
     group_dir = repository / GROUP_PATH
     require(group_dir.is_dir(), f"Publication directory not found: {group_dir}")
-    require({p.name for p in group_dir.iterdir() if p.is_dir()} == set(MODULES), "Unexpected published modules")
-    for module in MODULES:
+    directories = {p.name for p in group_dir.iterdir() if p.is_dir()}
+    with_tools = set(MODULES + BUILD_TOOLS) | {"shamash"}  # Gradle marker group
+    if build_tools or directories != set(MODULES):
+        require(directories == with_tools, "Unexpected or missing build-tool publications")
+        verify_gradle_marker(group_dir, version, signer_fingerprint if signed else None)
+        modules = MODULES + BUILD_TOOLS
+    else:
+        modules = MODULES
+    for module in modules:
         directory = group_dir / module / version
         stem = f"{module}-{version}"
         primary = [directory / f"{stem}{suffix}" for suffix in (".pom", ".module", ".jar", "-sources.jar", "-javadoc.jar")]
@@ -114,11 +122,16 @@ def verify(repository, version, signed=False, signer_fingerprint=None):
             dependency_version = dep.findtext("m:version", namespaces=NS) or ""
             require(not dependency_version.endswith("-SNAPSHOT"), f"Snapshot dependency: {artifact}")
             if group == GROUP:
-                require(dependency_version == version and artifact in MODULES, f"Unaligned dependency: {module} -> {artifact}")
+                require(dependency_version == version and artifact in modules, f"Unaligned dependency: {module} -> {artifact}")
             require("intellij" not in group.lower(), f"IntelliJ dependency: {module} -> {group}")
             dependencies[(group, artifact)] = dep.findtext("m:scope", namespaces=NS) or "compile"
-        if module != "shamash-artifacts":
+        if module in ("shamash-export", "shamash-asm-core"):
             require(dependencies.get((GROUP, "shamash-artifacts")) == "compile", f"Missing API contracts: {module}")
+        if module == "shamash-maven-plugin":
+            require(pom.findtext("m:packaging", namespaces=NS) == "maven-plugin", "Missing Maven plugin packaging")
+            require(dependencies.get((GROUP, "shamash-cli")) == "runtime", "Missing Maven CLI runtime")
+        if module == "shamash-cli":
+            require(dependencies.get((GROUP, "shamash-asm-core")) == "runtime", "Missing CLI analysis runtime")
         if module == "shamash-asm-core":
             require(dependencies.get((GROUP, "shamash-export")) == "runtime", "Exporter implementation scope changed")
             for api in (("org.ow2.asm", "asm"), ("com.fasterxml.jackson.core", "jackson-databind")):
@@ -129,7 +142,7 @@ def verify(repository, version, signed=False, signer_fingerprint=None):
         require((component["group"], component["module"], component["version"]) == (GROUP, module, version), f"Wrong Gradle coordinates: {module}")
         variants = {v["name"]: v for v in metadata["variants"]}
         api_deps = {(d["group"], d["module"]) for d in variants["apiElements"].get("dependencies", [])}
-        if module != "shamash-artifacts":
+        if module in ("shamash-export", "shamash-asm-core"):
             require((GROUP, "shamash-artifacts") in api_deps, f"Missing Gradle API contract: {module}")
         if module == "shamash-asm-core":
             require({("org.ow2.asm", "asm"), ("com.fasterxml.jackson.core", "jackson-databind")} <= api_deps, "Missing Gradle API dependencies")
@@ -137,12 +150,19 @@ def verify(repository, version, signed=False, signer_fingerprint=None):
         for variant in variants.values():
             for dependency in variant.get("dependencies", []):
                 if dependency["group"] == GROUP:
-                    require(dependency["module"] in MODULES and dependency["version"].get("requires") == version, f"Unaligned Gradle dependency: {module}")
+                    require(dependency["module"] in modules and dependency["version"].get("requires") == version, f"Unaligned Gradle dependency: {module}")
                 require("intellij" not in dependency["group"].lower(), f"IntelliJ Gradle dependency: {module}")
 
         with zipfile.ZipFile(primary[2]) as jar:
             verify_license_payload(jar, version, expected_license)
             names = jar.namelist()
+            if module == "shamash-gradle-plugin":
+                require(jar.read("io/shamash/gradle/version.txt").decode().strip() == version, "Wrong Gradle CLI runtime version")
+                require("META-INF/gradle-plugins/io.github.aalsanie.shamash.properties" in names, "Missing Gradle plugin descriptor")
+            if module == "shamash-maven-plugin":
+                descriptor = ET.fromstring(jar.read("META-INF/maven/plugin.xml"))
+                require(descriptor.findtext("version") == version, "Wrong Maven plugin descriptor version")
+                require({goal.text for goal in descriptor.findall("mojos/mojo/goal")} == {"init", "check"}, "Missing Maven goals")
             manifest = jar.read("META-INF/MANIFEST.MF").decode()
             require(f"Implementation-Version: {version}" in manifest, f"Missing runtime version: {module}")
             require("META-INF/LICENSE" in names, f"Missing license: {module}")
@@ -162,11 +182,26 @@ def verify(repository, version, signed=False, signer_fingerprint=None):
                     require(resource in names, f"Missing runtime resource: {resource}")
         with zipfile.ZipFile(primary[3]) as jar:
             verify_license_payload(jar, version, expected_license)
-            require(any(n.endswith(".kt") for n in jar.namelist()), f"Empty sources: {module}")
+            require(any(n.endswith((".kt", ".java")) for n in jar.namelist()), f"Empty sources: {module}")
         with zipfile.ZipFile(primary[4]) as jar:
             verify_license_payload(jar, version, expected_license)
             require("index.html" in jar.namelist() and len([n for n in jar.namelist() if n.endswith(".html")]) > 5, f"Missing generated API reference: {module}")
         print(f"Verified {GROUP}:{module}:{version}")
+
+
+def verify_gradle_marker(group_dir, version, fingerprint):
+    marker = "io.github.aalsanie.shamash.gradle.plugin"
+    path = group_dir / "shamash" / marker / version / f"{marker}-{version}.pom"
+    pom = ET.parse(path).getroot()
+    verify_license_pom(pom)
+    for field, expected in (("groupId", GROUP + ".shamash"), ("artifactId", marker), ("version", version), ("packaging", "pom")):
+        require(pom.findtext("m:" + field, namespaces=NS) == expected, f"Wrong Gradle marker {field}")
+    deps = pom.findall("m:dependencies/m:dependency", NS)
+    require(len(deps) == 1, "Expected one marker implementation dependency")
+    for field, expected in (("groupId", GROUP), ("artifactId", "shamash-gradle-plugin"), ("version", version)):
+        require(deps[0].findtext("m:" + field, namespaces=NS) == expected, f"Wrong marker dependency {field}")
+    if fingerprint:
+        verify_signature(path, fingerprint)
 
 
 if __name__ == "__main__":
@@ -174,6 +209,7 @@ if __name__ == "__main__":
     parser.add_argument("repository", type=Path)
     parser.add_argument("version")
     parser.add_argument("--signed", action="store_true", help="Also verify OpenPGP signatures using the local GnuPG keyring")
+    parser.add_argument("--build-tools", action="store_true", help="Require the CLI runtime, build plugins and Gradle marker")
     parser.add_argument("--signer-fingerprint", help="Full primary/signing-key fingerprint required with --signed")
     args = parser.parse_args()
-    verify(args.repository.resolve(), args.version, args.signed, args.signer_fingerprint)
+    verify(args.repository.resolve(), args.version, args.signed, args.signer_fingerprint, args.build_tools)

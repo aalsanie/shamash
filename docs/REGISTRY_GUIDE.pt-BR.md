@@ -1,93 +1,37 @@
 [English](../REGISTRY_GUIDE.md) · [Español](./REGISTRY_GUIDE.es.md) · [简体中文](./REGISTRY_GUIDE.zh-CN.md) · [Português (Brasil)](./REGISTRY_GUIDE.pt-BR.md) · [Русский](./REGISTRY_GUIDE.ru.md)
 
-# Guia de registros de regras
+# Criar e compartilhar regras de arquitetura
 
-O registro de regras ASM integrado é o `default`. Selecionar um registro é opcional; na ausência de uma seleção, o registro integrado é utilizado.
+Uma política atribui papéis e habilita regras. Um registro fornece a implementação das regras e valida seus parâmetros. A CLI usa `default` quando nenhum registro é selecionado.
 
-Um registro define quais regras ASM estão disponíveis e como são executadas. Ele é independente de `shamash/configs/asm.yml`, responsável por selecionar e configurar as regras de um projeto.
+O exemplo em Java acrescenta `team.noEntryPoints` às regras integradas. Ele consulta os dados do bytecode e identifica classes com método `main` no papel configurado. A partir da raiz do Shamash, use Java 17 e Maven para compilar e instalar o provedor.
 
-## Dependência
-
-Os provedores de registros são compilados com `shamash-asm-core`, publicado no Maven Central.
-
-Gradle:
-
-```kotlin
-dependencies {
-    compileOnly("io.github.aalsanie:shamash-asm-core:0.92.0")
-}
+```sh
+mvn -f examples/team-rules/pom.xml install
 ```
 
-Maven:
+[Implementação Java](../examples/team-rules/src/main/java/example/shamash/TeamRegistry.java) · [Registro do provedor](../examples/team-rules/src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider).
 
-```xml
-<dependency>
-    <groupId>io.github.aalsanie</groupId>
-    <artifactId>shamash-asm-core</artifactId>
-    <version>0.92.0</version>
-    <scope>provided</scope>
-</dependency>
+Parta da política de domínio e adicione este item à lista `rules`. A validação exige que `domain` esteja declarado em `roles`. [Política de domínio](./asm/domain-boundary.yml).
+
+```yaml
+  - type: team
+    name: noEntryPoints
+    roles: null
+    enabled: true
+    severity: ERROR
+    params: { role: domain }
 ```
 
-Use a versão de destino do seu provedor. A CLI do Shamash fornece `shamash-asm-core` em tempo de execução; o JAR do provedor não deve incluir outra cópia.
+No Gradle, adicione o JAR a `shamashRules`. No Maven, declare-o nas dependências do plugin e selecione o registro `team`. [Configuração para Gradle e Maven](./build-plugins.md).
 
-## Provedores de registros para a CLI
+Na CLI independente, defina `SHAMASH_HOME` como o diretório da distribuição que contém `lib` e `TEAM_RULES` como o caminho absoluto do JAR. Execute estes comandos na raiz do projeto compilado.
 
-A CLI descobre registros externos por meio do `ServiceLoader` do Java.
-
-Implemente:
-
-```kotlin
-package com.acme.shamash
-
-import io.shamash.asm.core.engine.rules.DefaultRuleRegistry
-import io.shamash.asm.core.engine.rules.RuleRegistry
-import io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
-
-class AcmeRuleRegistryProvider : AsmRuleRegistryProvider {
-    override val id: String = "acme"
-    override val displayName: String = "Acme Rules"
-
-    override fun create(): RuleRegistry = DefaultRuleRegistry.create()
-}
+```sh
+team_shamash() { java -cp "$SHAMASH_HOME/lib/*:$TEAM_RULES" io.shamash.cli.MainKt "$@"; }
+team_shamash registry list
+team_shamash validate --config architecture/policy.yml --registry team
+team_shamash scan --config architecture/policy.yml --registry team
 ```
 
-Registre o provedor em:
-
-```text
-src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
-```
-
-com o nome completo da classe do provedor:
-
-```text
-com.acme.shamash.AcmeRuleRegistryProvider
-```
-
-O JAR do provedor deve estar no classpath de execução da CLI. Na distribuição empacotada, coloque o JAR no diretório `lib` antes de iniciar a ferramenta.
-
-Liste os registros disponíveis:
-
-```bash
-shamash registry list
-```
-
-Selecione um registro para a análise:
-
-```bash
-shamash scan --registry acme
-```
-
-Um identificador de registro desconhecido gera um erro de configuração e exibe os identificadores disponíveis.
-
-## Integração de registros do IntelliJ (descontinuada)
-
-O plugin IntelliJ agora analisa apenas código-fonte e não executa registros ASM personalizados nem disponibiliza o ponto de extensão `io.shamash.asmRuleRegistryProvider`. Remova essa declaração de plugins complementares. A CLI continua descobrindo provedores via `ServiceLoader` e a API ASM publicada permanece disponível.
-
-## Compatibilidade
-
-Os provedores dependem da compatibilidade binária com a API de registro de regras utilizada na compilação.
-
-Compile com uma versão explícita de `shamash-asm-core` e execute o provedor com uma versão compatível. Se uma atualização modificar a API de registro, recompile e teste novamente o provedor.
-
-O `ServiceLoader` descobre provedores em tempo de execução na CLI; o Maven Central fornece a dependência da API para compilação.
+No PowerShell, separe as entradas do classpath com `;`. Se o registro não aparecer na lista, confira o caminho do JAR e sua entrada em `META-INF/services`. Compile o provedor com a mesma versão de `shamash-asm-core` usada pela CLI. [Exemplo em PowerShell](../REGISTRY_GUIDE.md#load-the-provider).

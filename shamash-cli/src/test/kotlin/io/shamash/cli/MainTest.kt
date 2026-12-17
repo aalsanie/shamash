@@ -964,6 +964,47 @@ class MainTest {
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")
             .replace("maxMethods: 1", "token: accepted")
 
+    @Test
+    fun `CI distinguishes discovery from a configured threshold failure on the same classes`(
+        @TempDir root: Path,
+    ) {
+        compileJava(root, "app.Many", "package app; public class Many { public void a() {} public void b() {} }")
+        val report = root.resolve("summary.md")
+        val env = mapOf("GITHUB_ACTIONS" to "true", "GITHUB_STEP_SUMMARY" to report.toString())
+        val args = arrayOf("scan", "--project", root.toString(), "--fail-on", "WARNING")
+        val first = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(0, first.exitCode, diagnostics(first))
+        assertTrue(Files.readString(report).contains("Discovery only"))
+        assertFalse(Files.exists(root.resolve(".shamash")))
+        Files.writeString(report, "")
+        writeConfig(root, discoveryLikeConfig(1).replace("export: { enabled: false", "export: { enabled: true"))
+        val enforced = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(4, enforced.exitCode, diagnostics(enforced))
+        assertTrue(enforced.stderr.contains("--fail-on WARNING"))
+        val summary = Files.readString(report)
+        assertTrue(summary.contains("Failure threshold: **WARNING**"))
+        assertTrue(summary.contains("app.Many"))
+        assertTrue(summary.contains("maxMethodsPerClass"))
+        assertTrue(summary.contains("Reports on the runner"))
+
+        Files.writeString(report, "")
+        Files.write(root.resolve("build/classes/java/main/Corrupt.class"), byteArrayOf(1, 2, 3))
+        val partial = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(3, partial.exitCode, diagnostics(partial))
+        assertTrue(Files.readString(report).contains("Check incomplete"))
+        assertTrue(Files.readString(report).contains("Corrupt.class"))
+
+        Files.writeString(report, "")
+        writeConfig(root, "version: 999\n")
+        val invalid = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(2, invalid.exitCode, diagnostics(invalid))
+        assertTrue(Files.readString(report).contains("Diagnostics"))
+        Files.writeString(report, "")
+        val missing = CliTestProcess.runWithEnvironment(env, *args, "--config", "missing.yml")
+        assertEquals(2, missing.exitCode, diagnostics(missing))
+        assertTrue(Files.readString(report).contains("Failed to read/validate config"))
+    }
+
     private fun diagnostics(r: CliTestProcess.Result) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
 
     private fun runCli(vararg args: String): CliTestProcess.Result = CliTestProcess.run(*args)
