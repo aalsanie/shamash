@@ -4,7 +4,7 @@
 
 Suppose your team keeps command-line entry points out of domain classes. A package naming rule cannot tell whether a class has a `main` method. A custom rule can read the compiled class facts and its assigned role, then explain the violation in the same reports as built-in rules.
 
-The project policy defines the roles and enables the rules. A **registry** supplies the rule implementations and the checks for their parameters. The CLI uses the built-in `default` registry unless you select another one.
+The project policy defines the roles and enables the rules. A **registry** supplies the rule implementations and the checks for their parameters. The CLI uses the built-in `default` registry, which holds the [18 built-in rules](./docs/rules.md), unless you select another one.
 
 ## Build the example
 
@@ -43,7 +43,7 @@ A class such as `orders.domain.OrderPolicy` with a Java `public static void main
 
 **Gradle or Maven.** Add the provider to `shamashRules` in Gradle or to the Maven plugin's `<dependencies>`, then select registry `team`. Developers and CI can now run the same check with the normal build command. [Build plugin examples](./docs/build-plugins.md#choose-a-policy-or-a-team-registry).
 
-**Standalone CLI.** Set `SHAMASH_HOME` to the directory containing `lib` and `TEAM_RULES` to the provider JAR. For Homebrew use `SHAMASH_HOME="$(brew --prefix shamash)/libexec"`. Run the commands from your compiled project, with the policy saved as `architecture/policy.yml`. Add any other JARs your rule needs to the same classpath.
+**Standalone CLI.** Use the Java ZIP or the Homebrew installation; the Windows package with its own runtime runs the built-in rules only. Set `SHAMASH_HOME` to the directory containing `lib` and `TEAM_RULES` to the provider JAR. For Homebrew use `SHAMASH_HOME="$(brew --prefix shamash)/libexec"`. Run the commands from your compiled project, with the policy saved as `architecture/policy.yml`. Add any other JARs your rule needs to the same classpath.
 
 ```sh
 SHAMASH_HOME=/absolute/path/to/shamash-1.0.0

@@ -35,5 +35,5 @@ rules:
       direction: direct
       forbidden: { domain: [storage] }
 exceptions: []
-baseline: { mode: NONE, path: ".shamash/baseline/asm-baseline.json" }
+baseline: { mode: VERIFY, path: ".shamash/baseline/asm-baseline.json" }
 export: { enabled: true, outputDir: ".shamash/out/asm", formats: [HTML, JSON, SARIF], overwrite: true }

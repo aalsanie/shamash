@@ -20,9 +20,9 @@ def run(project, command, succeeds=True, contains=None):
     print(f"{project.name} {command[-1]}: exit {result.returncode}" + (f", found {contains!r}" if contains else ""), flush=True)
 
 
-def gradle_project(project, repository, version, provider_jar):
+def gradle_project(project, repository, version, provider_jar, plugins_from):
     if repository is None:
-        plugin_repos = "gradlePluginPortal()"
+        plugin_repos = "gradlePluginPortal()" if plugins_from == "portal" else "mavenCentral()"
         repos = "mavenCentral()"
     else:
         # Bind all Shamash components to the candidate and resolve third-party dependencies from Central.
@@ -49,7 +49,7 @@ shamash {{
     command = [str(wrapper), "--configuration-cache", "--console=plain", "--max-workers=2"]
     if repository is None:
         command.extend(["--gradle-user-home", str(project.parent / "gradle-cache")])
-    return command, "shamashInit", "check"
+    return command, "shamashInit", "check", ["shamashBaseline"], ["shamashBaseline", "--replace"]
 
 
 def maven_project(project, repository, version, cache):
@@ -73,10 +73,12 @@ def maven_project(project, repository, version, cache):
     maven = shutil.which("mvn")
     if not maven:
         raise RuntimeError("Install Maven 3.9+ and use a JDK 17+ to verify the build plugins.")
-    return [maven, "-B", "-ntp", "-s", str(settings), "-gs", str(settings), f"-Dmaven.repo.local={cache}"], "shamash:init", "verify"
+    command = [maven, "-B", "-ntp", "-s", str(settings), "-gs", str(settings), f"-Dmaven.repo.local={cache}"]
+    baseline = ["compile", "shamash:baseline"]
+    return command, "shamash:init", "verify", baseline, [*baseline, "-Dshamash.replaceBaseline=true"]
 
 
-def exercise(project, command, init, check):
+def exercise(project, command, init, check, baseline, replace):
     src = project / "src/main/java/example"
     (src / "domain").mkdir(parents=True)
     (src / "storage").mkdir()
@@ -90,9 +92,19 @@ def exercise(project, command, init, check):
     run(project, [*command, init], False, "already exists")
     policy = (ROOT / "docs/asm/domain-boundary.yml").read_text()
     rule = "  - { type: team, name: noEntryPoints, roles: null, enabled: true, severity: ERROR, params: { role: domain } }\n"
-    config.write_text(policy.replace("exceptions: []", rule + "exceptions: []"))
+    policy = policy.replace("exceptions: []", rule + "exceptions: []").replace("baseline: { mode: VERIFY", "baseline: { mode: NONE")
+    assert rule in policy and "baseline: { mode: NONE" in policy
+    config.write_text(policy)
     run(project, [*command, check], False, "Check failed (exit 4)")
-    domain.write_text("package example.domain; public class OrderPolicy { public static void main(String[] args) {} }")
+    run(project, [*command, *baseline], True, "Baseline created")
+    assert (project / ".shamash/baseline/asm-baseline.json").is_file()
+    assert "baseline: { mode: VERIFY" in config.read_text()
+    run(project, [*command, check], True, "1 finding accepted by the baseline")
+    run(project, [*command, *baseline], False, "Baseline already exists")
+    run(project, [*command, *replace], True, "Baseline created")
+    run(project, [*command, check], True, "Check complete")
+    domain.write_text("package example.domain; public class OrderPolicy { example.storage.JdbcOrders storage; "
+                      "public static void main(String[] args) {} }")
     run(project, [*command, check], False, "team.noEntryPoints")
     domain.write_text("package example.domain; public class OrderPolicy {}")
     run(project, [*command, check], True, "Check complete")
@@ -104,6 +116,8 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--repository", type=Path, default=ROOT / "build/test-maven-repository")
     source.add_argument("--published", action="store_true", help="Use the public Gradle Plugin Portal and Maven Central in fresh caches")
+    parser.add_argument("--plugins-from", choices=["portal", "central"], default="portal",
+                        help="With --published, where Gradle resolves the plugin: the Plugin Portal or Maven Central")
     parser.add_argument("--tool", choices=["gradle", "maven", "both"], default="both")
     args = parser.parse_args()
     repository = None if args.published else args.repository.resolve()
@@ -114,7 +128,7 @@ def main():
         shutil.copytree(ROOT / "examples/team-rules", example, ignore=shutil.ignore_patterns("target"))
         consumer = work / "maven"
         consumer.mkdir()
-        maven, init, check = maven_project(consumer, repository, version, work / "maven-cache")
+        maven, init, check, baseline, replace = maven_project(consumer, repository, version, work / "maven-cache")
         # Use the candidate API even before this version is available in Central.
         settings = consumer / "settings.xml"
         if repository:
@@ -123,11 +137,11 @@ def main():
         </repositories></profile></profiles><activeProfiles><activeProfile>candidate</activeProfile></activeProfiles></settings>""")
         run(example, [*maven, f"-Dshamash.version={version}", "install"])
         if args.tool in ("maven", "both"):
-            exercise(consumer, maven, init, check)
+            exercise(consumer, maven, init, check, baseline, replace)
         if args.tool in ("gradle", "both"):
             project = work / "gradle"
             project.mkdir()
-            exercise(project, *gradle_project(project, repository, version, example / "target/team-rules-1.0.0.jar"))
+            exercise(project, *gradle_project(project, repository, version, example / "target/team-rules-1.0.0.jar", args.plugins_from))
 
 
 if __name__ == "__main__":

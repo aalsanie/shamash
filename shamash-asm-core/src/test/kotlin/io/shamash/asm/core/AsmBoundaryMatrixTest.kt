@@ -198,19 +198,28 @@ class AsmBoundaryMatrixTest {
                 null,
                 mapOf("allow" to listOf(" app -> api ", "app->api", "bad", "->data", "app->", " ")),
             )
-        val violation = evaluator.evaluate(facts, definition, cfg).single()
-        assertEquals("app", violation.data["fromRole"])
-        assertEquals("data", violation.data["toRole"])
-        assertEquals("1", violation.data["allowCount"])
-        assertEquals("true", violation.data["examplesTruncated"])
-        assertEquals(
-            10,
-            violation.data
-                .getValue("examples")
-                .split(',')
-                .size,
-        )
-        assertEquals(violation, evaluator.evaluate(facts.copy(edges = edges.reversed()), definition, cfg).single())
+        val violations = evaluator.evaluate(facts, definition, cfg)
+        assertEquals(sources.map { it.fqName }, violations.map { it.classFqn })
+        for (violation in violations) {
+            assertEquals(mapOf("fromRole" to "app", "toRole" to "data", "dependency" to "data.Target"), violation.data)
+            assertEquals(
+                "Disallowed role dependency observed: 'app' -> 'data' (not in allow list). " +
+                    "${violation.classFqn} depends on data.Target.",
+                violation.message,
+            )
+            assertEquals("classes/${violation.classFqn?.replace('.', '/')}.class", violation.filePath)
+        }
+        assertEquals(violations, evaluator.evaluate(facts.copy(edges = edges.reversed()), definition, cfg))
+
+        val targets = (0..11).map { owner("data/Extra" + it.toString().padStart(2, '0')) }
+        val wide =
+            facts.copy(
+                classes = facts.classes + targets,
+                edges = targets.reversed().map { edge(sources.first(), it) },
+                classToRole = roles + targets.associate { it.fqName to "data" },
+            )
+        val perTarget = evaluator.evaluate(wide, definition, cfg)
+        assertEquals(targets.map { "app.Source00" to it.fqName }, perTarget.map { it.classFqn to it.data["dependency"] })
         val permitted = definition.copy(params = mapOf("allow" to listOf("app->api", "app->data")))
         assertTrue(evaluator.evaluate(facts, permitted, cfg).isEmpty())
         val malformed =

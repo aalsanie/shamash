@@ -2,19 +2,22 @@ version: 1
 
 project:
   bytecode:
-    roots:
-      - "./"
+    roots: ["."]
     outputsGlobs:
       include:
-        - "**/build/**"
-        - "**/out/**"
-      exclude: []
+        - "**/build/classes/**"
+        - "**/build/tmp/kotlin-classes/**"
+        - "**/target/classes/**"
+        - "**/out/production/**"
+      exclude:
+        - "**/build/classes/*/test/**"
+        - "**/build/**/generated/**"
+        - "**/target/generated-sources/**"
     jarGlobs:
-      include:
-        - "**/*.jar"
+      include: []
       exclude: []
   scan:
-    scope: PROJECT_WITH_EXTERNAL_BUCKETS
+    scope: PROJECT_ONLY
     followSymlinks: false
     maxClasses: null
     maxJarBytes: null

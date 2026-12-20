@@ -450,6 +450,7 @@ class ShamashAsmEngineTest {
 
             assertTrue(generated.isSuccess, generated.errors.toString())
             assertEquals(1, generated.findings.size)
+            assertEquals(0, generated.summary.findingStats.acceptedByBaseline)
             assertTrue(assertNotNull(generated.export).baselineWritten)
             val written = Files.readAllBytes(baseline)
             assertEquals("unrelated file", Files.readString(existingTemp))
@@ -466,8 +467,44 @@ class ShamashAsmEngineTest {
 
             assertTrue(verified.isSuccess, verified.errors.toString())
             assertTrue(verified.findings.isEmpty())
+            assertEquals(1, verified.summary.findingStats.acceptedByBaseline)
             assertFalse(assertNotNull(verified.export).baselineWritten)
             assertContentEquals(written, Files.readAllBytes(baseline))
+        }
+    }
+
+    @Test
+    fun `verification counts each accepted finding once and keeps the new ones`() {
+        withBaselineProject { project ->
+            val config = baselineConfig(exportEnabled = false)
+            val generated =
+                ShamashAsmEngine(SingleRuleRegistry(AlwaysFindingRule())).analyze(project, "demo", config, FactIndex.empty())
+            assertTrue(generated.isSuccess, generated.errors.toString())
+
+            val accepted = generated.findings.single()
+            val repeating =
+                object : Rule {
+                    override val id: String = "test.alwaysFinding"
+
+                    override fun evaluate(
+                        facts: FactIndex,
+                        rule: RuleDef,
+                        config: ShamashAsmConfigV1,
+                    ): List<Finding> = listOf(accepted, accepted, accepted.copy(filePath = "", classFqn = "com.example.Added"))
+                }
+            val verify = config.copy(baseline = config.baseline.copy(mode = BaselineMode.VERIFY))
+
+            val verified = ShamashAsmEngine(SingleRuleRegistry(repeating)).analyze(project, "demo", verify, FactIndex.empty())
+
+            assertTrue(verified.isSuccess, verified.errors.toString())
+            assertEquals(listOf("com.example.Added"), verified.findings.map { it.classFqn })
+            assertEquals(1, verified.summary.findingStats.acceptedByBaseline)
+
+            val unbaselined =
+                ShamashAsmEngine(SingleRuleRegistry(repeating))
+                    .analyze(project, "demo", config.copy(baseline = config.baseline.copy(mode = BaselineMode.NONE)), FactIndex.empty())
+            assertEquals(2, unbaselined.findings.size)
+            assertEquals(0, unbaselined.summary.findingStats.acceptedByBaseline)
         }
     }
 
@@ -497,6 +534,7 @@ class ShamashAsmEngineTest {
                 assertFalse(result.isSuccess, "Invalid baseline unexpectedly passed: $raw")
                 assertTrue(result.errors.any { it.code == EngineError.Code.BASELINE_FAILED }, result.errors.toString())
                 assertEquals(1, result.findings.size, "Malformed baseline suppressed findings: $raw")
+                assertEquals(0, result.summary.findingStats.acceptedByBaseline)
                 assertEquals(raw, Files.readString(baseline))
             }
         }

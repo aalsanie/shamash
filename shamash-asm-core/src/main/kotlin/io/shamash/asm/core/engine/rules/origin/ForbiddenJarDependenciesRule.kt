@@ -16,17 +16,17 @@ import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.Rule
 import io.shamash.asm.core.engine.rules.RuleUtil
 import io.shamash.asm.core.facts.model.ClassFact
-import io.shamash.asm.core.facts.model.DependencyEdge
 import io.shamash.asm.core.facts.model.OriginKind
 import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.query.FactIndex
 import java.util.LinkedHashMap
-import java.util.LinkedHashSet
+import java.util.TreeMap
+import java.util.TreeSet
 import java.util.regex.Pattern
 
 /**
  * Each origin regex matches either a normalized path or a jar filename.
- * Scope applies to the source class; findings are grouped by pattern and origin pair.
+ * Scope applies to the source class; one finding per dependency between two classes, pattern and origin pair.
  */
 class ForbiddenJarDependenciesRule : Rule {
     override val id: String = "origin.forbiddenJarDependencies"
@@ -42,28 +42,15 @@ class ForbiddenJarDependenciesRule : Rule {
         val scope = RuleUtil.compileScope(rule.scope)
         val classByFqn: Map<String, ClassFact> = facts.classes.associateBy { it.fqName }
 
-        val edges =
-            facts.edges.sortedWith(
-                compareBy<DependencyEdge>({ it.from.fqName }, { it.to.fqName }, { it.kind.name }, { it.detail ?: "" }),
-            )
-
         data class Key(
-            val forbidIndex: Int,
-            val fromOriginKey: String,
-            val toOriginKey: String,
-        )
-
-        data class Bucket(
             val forbid: ForbidPair,
             val from: OriginId,
             val to: OriginId,
-            val examples: LinkedHashSet<String>,
-            var anchorEdge: DependencyEdge? = null,
         )
 
-        val buckets = LinkedHashMap<Key, Bucket>()
+        val groups = HashMap<Key, TreeMap<String, TreeSet<String>>>()
 
-        for (e in edges) {
+        for (e in facts.edges) {
             val fromClass = classByFqn[e.from.fqName] ?: continue
             val toClass = classByFqn[e.to.fqName] ?: continue
 
@@ -74,82 +61,46 @@ class ForbiddenJarDependenciesRule : Rule {
 
             if (fromOrigin.key.isEmpty() || toOrigin.key.isEmpty()) continue
 
-            forbids.forEachIndexed { idx, fp ->
-                if (!fp.matchesFrom(fromOrigin)) return@forEachIndexed
-                if (!fp.matchesTo(toOrigin)) return@forEachIndexed
-
-                val k = Key(idx, fromOrigin.key, toOrigin.key)
-                val bucket =
-                    buckets.getOrPut(k) {
-                        Bucket(
-                            forbid = fp,
-                            from = fromOrigin,
-                            to = toOrigin,
-                            examples = LinkedHashSet(),
-                            anchorEdge = e,
-                        )
-                    }
-
-                if (bucket.anchorEdge == null) bucket.anchorEdge = e
-
-                if (bucket.examples.size < EXAMPLES_LIMIT) {
-                    bucket.examples += "${e.from.fqName} -> ${e.to.fqName}"
-                }
+            for (fp in forbids) {
+                if (!fp.matchesFrom(fromOrigin) || !fp.matchesTo(toOrigin)) continue
+                groups
+                    .getOrPut(Key(fp, fromOrigin, toOrigin)) { TreeMap() }
+                    .getOrPut(fromClass.fqName) { TreeSet() }
+                    .add(toClass.fqName)
             }
         }
 
-        if (buckets.isEmpty()) return emptyList()
-
-        val out = ArrayList<Finding>(buckets.size)
-        val ordered =
-            buckets.entries.sortedWith(
-                compareBy<Map.Entry<Key, Bucket>>(
-                    { it.value.from.name },
-                    { it.value.to.name },
-                    { it.value.forbid.fromRaw },
-                    { it.value.forbid.toRaw },
+        return groups.entries
+            .sortedWith(
+                compareBy(
+                    { it.key.from.name },
+                    { it.key.to.name },
+                    { it.key.forbid.fromRaw },
+                    { it.key.forbid.toRaw },
+                    { it.key.from.path },
+                    { it.key.to.path },
                 ),
-            )
-
-        for ((_, b) in ordered) {
-            val anchor = b.anchorEdge
-            val filePath = if (anchor != null) RuleUtil.filePathOf(anchor.location) else ""
-
-            out +=
-                Finding(
-                    ruleId = RuleUtil.canonicalRuleId(rule),
-                    message =
-                        buildString {
-                            append("Forbidden origin dependency detected: ")
-                            append("'${b.from.name}' -> '${b.to.name}' ")
-                            append("(matched forbid.from='${b.forbid.fromRaw}', forbid.to='${b.forbid.toRaw}').")
-                        },
-                    filePath = filePath,
-                    severity = rule.severity,
-                    classFqn = anchor?.from?.fqName,
-                    memberName = null,
-                    data =
-                        buildMap {
-                            put("forbidFrom", b.forbid.fromRaw)
-                            put("forbidTo", b.forbid.toRaw)
-
-                            put("fromOriginKind", b.from.kind.name)
-                            put("fromOriginPath", b.from.path)
-                            put("fromOriginName", b.from.name)
-
-                            put("toOriginKind", b.to.kind.name)
-                            put("toOriginPath", b.to.path)
-                            put("toOriginName", b.to.name)
-
-                            if (b.examples.isNotEmpty()) {
-                                put("examples", b.examples.joinToString(","))
-                                if (b.examples.size >= EXAMPLES_LIMIT) put("examplesTruncated", "true")
-                            }
-                        },
+            ).flatMap { (key, dependencies) ->
+                RuleUtil.dependencyFindings(
+                    classes = classByFqn,
+                    rule = rule,
+                    violation =
+                        "Forbidden origin dependency detected: '${key.from.name}' -> '${key.to.name}' " +
+                            "(matched forbid.from='${key.forbid.fromRaw}', forbid.to='${key.forbid.toRaw}').",
+                    dependencies = dependencies,
+                    details =
+                        mapOf(
+                            "forbidFrom" to key.forbid.fromRaw,
+                            "forbidTo" to key.forbid.toRaw,
+                            "fromOriginKind" to key.from.kind.name,
+                            "fromOriginPath" to key.from.path,
+                            "fromOriginName" to key.from.name,
+                            "toOriginKind" to key.to.kind.name,
+                            "toOriginPath" to key.to.path,
+                            "toOriginName" to key.to.name,
+                        ),
                 )
-        }
-
-        return out
+            }
     }
 
     private data class ForbidPair(
@@ -231,9 +182,5 @@ class ForbiddenJarDependenciesRule : Rule {
         }
 
         return out.distinctBy { it.fromRaw to it.toRaw }
-    }
-
-    private companion object {
-        private const val EXAMPLES_LIMIT = 20
     }
 }

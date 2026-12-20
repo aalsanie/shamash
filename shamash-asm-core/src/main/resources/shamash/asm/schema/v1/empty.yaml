@@ -16,7 +16,7 @@ project:
       exclude: []
 
   scan:
-    scope: PROJECT_WITH_EXTERNAL_BUCKETS
+    scope: PROJECT_ONLY
     followSymlinks: false
     maxClasses: null
     maxJarBytes: null

@@ -1,3 +1,5 @@
+import org.gradle.plugin.compatibility.compatibility
+
 plugins {
     `java-gradle-plugin`
     id("com.gradle.plugin-publish") version "2.2.1"
@@ -16,6 +18,7 @@ gradlePlugin {
             displayName = "Shamash architecture checks"
             description = project.description
             tags.set(listOf("architecture", "verification", "java", "kotlin"))
+            compatibility { features { configurationCache.set(true) } }
         }
     }
 }

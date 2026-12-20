@@ -216,11 +216,16 @@ class CliFailureMatrixTest {
                 CliTestProcess.run("scan", "--project", project.toString(), "--config", "missing.yml")
             assertEquals(2, missing.exitCode, missing.stderr)
             assertTrue(missing.stderr.contains("CONFIG_READ"), missing.stderr)
-            val yaml = original.replace("baseline: { mode: VERIFY", "baseline: { mode: GENERATE")
+            val yaml = original.replace("baseline: { mode: VERIFY", "baseline: {\n  mode: GENERATE")
+            assertTrue(yaml.contains("mode: GENERATE"))
             Files.writeString(cfg, yaml)
             val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
             assertEquals(2, baseline.exitCode, baseline.stderr)
-            assertTrue(baseline.stderr.contains("top-level baseline block not found"), baseline.stderr)
+            assertTrue(baseline.stderr.contains("baseline.mode not found on the baseline line"), baseline.stderr)
+            assertTrue(
+                baseline.stderr.contains("Set baseline.mode to VERIFY in $cfg, then retry: shamash baseline create"),
+                baseline.stderr,
+            )
             assertEquals(yaml, Files.readString(cfg))
             assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
         }

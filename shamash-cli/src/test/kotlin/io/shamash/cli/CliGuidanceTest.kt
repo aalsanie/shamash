@@ -34,6 +34,15 @@ class CliGuidanceTest {
     }
 
     @Test
+    fun `parser failures name the unexpected argument and keep other messages`() {
+        assertEquals(
+            "Unexpected argument: 'extra value'",
+            CliGuidance.parserFailure("Too many arguments! Couldn't process argument extra value!\nUsage: shamash scan options_list"),
+        )
+        assertEquals("Unknown option --typo", CliGuidance.parserFailure("Unknown option --typo\nUsage: shamash scan options_list"))
+    }
+
+    @Test
     fun `no arguments gives a useful starting action`() {
         val result = CliTestProcess.run()
         assertEquals(0, result.exitCode)
@@ -50,6 +59,7 @@ class CliGuidanceTest {
         val environment = mapOf("GITHUB_ACTIONS" to "true", "GITHUB_STEP_SUMMARY" to summary.toString())
         val extra = CliTestProcess.runWithEnvironment(environment, "scan", "version")
         assertEquals(2, extra.exitCode, extra.stderr)
+        assertTrue(extra.stderr.contains("Unexpected argument: 'version'"), extra.stderr)
         assertTrue(extra.stderr.contains("shamash scan --help"), extra.stderr)
         assertFalse(extra.stdout.contains("shamash-cli"))
         assertTrue(Files.readString(summary).contains("Check could not start"))
@@ -149,9 +159,20 @@ class CliGuidanceTest {
         assertEquals(0, help.exitCode, help.stderr)
         assertTrue(help.stdout.contains("--fail-on"))
         assertEquals(beforeHelp, Files.readString(summary))
-        val unknown = CliTestProcess.run("mistyped-command")
+        val unknown = CliTestProcess.run("mistyped-command", "--project", root.toString())
         assertEquals(2, unknown.exitCode)
-        assertTrue(unknown.stderr.contains("shamash --help"))
+        assertEquals(
+            listOf(
+                "Unknown command: 'mistyped-command'",
+                "Commands: init, validate, scan, baseline, facts, analysis, registry, version, license",
+                "List the available commands and options with shamash --help",
+            ),
+            unknown.stderr.lines().filter { it.isNotEmpty() },
+        )
+        val unknownOption = CliTestProcess.run("--mistyped")
+        assertEquals(2, unknownOption.exitCode)
+        assertTrue(unknownOption.stderr.contains("Unknown option --mistyped"), unknownOption.stderr)
+        assertTrue(unknownOption.stderr.contains("shamash --help"), unknownOption.stderr)
         val missingProject = CliTestProcess.run("scan", "--project", root.resolve("missing-directory").toString())
         assertEquals(2, missingProject.exitCode)
         assertTrue(missingProject.stderr.contains("directory you built"))
@@ -221,5 +242,13 @@ class CliGuidanceTest {
         assertFalse(summary.contains("x".repeat(2001)))
         val empty = GitHubScanFeedback.render(listOf("scan"), 3, scan.copy(engine = null, truncated = false), null, "ERROR")
         assertFalse(empty.contains("Findings by severity"))
+        assertFalse(summary.contains("Accepted by the baseline"))
+        val baselined =
+            engine.copy(
+                summary = engine.summary.copy(findingStats = EngineRunSummary.FindingStats(acceptedByBaseline = 3)),
+                findings = emptyList(),
+            )
+        val accepted = GitHubScanFeedback.render(listOf("scan"), 0, scan.copy(engine = baselined), null, "ERROR")
+        assertTrue(accepted.contains("Findings by severity: **error: 0, warning: 0, info: 0**. Accepted by the baseline: **3**."), accepted)
     }
 }

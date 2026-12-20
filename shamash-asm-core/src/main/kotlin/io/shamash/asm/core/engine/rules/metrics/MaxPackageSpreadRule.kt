@@ -10,6 +10,7 @@ package io.shamash.asm.core.engine.rules.metrics
 import io.shamash.artifacts.contract.Finding
 import io.shamash.artifacts.params.ParamError
 import io.shamash.artifacts.params.Params
+import io.shamash.asm.core.config.schema.v1.model.Granularity
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.Rule
@@ -68,43 +69,19 @@ class MaxPackageSpreadRule : Rule {
             spread.getOrPut(fromPkg) { LinkedHashSet() }.add(toPkg)
         }
 
-        val violators =
-            spread
-                .map { (pkg, tos) -> pkg to tos.size }
-                .filter { (_, cnt) -> cnt > params.max }
-                .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-
-        if (violators.isEmpty()) return emptyList()
-
-        val top = violators.take(params.top)
-        val examples = top.joinToString(",") { (p, c) -> "$p:$c" }
-
-        val anchor =
-            facts.classes
-                .asSequence()
-                .sortedBy { it.fqName }
-                .firstOrNull { c ->
-                    RuleUtil.ownerAllowed(c, rule, scope, facts.classToRole)
-                }
-
-        return listOf(
-            Finding(
-                ruleId = RuleUtil.canonicalRuleId(rule),
-                message = "Package spread violations detected: ${violators.size} package(s) exceed max (${params.max}).",
-                filePath = anchor?.let { RuleUtil.filePathOf(it.location) } ?: "",
-                severity = rule.severity,
-                classFqn = anchor?.fqName,
-                memberName = null,
-                data =
-                    buildMap {
-                        put("max", params.max.toString())
-                        put("violators", violators.size.toString())
-                        put("includeExternal", params.includeExternal.toString())
-                        put("includeSelf", params.includeSelf.toString())
-                        put("examples", examples)
-                        if (violators.size > params.top) put("examplesTruncated", "true")
-                    },
-            ),
+        return RuleUtil.nodeLimitFindings(
+            facts = facts,
+            rule = rule,
+            scope = scope,
+            granularity = Granularity.PACKAGE,
+            metric = "Package spread",
+            counts = spread.mapValues { it.value.size },
+            max = params.max,
+            details =
+                mapOf(
+                    "includeExternal" to params.includeExternal.toString(),
+                    "includeSelf" to params.includeSelf.toString(),
+                ),
         )
     }
 
@@ -112,7 +89,6 @@ class MaxPackageSpreadRule : Rule {
         val max: Int,
         val includeExternal: Boolean,
         val includeSelf: Boolean,
-        val top: Int,
     )
 
     private fun readParams(rule: RuleDef): ReadParams? {
@@ -128,13 +104,11 @@ class MaxPackageSpreadRule : Rule {
 
         val includeExternal = runCatching { p.optionalBoolean("includeExternal") }.getOrNull() ?: false
         val includeSelf = runCatching { p.optionalBoolean("includeSelf") }.getOrNull() ?: false
-        val top = runCatching { p.optionalInt("top") }.getOrNull()?.coerceAtLeast(0) ?: 20
 
         return ReadParams(
             max = max,
             includeExternal = includeExternal,
             includeSelf = includeSelf,
-            top = top,
         )
     }
 }

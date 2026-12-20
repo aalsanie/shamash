@@ -7,6 +7,7 @@
  */
 package io.shamash.asm.core.engine.rules
 
+import io.shamash.artifacts.contract.Finding
 import io.shamash.artifacts.util.PathNormalizer
 import io.shamash.artifacts.util.glob.GlobMatcher
 import io.shamash.asm.core.config.schema.v1.model.Granularity
@@ -21,6 +22,8 @@ import io.shamash.asm.core.facts.query.FactIndex
 import java.util.ArrayDeque
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
+import java.util.TreeMap
+import java.util.TreeSet
 
 internal object RuleUtil {
     fun canonicalRuleId(
@@ -156,7 +159,7 @@ internal object RuleUtil {
     /**
      * Edges originate at included project nodes; scope filters apply to the source class.
      * External targets are dropped or grouped under `__external__` buckets.
-     * MODULE granularity uses the first package segment, not a build-system module.
+     * A MODULE node is the package directly below the package that all scanned classes share, not a build-system module.
      */
     fun buildDependencyGraph(
         facts: FactIndex,
@@ -177,10 +180,11 @@ internal object RuleUtil {
             }
         val selectedClassNames =
             if (filterSources) selectedClasses.mapTo(HashSet(selectedClasses.size)) { it.fqName } else null
+        val nodeIds = NodeIds(granularity, facts)
 
         val includedProjectNodes = LinkedHashSet<String>()
         for (c in selectedClasses) {
-            includedProjectNodes += nodeIdForClass(c, granularity)
+            includedProjectNodes += nodeIds.of(c.type)
         }
 
         val outgoing = LinkedHashMap<String, LinkedHashSet<String>>()
@@ -196,8 +200,8 @@ internal object RuleUtil {
         }
 
         for (e in facts.edges) {
-            val fromNode = nodeIdForType(e.from, granularity)
-            val toNode = nodeIdForType(e.to, granularity)
+            val fromNode = nodeIds.of(e.from)
+            val toNode = nodeIds.of(e.to)
 
             if (selectedClassNames != null && e.from.fqName !in selectedClassNames) continue
 
@@ -217,8 +221,7 @@ internal object RuleUtil {
                 continue
             }
 
-            val bucket = externalBucketFor(e.to, granularity)
-            addEdge(fromNode, bucket)
+            addEdge(fromNode, nodeIds.externalBucket(e.to))
         }
 
         val nodes = LinkedHashSet<String>()
@@ -231,44 +234,184 @@ internal object RuleUtil {
         return DirectedGraph(nodes = nodes.toSet(), outgoing = frozenOutgoing, edgeCount = edges)
     }
 
-    private fun nodeIdForClass(
-        c: ClassFact,
+    /**
+     * For each dependency between two nodes, the first class by name that creates it.
+     * The sources are the classes the rule applies to, as in [buildDependencyGraph] for the same [scope] and [rule].
+     */
+    fun edgeOwners(
+        facts: FactIndex,
         granularity: Granularity,
-    ): String =
-        when (granularity) {
-            Granularity.CLASS -> c.fqName
-            Granularity.PACKAGE -> c.packageName
-            Granularity.MODULE -> moduleIdForPackage(c.packageName)
+        scope: CompiledScope,
+        rule: RuleDef,
+    ): Map<Pair<String, String>, ClassFact> {
+        val nodeIds = NodeIds(granularity, facts)
+        val sources = facts.classes.filter { ownerAllowed(it, rule, scope, facts.classToRole) }.associateBy { it.fqName }
+        val owners = HashMap<Pair<String, String>, ClassFact>()
+        for (e in facts.edges) {
+            val source = sources[e.from.fqName] ?: continue
+            val dependency = nodeIds.of(e.from) to nodeIds.of(e.to)
+            val current = owners[dependency]
+            if (current == null || source.fqName < current.fqName) owners[dependency] = source
         }
-
-    private fun nodeIdForType(
-        t: TypeRef,
-        granularity: Granularity,
-    ): String =
-        when (granularity) {
-            Granularity.CLASS -> t.fqName
-            Granularity.PACKAGE -> t.packageName
-            Granularity.MODULE -> moduleIdForPackage(t.packageName)
-        }
-
-    private fun moduleIdForPackage(pkg: String): String {
-        val p = pkg.trim()
-        if (p.isEmpty()) return ""
-        return p.substringBefore('.')
+        return owners
     }
 
-    private fun externalBucketFor(
-        t: TypeRef,
+    /**
+     * Dependencies between classes of different roles: role pair, then source class, then the classes it uses, all by name.
+     * A source is a class the rule applies to. A class without a role takes no part.
+     */
+    fun roleDependencies(
+        facts: FactIndex,
+        rule: RuleDef,
+        scope: CompiledScope,
+    ): Map<Pair<String, String>, Map<String, Set<String>>> {
+        val sources = facts.classes.filter { ownerAllowed(it, rule, scope, facts.classToRole) }.mapTo(HashSet()) { it.fqName }
+        val dependencies = HashMap<Pair<String, String>, TreeMap<String, TreeSet<String>>>()
+        for (e in facts.edges) {
+            val from = e.from.fqName
+            val fromRole = facts.classToRole[from] ?: continue
+            val toRole = facts.classToRole[e.to.fqName] ?: continue
+            if (fromRole == toRole || from !in sources) continue
+            dependencies.getOrPut(fromRole to toRole) { TreeMap() }.getOrPut(from) { TreeSet() }.add(e.to.fqName)
+        }
+        return dependencies
+    }
+
+    /**
+     * One finding per dependency of [dependencies], attached to the class that depends on the other.
+     * [violation] is a full sentence; the message adds the two classes.
+     */
+    fun dependencyFindings(
+        classes: Map<String, ClassFact>,
+        rule: RuleDef,
+        violation: String,
+        dependencies: Map<String, Set<String>>,
+        details: Map<String, String>,
+    ): List<Finding> =
+        dependencies.flatMap { (source, targets) ->
+            val owner = classes.getValue(source)
+            targets.map { target ->
+                Finding(
+                    ruleId = canonicalRuleId(rule),
+                    message = "$violation $source depends on $target.",
+                    filePath = filePathOf(owner.location),
+                    severity = rule.severity,
+                    classFqn = owner.fqName,
+                    memberName = null,
+                    data = details + ("dependency" to target),
+                )
+            }
+        }
+
+    /**
+     * One finding per node whose count exceeds [max], largest count first.
+     * Each is attached to the first class by name that the rule applies to and that belongs to the node.
+     * A node without such a class, like an external bucket, uses the first one that depends on it.
+     */
+    fun nodeLimitFindings(
+        facts: FactIndex,
+        rule: RuleDef,
+        scope: CompiledScope,
+        granularity: Granularity,
+        metric: String,
+        counts: Map<String, Int>,
+        max: Int,
+        details: Map<String, String>,
+    ): List<Finding> {
+        val violators = counts.filterValues { it > max }
+        if (violators.isEmpty()) return emptyList()
+
+        val nodeIds = NodeIds(granularity, facts)
+        val candidates = facts.classes.filter { ownerAllowed(it, rule, scope, facts.classToRole) }
+        val owners = HashMap<String, ClassFact>()
+
+        fun offer(
+            node: String,
+            candidate: ClassFact,
+        ) {
+            val current = owners[node]
+            if (current == null || candidate.fqName < current.fqName) owners[node] = candidate
+        }
+
+        val projectNodes = HashSet<String>()
+        for (c in candidates) {
+            val node = nodeIds.of(c.type)
+            projectNodes += node
+            if (node in violators) offer(node, c)
+        }
+        val unowned = violators.keys - owners.keys
+        if (unowned.isNotEmpty()) {
+            val byName = candidates.associateBy { it.fqName }
+            for (e in facts.edges) {
+                if (nodeIds.of(e.to) in projectNodes) continue
+                val bucket = nodeIds.externalBucket(e.to)
+                if (bucket in unowned) byName[e.from.fqName]?.let { offer(bucket, it) }
+            }
+        }
+
+        return violators.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { (node, count) ->
+                val owner = owners.getValue(node)
+                Finding(
+                    ruleId = canonicalRuleId(rule),
+                    message = "$metric ($count) exceeds max ($max) for ${describeNode(node, granularity)}.",
+                    filePath = filePathOf(owner.location),
+                    severity = rule.severity,
+                    classFqn = owner.fqName,
+                    memberName = null,
+                    data = details + mapOf("node" to node, "count" to count.toString(), "max" to max.toString()),
+                )
+            }
+    }
+
+    private fun describeNode(
+        node: String,
         granularity: Granularity,
     ): String {
-        val pkg =
-            when (granularity) {
-                Granularity.CLASS -> t.packageName
-                Granularity.PACKAGE -> t.packageName
-                Granularity.MODULE -> moduleIdForPackage(t.packageName)
-            }.trim()
+        if (node != EXTERNAL_PREFIX && !node.startsWith("$EXTERNAL_PREFIX:")) {
+            return "${granularity.name.lowercase()} '${node.ifEmpty { "<default>" }}'"
+        }
+        val kind = if (granularity == Granularity.MODULE) "module" else "package"
+        return "$kind '${node.substringAfter(':', "").ifEmpty { "<default>" }}' outside the scanned classes"
+    }
 
-        return if (pkg.isEmpty()) EXTERNAL_PREFIX else "$EXTERNAL_PREFIX:$pkg"
+    private class NodeIds(
+        private val granularity: Granularity,
+        facts: FactIndex,
+    ) {
+        private val sharedPackage = if (granularity == Granularity.MODULE) sharedPackageOf(facts.classes) else ""
+
+        fun of(t: TypeRef): String =
+            when (granularity) {
+                Granularity.CLASS -> t.fqName
+                Granularity.PACKAGE -> t.packageName
+                Granularity.MODULE -> moduleOf(t.packageName)
+            }
+
+        fun externalBucket(t: TypeRef): String {
+            val pkg = (if (granularity == Granularity.MODULE) moduleOf(t.packageName) else t.packageName).trim()
+            return if (pkg.isEmpty()) EXTERNAL_PREFIX else "$EXTERNAL_PREFIX:$pkg"
+        }
+
+        // Packages outside the shared package, and all packages when the classes share none, fall back to the first segment.
+        private fun moduleOf(pkg: String): String {
+            val p = pkg.trim()
+            if (sharedPackage.isEmpty() || (p != sharedPackage && !p.startsWith("$sharedPackage."))) return p.substringBefore('.')
+            val end = p.indexOf('.', sharedPackage.length + 1)
+            return if (end < 0) p else p.substring(0, end)
+        }
+
+        private fun sharedPackageOf(classes: List<ClassFact>): String {
+            val packages = classes.mapTo(HashSet()) { it.packageName.trim() }
+            var shared = packages.firstOrNull() ?: return ""
+            for (p in packages) {
+                while (shared.isNotEmpty() && p != shared && !p.startsWith("$shared.")) {
+                    shared = shared.substringBeforeLast('.', "")
+                }
+            }
+            return shared
+        }
     }
 
     /** Tarjan SCC traversal with sorted nodes/successors; components are ordered by smallest node. */
@@ -348,6 +491,100 @@ internal object RuleUtil {
             }
         }
     }
+
+    /**
+     * A dependency inside a cyclic component. [path] holds the first nodes of the shortest cycle that starts with it,
+     * and [length] the size of that cycle. In a component too large to search, [path] is the dependency and [length] is null.
+     */
+    data class CyclicDependency(
+        val from: String,
+        val to: String,
+        val path: List<String>,
+        val length: Int?,
+    )
+
+    /**
+     * Every dependency inside a cyclic component, by source and then target, with at most [maxPathNodes] nodes of its cycle.
+     * The cycles of a component are found with one breadth-first search per node over its reversed dependencies.
+     * That costs the node count times the size of the component, so a component above [searchBudget] is not searched.
+     */
+    fun cyclicDependencies(
+        g: DirectedGraph,
+        maxPathNodes: Int,
+        searchBudget: Long = CYCLE_SEARCH_BUDGET,
+    ): List<CyclicDependency> {
+        val out = ArrayList<CyclicDependency>()
+        for (component in cyclicComponents(g)) {
+            val nodes = component.sorted()
+            val indexOf = HashMap<String, Int>(nodes.size * 2)
+            nodes.forEachIndexed { i, node -> indexOf[node] = i }
+            val successors =
+                Array(nodes.size) { i ->
+                    g
+                        .successors(nodes[i])
+                        .mapNotNull(indexOf::get)
+                        .sorted()
+                        .toIntArray()
+                }
+            val dependencyCount = successors.sumOf { it.size.toLong() }
+            if (nodes.size * (nodes.size + dependencyCount) > searchBudget) {
+                for (from in nodes.indices) {
+                    for (to in successors[from]) {
+                        val alone = from == to
+                        val path = if (alone) listOf(nodes[from]) else listOf(nodes[from], nodes[to])
+                        out.add(CyclicDependency(nodes[from], nodes[to], path, if (alone) 1 else null))
+                    }
+                }
+                continue
+            }
+
+            val predecessors = reversed(successors)
+            val distance = IntArray(nodes.size)
+            val towards = IntArray(nodes.size)
+            val queue = IntArray(nodes.size)
+            for (from in nodes.indices) {
+                distance.fill(-1)
+                distance[from] = 0
+                queue[0] = from
+                var head = 0
+                var tail = 1
+                while (head < tail) {
+                    val node = queue[head++]
+                    for (predecessor in predecessors[node]) {
+                        if (distance[predecessor] >= 0) continue
+                        distance[predecessor] = distance[node] + 1
+                        towards[predecessor] = node
+                        queue[tail++] = predecessor
+                    }
+                }
+                for (to in successors[from]) {
+                    val path = ArrayList<String>()
+                    path.add(nodes[from])
+                    var node = to
+                    while (node != from && path.size < maxPathNodes) {
+                        path.add(nodes[node])
+                        node = towards[node]
+                    }
+                    out.add(CyclicDependency(nodes[from], nodes[to], path, distance[to] + 1))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun reversed(successors: Array<IntArray>): Array<IntArray> {
+        val remaining = IntArray(successors.size)
+        for (targets in successors) {
+            for (target in targets) remaining[target]++
+        }
+        val predecessors = Array(successors.size) { IntArray(remaining[it]) }
+        for (node in successors.indices.reversed()) {
+            for (target in successors[node]) predecessors[target][--remaining[target]] = node
+        }
+        return predecessors
+    }
+
+    private const val CYCLE_SEARCH_BUDGET = 100_000_000L
 
     /**
      * Samples DFS back-edge cycles, bounded by [maxCycles] and [maxCycleNodes].

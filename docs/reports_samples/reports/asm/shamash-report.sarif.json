@@ -5,8 +5,8 @@
     {
       "tool": {
         "driver": {
-          "name": "Shamash ASM",
-          "version": "dev",
+          "name": "Shamash",
+          "version": "1.0.0",
           "informationUri": "https://github.com/aalsanie/shamash",
           "rules": [
             {
@@ -30,9 +30,34 @@
               "shortDescription": { "text": "arch.allowedPackages.api" }
             },
             {
+              "id": "arch.allowedRoleDependencies.core",
+              "name": "arch.allowedRoleDependencies.core",
+              "shortDescription": { "text": "arch.allowedRoleDependencies.core" }
+            },
+            {
               "id": "arch.forbiddenPackages.forbidden",
               "name": "arch.forbiddenPackages.forbidden",
               "shortDescription": { "text": "arch.forbiddenPackages.forbidden" }
+            },
+            {
+              "id": "arch.forbiddenRoleDependencies.infra",
+              "name": "arch.forbiddenRoleDependencies.infra",
+              "shortDescription": { "text": "arch.forbiddenRoleDependencies.infra" }
+            },
+            {
+              "id": "graph.maxCycles",
+              "name": "graph.maxCycles",
+              "shortDescription": { "text": "graph.maxCycles" }
+            },
+            {
+              "id": "graph.maxDependencyDensity",
+              "name": "graph.maxDependencyDensity",
+              "shortDescription": { "text": "graph.maxDependencyDensity" }
+            },
+            {
+              "id": "graph.maxEdgeCount",
+              "name": "graph.maxEdgeCount",
+              "shortDescription": { "text": "graph.maxEdgeCount" }
             },
             {
               "id": "graph.noCycles",
@@ -50,9 +75,24 @@
               "shortDescription": { "text": "metrics.maxFanOut" }
             },
             {
+              "id": "metrics.maxFieldsPerClass",
+              "name": "metrics.maxFieldsPerClass",
+              "shortDescription": { "text": "metrics.maxFieldsPerClass" }
+            },
+            {
+              "id": "metrics.maxMethodsPerClass",
+              "name": "metrics.maxMethodsPerClass",
+              "shortDescription": { "text": "metrics.maxMethodsPerClass" }
+            },
+            {
               "id": "metrics.maxPackageSpread",
               "name": "metrics.maxPackageSpread",
               "shortDescription": { "text": "metrics.maxPackageSpread" }
+            },
+            {
+              "id": "origin.allowOnlyRoot",
+              "name": "origin.allowOnlyRoot",
+              "shortDescription": { "text": "origin.allowOnlyRoot" }
             },
             {
               "id": "origin.forbiddenJarDependencies",
@@ -65,19 +105,58 @@
       "invocations": [
         {
           "executionSuccessful": true,
-          "startTimeUtc": "2026-01-16T13:03:43.284Z"
+          "startTimeUtc": "2026-12-17T22:20:07.597Z"
         }
       ],
       "results": [
         {
-          "ruleId": "graph.noCycles",
+          "ruleId": "graph.maxCycles",
           "level": "error",
-          "message": { "text": "Cycle detected at granularity 'package': com.acme.a -> com.acme.b -> com.acme.a" },
-          "partialFingerprints": { "primaryLocationLineHash": "4b0ca5ab7cdfd4276b0b4ac10a9b9235bd7d300b6710d8a551b3d63525328077" },
+          "message": { "text": "Cyclic group count (1) exceeds max (0) at granularity 'package'." },
+          "partialFingerprints": { "primaryLocationLineHash": "dd6e3d002f344e6b6ebb6b389015f4f3f0bf945b38262a1a9b175f3e7d104cc3" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/a/A.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/a/A.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "graph.maxDependencyDensity",
+          "level": "error",
+          "message": { "text": "Dependency density (100.0%) exceeds max (0.0%) at granularity 'package'." },
+          "partialFingerprints": { "primaryLocationLineHash": "3873b60a45354c151ad3f301a774dbd71ae6fe2cc74558eba2df00dff8a3281c" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/a/A.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "graph.maxEdgeCount",
+          "level": "error",
+          "message": { "text": "Edge count (2) exceeds max (1) at granularity 'package'." },
+          "partialFingerprints": { "primaryLocationLineHash": "5e8c21bf657004f24459a456635153d7bfe5fd7c1231d5fce709608270cac5c0" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/a/A.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "graph.noCycles",
+          "level": "error",
+          "message": { "text": "Cycle detected at granularity 'package': com.acme.a -> com.acme.b -> com.acme.a" },
+          "partialFingerprints": { "primaryLocationLineHash": "7d72ca1bdcdf41909ad4f00506ec1cb2ca136a4d9daeabc8f539a264b65032d6" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/a/A.class" }
               }
             }
           ]
@@ -86,11 +165,11 @@
           "ruleId": "api.forbiddenInternalNamePatterns",
           "level": "error",
           "message": { "text": "Forbidden internal name pattern matched public API type: 'com/acme/api/GeneratedProxy' (matched: .*GeneratedProxy.*)" },
-          "partialFingerprints": { "primaryLocationLineHash": "25bd9a13efee140d03ba52d71925112fc035dce282c56dcacd77d02ce448ad27" },
+          "partialFingerprints": { "primaryLocationLineHash": "05fa363a9bfc86395f9e39b0d04c6387e3ba53735714f772516f11eecfa6f54d" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" }
               }
             }
           ]
@@ -98,12 +177,12 @@
         {
           "ruleId": "api.maxPublicTypes",
           "level": "error",
-          "message": { "text": "Public API types count (8) exceeds max (1)." },
-          "partialFingerprints": { "primaryLocationLineHash": "622d5e2878a037445a8ffa361e2574de957e7a591781e74f1ffea83347fa2233" },
+          "message": { "text": "Public API types count (4) exceeds max (1)." },
+          "partialFingerprints": { "primaryLocationLineHash": "dba4e15b4b673a1b44fcb22adb35465fc1b760b831ea1053b7a2a11a760f5618" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" }
               }
             }
           ]
@@ -112,11 +191,24 @@
           "ruleId": "arch.allowedPackages.api",
           "level": "error",
           "message": { "text": "Package 'com.acme.api' is not allowed for class 'com.acme.api.PublicApi1'." },
-          "partialFingerprints": { "primaryLocationLineHash": "74600448c5480b25a7b3130bc6d06e99a3e7721596e1c48b8254cb7152ef8b7b" },
+          "partialFingerprints": { "primaryLocationLineHash": "e7275ece8e9b1505b2c38e3377db7485e3316fc834f2cd962bf1eb4dfbd76967" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/PublicApi1.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "graph.noCycles",
+          "level": "error",
+          "message": { "text": "Cycle detected at granularity 'package': com.acme.b -> com.acme.a -> com.acme.b" },
+          "partialFingerprints": { "primaryLocationLineHash": "072280c24275caf5900994d5f726732337b1d77021a5fb776f05139070d0c575" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/b/B.class" }
               }
             }
           ]
@@ -125,24 +217,37 @@
           "ruleId": "api.forbiddenAnnotationUsage",
           "level": "error",
           "message": { "text": "Forbidden annotation 'com.acme.annotations.InternalApi' used on class 'com.acme.core.CoreService' (matched: ^com\\.acme\\.annotations\\.InternalApi$)" },
-          "partialFingerprints": { "primaryLocationLineHash": "dee5f63b73b651c85ce169603cb7237e501eaa6205af0707a86828273c01046d" },
+          "partialFingerprints": { "primaryLocationLineHash": "11116f386328ed507dbb7f6e7e5b9e05d1c55419da5b4410e152d8e10fb7901d" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
               }
             }
           ]
         },
         {
-          "ruleId": "metrics.maxFanIn",
+          "ruleId": "arch.allowedRoleDependencies.core",
           "level": "error",
-          "message": { "text": "Fan-in violations detected: 1 node(s) exceed max (0) at granularity 'package'." },
-          "partialFingerprints": { "primaryLocationLineHash": "1aa757e1768eab6fe7da4d81b62ae15ef2b57bc914aa04ccc158a2d01914b543" },
+          "message": { "text": "Disallowed role dependency observed: 'core' -> 'annotations' (not in allow list). com.acme.core.CoreService depends on com.acme.annotations.InternalApi." },
+          "partialFingerprints": { "primaryLocationLineHash": "a74fb301f2f1ff612655f863c92592ab836a0e4422593b8c101e7b1070485d85" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "arch.allowedRoleDependencies.core",
+          "level": "error",
+          "message": { "text": "Disallowed role dependency observed: 'core' -> 'infra' (not in allow list). com.acme.core.CoreService depends on com.acme.infra.InfraRepo." },
+          "partialFingerprints": { "primaryLocationLineHash": "b3534990395c3ee857a38c0d8bee2490a276915fbc0d30101b4cd628a46c2b51" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
               }
             }
           ]
@@ -150,12 +255,38 @@
         {
           "ruleId": "metrics.maxFanOut",
           "level": "error",
-          "message": { "text": "Fan-out violations detected: 1 node(s) exceed max (0) at granularity 'package'." },
-          "partialFingerprints": { "primaryLocationLineHash": "fb901d91b08194e1c070b2d293ec9c5972c26e0662ea6e9bd6b56bdd31565073" },
+          "message": { "text": "Fan-out (1) exceeds max (0) for package 'com.acme.core'." },
+          "partialFingerprints": { "primaryLocationLineHash": "5066707f188084d950ebe8e884bb42db7cddc21a99f4a4a466e02e27811af25e" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "metrics.maxFieldsPerClass",
+          "level": "error",
+          "message": { "text": "Field count (4) exceeds max (0) for class 'com.acme.core.CoreService'." },
+          "partialFingerprints": { "primaryLocationLineHash": "402d80558305ae69c3a6a0cecc4f21fb03dba6a4abddae0f8b7c206394a99027" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "metrics.maxMethodsPerClass",
+          "level": "error",
+          "message": { "text": "Method count (7) exceeds max (0) for class 'com.acme.core.CoreService'." },
+          "partialFingerprints": { "primaryLocationLineHash": "51eada2e35bdc55d4b1e764039794de17f1142364b2f6c1fccdc9550d0ed5cde" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
               }
             }
           ]
@@ -163,12 +294,25 @@
         {
           "ruleId": "metrics.maxPackageSpread",
           "level": "error",
-          "message": { "text": "Package spread violations detected: 2 package(s) exceed max (0)." },
-          "partialFingerprints": { "primaryLocationLineHash": "2670edc6efc8f245318828f01d6c424dee0604be2a7d807d6b1789c9a1eb39bf" },
+          "message": { "text": "Package spread (2) exceeds max (0) for package 'com.acme.core'." },
+          "partialFingerprints": { "primaryLocationLineHash": "ef62d5471866ecd5a92dc78cc5dd99335b5207b7d9593ae4be1281b685a9fe36" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "origin.allowOnlyRoot",
+          "level": "error",
+          "message": { "text": "Class 'com.acme.core.CoreService' has bytecode origin outside allowed roots: build/libs/pit-violation.jar" },
+          "partialFingerprints": { "primaryLocationLineHash": "5a4521b549cc95fe57d56cd6946ca7170a2f06dca57ed62ec730cdd17e9bb616" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
               }
             }
           ]
@@ -176,12 +320,25 @@
         {
           "ruleId": "origin.forbiddenJarDependencies",
           "level": "error",
-          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$')." },
-          "partialFingerprints": { "primaryLocationLineHash": "9a6ab76f5f270262c5819671f4932ffa1951893f881f510222632cf074121803" },
+          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.infra.InfraRepo." },
+          "partialFingerprints": { "primaryLocationLineHash": "490b8ff44e9d02f57b9478b63d975041c6b92d647fdfe4b38c56c1cb12af51a3" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "origin.forbiddenJarDependencies",
+          "level": "error",
+          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.annotations.InternalApi." },
+          "partialFingerprints": { "primaryLocationLineHash": "dbf01fbd3d5f79906a36c1764b3f3007bbf43a1062ca5eb13ce4613f87df4d9c" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
               }
             }
           ]
@@ -190,63 +347,115 @@
           "ruleId": "arch.forbiddenPackages.forbidden",
           "level": "error",
           "message": { "text": "Package 'com.acme.forbidden' is forbidden for class 'com.acme.forbidden.BadPlace' (matched: ^com\\.acme\\.forbidden(\\..*)?$)." },
-          "partialFingerprints": { "primaryLocationLineHash": "561a8cae6eb804e702438c12e75f2261db633de7df55176893138043a046aff1" },
+          "partialFingerprints": { "primaryLocationLineHash": "9c278da6e024da45757ec745ea8687427e434e84a696613550ff2feaa4e08ec9" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/forbidden/BadPlace.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class" }
               }
             }
           ]
         },
         {
-          "ruleId": "api.forbiddenInternalNamePatterns",
+          "ruleId": "arch.forbiddenRoleDependencies.infra",
           "level": "error",
-          "message": { "text": "Forbidden internal name pattern matched public API type: 'com/acme/api/GeneratedProxy' (matched: .*GeneratedProxy.*)" },
-          "partialFingerprints": { "primaryLocationLineHash": "1c59cc01b880f645ad75a5dfb424644e4c8545b3b42bc906bd848a6c973f759a" },
+          "message": { "text": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2." },
+          "partialFingerprints": { "primaryLocationLineHash": "56613ae7fad891de269faf38891b0f2dd69ee6e67abad08d6078427b6a3f0350" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
               }
             }
           ]
         },
         {
-          "ruleId": "arch.allowedPackages.api",
+          "ruleId": "arch.forbiddenRoleDependencies.infra",
           "level": "error",
-          "message": { "text": "Package 'com.acme.api' is not allowed for class 'com.acme.api.PublicApi1'." },
-          "partialFingerprints": { "primaryLocationLineHash": "bdc8f15c1eb1058d7b5b8ab45d6ff9b850054f460f2f2c51c4dd89a8f01877e7" },
+          "message": { "text": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3." },
+          "partialFingerprints": { "primaryLocationLineHash": "98e5883b8f57f6870e3575120634340b7416064ea960f208d97ca53842dfb94c" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
               }
             }
           ]
         },
         {
-          "ruleId": "api.forbiddenAnnotationUsage",
+          "ruleId": "arch.forbiddenRoleDependencies.infra",
           "level": "error",
-          "message": { "text": "Forbidden annotation 'com.acme.annotations.InternalApi' used on class 'com.acme.core.CoreService' (matched: ^com\\.acme\\.annotations\\.InternalApi$)" },
-          "partialFingerprints": { "primaryLocationLineHash": "70ad236c557ed9d05a381f9648a53a909dc6e3c974b3b1b93bf2fe6f5d41cd1b" },
+          "message": { "text": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1." },
+          "partialFingerprints": { "primaryLocationLineHash": "ff557299d49512bf2d52b0833dc70126617de2fea8229ce87de7ceb6b46504db" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/core/CoreService.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
               }
             }
           ]
         },
         {
-          "ruleId": "arch.forbiddenPackages.forbidden",
+          "ruleId": "metrics.maxFanIn",
           "level": "error",
-          "message": { "text": "Package 'com.acme.forbidden' is forbidden for class 'com.acme.forbidden.BadPlace' (matched: ^com\\.acme\\.forbidden(\\..*)?$)." },
-          "partialFingerprints": { "primaryLocationLineHash": "a5d4fa2415e059f388b1ce7cca709e30f3714f67e4b1a160f340e0e72ef43c02" },
+          "message": { "text": "Fan-in (1) exceeds max (0) for package 'com.acme.infra'." },
+          "partialFingerprints": { "primaryLocationLineHash": "5e469ae917085006c5a3aefb728f9ff03e7caad084cb82a892b5802e6b99fc64" },
           "locations": [
             {
               "physicalLocation": {
-                "artifactLocation": { "uri": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class" }
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "metrics.maxPackageSpread",
+          "level": "error",
+          "message": { "text": "Package spread (1) exceeds max (0) for package 'com.acme.infra'." },
+          "partialFingerprints": { "primaryLocationLineHash": "76590e97dc0b98c23756816eadb9d1f4e72d607ebb2ad27da0c726f7572ec48a" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "origin.forbiddenJarDependencies",
+          "level": "error",
+          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2." },
+          "partialFingerprints": { "primaryLocationLineHash": "3452ac35cb6c917c049b4f3425988beeb8482982f73e2433b48237743cd4bdc6" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "origin.forbiddenJarDependencies",
+          "level": "error",
+          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3." },
+          "partialFingerprints": { "primaryLocationLineHash": "965f133fbf1a3646767a003c62118834ef1098450090925d9a06c679ce9245d1" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "origin.forbiddenJarDependencies",
+          "level": "error",
+          "message": { "text": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1." },
+          "partialFingerprints": { "primaryLocationLineHash": "98eebada93556f1b541a4aac51000deb868adca658683c08b47f8a898f69e717" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" }
               }
             }
           ]

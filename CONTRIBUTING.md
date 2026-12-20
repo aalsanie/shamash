@@ -14,6 +14,7 @@ Use JDK 17 and the Gradle wrapper. On Windows, replace `./gradlew` with `.\gradl
 | Check formatting and run JVM tests | `./gradlew spotlessCheck test` |
 | Check fixture discovery after JVM tests | `python scripts/verify-plugin-tests.py` |
 | Test CI, installation and verification scripts | `python -m unittest discover -s scripts/tests` |
+| Build the Windows package with its bundled runtime | `.\gradlew.bat :shamash-cli:windowsDistZip` (64-bit Windows only) |
 | Publish the build plugins for local testing | `./gradlew publishBuildToolsToTestRepository` |
 | Exercise Gradle, Maven and a team rule against those publications | `python scripts/verify-build-plugins.py` (requires Maven and JDK 17+) |
 

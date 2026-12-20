@@ -50,6 +50,47 @@ public class ShamashMojoTest {
         assertTrue(new File(files.getRoot(), "team policy.yml").exists());
     }
 
+    @Test public void baselineAcceptsCurrentFindingsOnceAndSkipsPomAggregators() throws Exception {
+        mojo("baseline", "pom").execute();
+        var mojo = mojo("baseline", "jar");
+        assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("mvn shamash:init"));
+        set(mojo, "command", "init");
+        mojo.execute();
+        File source = files.newFile("App.java");
+        java.nio.file.Files.writeString(source.toPath(), "public class App {}");
+        File classes = files.newFolder("target", "classes");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.getPath(), source.getPath()));
+
+        set(mojo, "command", "baseline");
+        mojo.execute();
+        File baseline = new File(files.getRoot(), ".shamash/baseline/asm-baseline.json");
+        assertTrue(baseline.isFile());
+        long accepted = baseline.lastModified();
+        assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("code 2"));
+        assertEquals(accepted, baseline.lastModified());
+    }
+
+    @Test public void baselineReplacesTheExistingFileOnlyWhenAsked() throws Exception {
+        var mojo = mojo("init", "jar");
+        mojo.execute();
+        File source = files.newFile("App.java");
+        java.nio.file.Files.writeString(source.toPath(), "public class App {}");
+        File classes = files.newFolder("target", "classes");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.getPath(), source.getPath()));
+        set(mojo, "command", "baseline");
+        mojo.execute();
+        java.nio.file.Path baseline = new File(files.getRoot(), ".shamash/baseline/asm-baseline.json").toPath();
+        String current = java.nio.file.Files.readString(baseline);
+        String outdated = "{\"version\":1,\"fingerprints\":[\"" + "a".repeat(64) + "\"]}";
+        java.nio.file.Files.writeString(baseline, outdated);
+
+        assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("code 2"));
+        assertEquals(outdated, java.nio.file.Files.readString(baseline));
+        set(mojo, "replaceBaseline", true);
+        mojo.execute();
+        assertEquals(current, java.nio.file.Files.readString(baseline));
+    }
+
     @Test public void reportsStartupFailureAndPreservesInterrupts() throws Exception {
         var mojo = mojo("init", "jar");
         set(mojo, "projectDirectory", new File(files.getRoot(), "missing directory"));

@@ -19,6 +19,7 @@ import io.shamash.asm.core.config.validation.v1.specs.GraphMaxEdgeCountSpec
 import io.shamash.asm.core.config.validation.v1.specs.OriginAllowOnlyRootSpec
 import io.shamash.asm.core.engine.ShamashAsmEngine
 import io.shamash.asm.core.engine.rules.RuleExecutionContext
+import io.shamash.asm.core.engine.rules.RuleUtil
 import io.shamash.asm.core.engine.rules.graph.MaxCyclesRule
 import io.shamash.asm.core.engine.rules.graph.MaxDependencyDensityRule
 import io.shamash.asm.core.engine.rules.graph.MaxEdgeCountRule
@@ -31,6 +32,7 @@ import io.shamash.asm.core.facts.model.OriginKind
 import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.query.FactIndex
+import org.objectweb.asm.Opcodes
 import java.io.StringReader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -193,7 +195,112 @@ class RuleContractTest {
     }
 
     @Test
-    fun metricLimitsAndEvidenceCapsPreserveViolationCounts() {
+    fun `accepted graph findings stay accepted until the graph changes`() {
+        val base = Files.createTempDirectory("shamash-graph-baseline")
+        try {
+            val rules =
+                listOf(
+                    rule("graph", "noCycles", emptyMap()),
+                    rule("graph", "maxCycles", mapOf("maxCycles" to 0)),
+                    rule("graph", "maxDependencyDensity", mapOf("maxDensity" to 0.0)),
+                    rule("graph", "maxEdgeCount", mapOf("maxEdges" to 0)),
+                    rule("metrics", "maxFanIn", mapOf("max" to 0)),
+                    rule("metrics", "maxFanOut", mapOf("max" to 0)),
+                    rule("metrics", "maxPackageSpread", mapOf("max" to 0)),
+                    rule("api", "maxPublicTypes", mapOf("max" to 0)),
+                )
+            val generate = baseConfig.copy(rules = rules, baseline = baseConfig.baseline.copy(mode = BaselineMode.GENERATE))
+            val verify = generate.copy(baseline = generate.baseline.copy(mode = BaselineMode.VERIFY))
+
+            fun clazz(
+                name: String,
+                access: Int = Opcodes.ACC_PUBLIC,
+            ): ClassFact {
+                val internalName = name.replace('.', '/')
+                val type = TypeRef.fromInternalName(internalName)
+                return ClassFact(type, access, null, emptySet(), emptySet(), false, location("build/classes/$internalName.class"))
+            }
+
+            fun edge(
+                from: ClassFact,
+                to: ClassFact,
+            ) = DependencyEdge(from.type, to.type, DependencyKind.METHOD_CALL, from.location)
+
+            val one = clazz("b.One")
+            val two = clazz("b.Two")
+            val three = clazz("c.Three")
+            val edges = listOf(edge(one, three), edge(three, two))
+            val facts = FactIndex(listOf(one, two, three), emptyList(), emptyList(), edges, emptyMap(), emptyMap())
+
+            val generated = ShamashAsmEngine().analyze(base, "demo", generate, facts)
+            assertTrue(generated.isSuccess, generated.errors.toString())
+            assertEquals(12, generated.findings.size, generated.findings.toString())
+            assertEquals(
+                listOf("b" to "c", "c" to "b"),
+                generated.findings.filter { it.ruleId == "graph.noCycles" }.map { it.data["from"] to it.data["to"] },
+            )
+            assertEquals(0, generated.summary.findingStats.acceptedByBaseline)
+
+            val unrelated = clazz("b.Alpha", access = 0)
+            val grown = ShamashAsmEngine().analyze(base, "demo", verify, facts.copy(classes = facts.classes + unrelated))
+            assertTrue(grown.isSuccess, grown.errors.toString())
+            assertTrue(grown.findings.isEmpty(), grown.findings.toString())
+            assertEquals(12, grown.summary.findingStats.acceptedByBaseline)
+
+            val four = clazz("d.Four")
+            val coupled =
+                ShamashAsmEngine().analyze(
+                    base,
+                    "demo",
+                    verify,
+                    facts.copy(classes = facts.classes + four, edges = facts.edges + edge(one, four)),
+                )
+            assertTrue(coupled.isSuccess, coupled.errors.toString())
+            assertEquals(
+                setOf(
+                    "graph.maxDependencyDensity" to null,
+                    "graph.maxEdgeCount" to null,
+                    "metrics.maxFanIn" to "d",
+                    "metrics.maxFanOut" to "b",
+                    "metrics.maxPackageSpread" to "b",
+                    "api.maxPublicTypes" to null,
+                ),
+                coupled.findings.map { it.ruleId to it.data["node"] }.toSet(),
+            )
+            assertEquals(6, coupled.findings.size)
+            assertEquals(7, coupled.summary.findingStats.acceptedByBaseline)
+        } finally {
+            base.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun densityMessageRoundsTheLimitLikeTheMeasuredValue() {
+        val graph = facts(listOf("a.A" to location("a/A.class"), "b.B" to location("b/B.class")), true)
+        val finding =
+            MaxDependencyDensityRule()
+                .evaluate(graph, rule("graph", "maxDependencyDensity", mapOf("maxDensity" to 0.07)), baseConfig)
+                .single()
+
+        assertEquals("Dependency density (100.0%) exceeds max (7.0%) at granularity 'package'.", finding.message)
+        assertEquals("0.07", finding.data["max"])
+    }
+
+    @Test
+    fun edgeCountFindingKeepsItsIdentityWhenAPackageWithoutDependenciesAppears() {
+        val graph = facts(listOf("a.A" to location("a/A.class"), "b.B" to location("b/B.class")), true)
+        val definition = rule("graph", "maxEdgeCount", mapOf("maxEdges" to 1))
+        val finding = MaxEdgeCountRule().evaluate(graph, definition, baseConfig).single()
+        val isolated = ClassFact(TypeRef.fromInternalName("c/C"), 0, null, emptySet(), emptySet(), false, location("c/C.class"))
+
+        val grown = MaxEdgeCountRule().evaluate(graph.copy(classes = graph.classes + isolated), definition, baseConfig).single()
+
+        assertEquals(mapOf("max" to "1", "count" to "2", "granularity" to "package", "includeExternal" to "false"), finding.data)
+        assertEquals(finding, grown)
+    }
+
+    @Test
+    fun metricLimitsReportEachPackageOverTheLimit() {
         val graph = facts(listOf("a.A" to location("a/A.class"), "b.B" to location("b/B.class")), true)
         val evaluators =
             listOf(
@@ -206,25 +313,13 @@ class RuleContractTest {
             )
         for (evaluator in evaluators) {
             val definition = rule("metrics", evaluator.id.substringAfter('.'), mapOf("max" to 0))
-            val finding = evaluator.evaluate(graph, definition, baseConfig).single()
-            assertEquals("2", finding.data["violators"])
-            assertEquals("a:1,b:1", finding.data["examples"])
-            for (cap in listOf(-1, 0, 1, 2)) {
-                val capped = definition.copy(params = definition.params + ("top" to cap))
-                val result = evaluator.evaluate(graph, capped, baseConfig).single()
-                assertEquals("2", result.data["violators"])
-                assertEquals(if (cap < 2) "true" else null, result.data["examplesTruncated"])
-                assertEquals(
-                    if (cap <= 0) {
-                        ""
-                    } else if (cap == 1) {
-                        "a:1"
-                    } else {
-                        "a:1,b:1"
-                    },
-                    result.data["examples"],
-                )
-            }
+            val findings = evaluator.evaluate(graph, definition, baseConfig)
+            assertEquals(listOf("a" to "1", "b" to "1"), findings.map { it.data["node"] to it.data["count"] })
+            assertEquals(listOf("a.A", "b.B"), findings.map { it.classFqn })
+            assertEquals(listOf("a/A.class", "b/B.class"), findings.map { it.filePath })
+            assertEquals(listOf(evaluator.id), findings.map { it.ruleId }.distinct())
+            assertTrue(findings.all { it.severity == FindingSeverity.ERROR && it.data["max"] == "0" })
+            assertEquals(findings, evaluator.evaluate(graph.copy(classes = graph.classes.reversed()), definition, baseConfig))
             for (params in listOf(emptyMap(), mapOf("max" to -1), mapOf("max" to "bad"), mapOf("max" to 1))) {
                 assertTrue(evaluator.evaluate(graph, definition.copy(params = params), baseConfig).isEmpty())
             }
@@ -278,23 +373,33 @@ class RuleContractTest {
         val definition = rule("origin", "forbiddenJarDependencies", mapOf("forbid" to listOf(pair, pair)))
         val evaluator = ForbiddenJarDependenciesRule()
         val findings = evaluator.evaluate(facts, definition, baseConfig)
-        assertEquals(2, findings.size)
-        val grouped = findings.single { it.data["toOriginPath"] == "libs/lib.jar" }
-        assertEquals("libs/app.jar", grouped.data["fromOriginPath"])
-        assertEquals("JAR_ENTRY", grouped.data["fromOriginKind"])
-        assertEquals("true", grouped.data["examplesTruncated"])
-        assertEquals(
-            20,
-            grouped.data
-                .getValue("examples")
-                .split(',')
-                .size,
-        )
-        assertEquals("app.Source1", grouped.classFqn)
+        assertEquals(23, findings.size)
+        val grouped = findings.filter { it.data["toOriginPath"] == "libs/lib.jar" }
+        assertEquals(sources.map { it.fqName }.sorted(), grouped.map { it.classFqn })
+        for (finding in grouped) {
+            assertEquals("libs/app.jar", finding.data["fromOriginPath"])
+            assertEquals("JAR_ENTRY", finding.data["fromOriginKind"])
+            assertEquals("lib.Target", finding.data["dependency"])
+            assertEquals(
+                "Forbidden origin dependency detected: 'app.jar' -> 'lib.jar' " +
+                    "(matched forbid.from='^app\\.jar$', forbid.to='^lib\\.jar$'). ${finding.classFqn} depends on lib.Target.",
+                finding.message,
+            )
+            assertEquals(RuleUtil.filePathOf(app), finding.filePath)
+        }
         val one = findings.single { it.data["toOriginPath"] == "lib.jar" }
-        assertEquals("app.Source1 -> fallback.Target", one.data["examples"])
-        assertEquals(null, one.data["examplesTruncated"])
+        assertEquals("app.Source1" to "fallback.Target", one.classFqn to one.data["dependency"])
+        assertEquals(9, one.data.size)
         assertEquals(findings, evaluator.evaluate(facts.copy(edges = edges.reversed()), definition, baseConfig))
+
+        val targets = (10..31).map { owner("lib/Target$it", lib) }
+        val wide =
+            facts.copy(
+                classes = listOf(sources.first()) + targets,
+                edges = targets.reversed().map { edge(sources.first(), it) },
+            )
+        val perTarget = evaluator.evaluate(wide, definition, baseConfig)
+        assertEquals(targets.map { "app.Source1" to it.fqName }, perTarget.map { it.classFqn to it.data["dependency"] })
         assertTrue(evaluator.evaluate(facts.copy(edges = emptyList()), definition, baseConfig).isEmpty())
         assertTrue(evaluator.evaluate(facts.copy(classes = emptyList()), definition, baseConfig).isEmpty())
 
@@ -333,6 +438,33 @@ class RuleContractTest {
             assertTrue(evaluator.evaluate(absoluteOrigin, directAbsolute, baseConfig).isEmpty())
         } finally {
             base.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `origin findings do not depend on where the project is checked out`() {
+        val definition = rule("origin", "allowOnlyRoot", mapOf("roots" to listOf("target/classes", "approved")))
+        val f =
+            facts(
+                listOf(
+                    "a.A" to location("build/classes/a/A.class"),
+                    "b.B" to location("build/libs/app.jar", OriginKind.JAR_ENTRY),
+                ),
+            )
+        val first = Files.createTempDirectory("shamash-origin-first")
+        val second = Files.createTempDirectory("shamash-origin-second")
+        try {
+            val findings = AllowOnlyRootRule().evaluate(f, definition, baseConfig, RuleExecutionContext(first))
+            assertEquals(findings, AllowOnlyRootRule().evaluate(f, definition, baseConfig, RuleExecutionContext(second)))
+            assertEquals(listOf("build/classes/a/A.class", "build/libs/app.jar"), findings.map { it.data["originPath"] })
+            assertEquals(setOf("target/classes,approved"), findings.map { it.data["roots"] }.toSet())
+            assertEquals(
+                "Class 'a.A' has bytecode origin outside allowed roots: build/classes/a/A.class",
+                findings.first().message,
+            )
+        } finally {
+            first.toFile().deleteRecursively()
+            second.toFile().deleteRecursively()
         }
     }
 

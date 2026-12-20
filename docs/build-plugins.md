@@ -19,7 +19,18 @@ repositories { mavenCentral() }
 ./gradlew check
 ```
 
-Run `shamashInit` once and commit `shamash/configs/asm.yml`. To compile and run just the architecture check, use `./gradlew shamashCheck`. If you manage repositories in `settings.gradle.kts`, put `mavenCentral()` there. If you customize plugin repositories, include `gradlePluginPortal()`.
+Run `shamashInit` once and commit `shamash/configs/asm.yml`. To compile and run just the architecture check, use `./gradlew shamashCheck`. If you manage repositories in `settings.gradle.kts`, put `mavenCentral()` there.
+
+The plugin is published to the Gradle Plugin Portal and to Maven Central. If your build resolves plugins from its own list of repositories, or Gradle cannot find the plugin, name both in `settings.gradle.kts`:
+
+```kotlin
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+```
 
 ## Maven
 
@@ -42,6 +53,26 @@ Add this plugin to `<build><plugins>` in the module’s `pom.xml`.
 ```
 
 Run `shamash:init` once and commit `shamash/configs/asm.yml`. To compile and run just the architecture check, use `./mvnw compile shamash:check`.
+
+## Accept existing violations
+
+On a codebase that already has violations, record them once. The check then fails only on new ones.
+
+```sh
+./gradlew shamashBaseline          # Gradle
+./mvnw compile shamash:baseline    # Maven
+```
+
+Commit `shamash/configs/asm.yml` and `.shamash/baseline/asm-baseline.json` together, and add `.shamash/out/` to `.gitignore`. Neither command is part of `check` or `verify`, and neither replaces an existing baseline unless you ask for it:
+
+```sh
+./gradlew shamashBaseline --replace                               # Gradle
+./mvnw compile shamash:baseline -Dshamash.replaceBaseline=true    # Maven
+```
+
+Replacing accepts everything the check reports at that moment, including violations added since the last baseline. Run the check first and read what you are about to accept.
+
+[Built-in rules](./rules.md) · [Policy file reference](./configuration.md)
 
 ## Choose a policy or a team registry
 

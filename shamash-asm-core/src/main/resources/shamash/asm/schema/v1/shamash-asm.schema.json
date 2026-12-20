@@ -110,7 +110,7 @@
         "scan": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["scope"],
+          "required": ["scope", "followSymlinks"],
           "properties": {
             "scope": { "$ref": "#/$defs/scanScope" },
 
@@ -192,7 +192,7 @@
         "hotspots": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled", "topN"],
+          "required": ["enabled", "topN", "includeExternal"],
           "properties": {
             "enabled": { "type": "boolean" },
             "topN": { "type": "integer", "minimum": 1, "maximum": 500 },

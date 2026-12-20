@@ -65,6 +65,8 @@
       <h3>Source-first experience</h3>
       <ul>
         <li>One Shamash tool window with Findings and Explore for Java/Kotlin source dependencies.</li>
+        <li>When an analysis is partial, failed or unavailable, Details shows the diagnostics and the next step.</li>
+        <li>Unresolved Kotlin member references mark the analysis as partial.</li>
         <li>Existing configurations, reports and baselines remain available to the standalone CLI.</li>
         <li>Retired plugin-only configuration, registry, export and automatic-fix actions.</li>
       </ul>

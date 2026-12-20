@@ -303,17 +303,18 @@ class ShamashAsmEngine
                     findingsOut.toList()
                 }
 
+            val candidates = normalizeAndSortFindings(afterExceptions)
             val baselinePath = resolveBaselinePath(projectBasePath, config.baseline.path)
-            val afterBaseline =
+            val findings =
                 try {
                     if (config.baseline.mode == BaselineMode.VERIFY) {
                         applyBaseline(
                             projectBasePath = projectBasePath,
-                            findings = afterExceptions,
+                            findings = candidates,
                             baselinePath = baselinePath,
                         )
                     } else {
-                        afterExceptions
+                        candidates
                     }
                 } catch (t: Throwable) {
                     errors +=
@@ -322,10 +323,8 @@ class ShamashAsmEngine
                             details = mapOf("path" to baselinePath.toString(), "mode" to config.baseline.mode.name),
                             t = t,
                         )
-                    afterExceptions
+                    candidates
                 }
-
-            val findings = normalizeAndSortFindings(afterBaseline)
 
             val analysisResult: AnalysisResult? =
                 if (!AsmAnalysisPipeline.shouldRun(config.analysis)) {
@@ -453,6 +452,7 @@ class ShamashAsmEngine
                             notFoundRuleInstances = notFoundRuleInstances,
                             failedRuleInstances = failedRuleInstances,
                         ),
+                    findingStats = EngineRunSummary.FindingStats(acceptedByBaseline = candidates.size - findings.size),
                 )
 
             val stabilizedErrors = stabilizeErrors(errors)

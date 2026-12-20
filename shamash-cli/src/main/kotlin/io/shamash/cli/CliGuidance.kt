@@ -14,6 +14,13 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 
 internal object CliGuidance {
+    private val unexpectedArgument = Regex("Too many arguments! Couldn't process argument (.+)!")
+
+    fun parserFailure(text: String): String {
+        val line = text.lineSequence().first()
+        return unexpectedArgument.matchEntire(line)?.let { "Unexpected argument: '${it.groupValues[1]}'" } ?: line
+    }
+
     fun command(
         args: List<String>,
         windows: Boolean = System.getProperty("os.name").startsWith("Windows"),
@@ -123,7 +130,9 @@ internal object GitHubScanFeedback {
                     val severities = FindingSeverity.entries
                     val tallies = severities.joinToString(", ") { "${it.name.lowercase()}: ${counts[it] ?: 0}" }
                     val scanned = if (result.truncated) "${result.classUnits}+ (limited)" else result.classUnits.toString()
-                    appendLine("Compiled classes: **$scanned**. Findings by severity: **$tallies**.")
+                    val accepted = engine.summary.findingStats.acceptedByBaseline
+                    val baseline = if (accepted > 0) " Accepted by the baseline: **$accepted**." else ""
+                    appendLine("Compiled classes: **$scanned**. Findings by severity: **$tallies**.$baseline")
                     if (findings.isNotEmpty()) {
                         appendLine()
                         // A failing error must stay visible even if earlier rules produced many lower-severity findings.

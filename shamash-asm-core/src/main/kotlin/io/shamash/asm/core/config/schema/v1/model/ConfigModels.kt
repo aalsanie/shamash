@@ -40,6 +40,7 @@ data class GlobSet(
 )
 
 enum class ScanScope {
+    @Deprecated("Reads the same classes as PROJECT_ONLY.", ReplaceWith("PROJECT_ONLY"))
     PROJECT_WITH_EXTERNAL_BUCKETS,
     PROJECT_ONLY,
     ALL_SOURCES,

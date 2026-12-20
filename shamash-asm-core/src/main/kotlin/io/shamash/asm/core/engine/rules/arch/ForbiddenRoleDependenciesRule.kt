@@ -15,13 +15,12 @@ import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.Rule
 import io.shamash.asm.core.engine.rules.RuleUtil
 import io.shamash.asm.core.facts.model.ClassFact
-import io.shamash.asm.core.facts.model.DependencyEdge
 import io.shamash.asm.core.facts.query.FactIndex
 import java.util.ArrayDeque
-import java.util.LinkedHashSet
 
 /**
- * Transitive restrictions follow paths through the role graph.
+ * Reports each dependency of a class on a class of a role that its own role must not use.
+ * With `direction: transitive` it also reports each dependency between roles that connects the two through other roles.
  * Role and package/path scope filters apply to the producing source class.
  */
 class ForbiddenRoleDependenciesRule : Rule {
@@ -36,159 +35,63 @@ class ForbiddenRoleDependenciesRule : Rule {
         if (params.forbiddenPairs.isEmpty()) return emptyList()
 
         val scope = RuleUtil.compileScope(rule.scope)
-
-        val classByFqn: Map<String, ClassFact> =
-            facts.classes.associateBy { it.fqName }
+        val classByFqn: Map<String, ClassFact> = facts.classes.associateBy { it.fqName }
 
         // Unclassified targets have no role and cannot participate in role restrictions.
-        val roleGraph =
-            RuleUtil.buildRoleGraph(
-                facts = facts,
-                includeExternal = false,
-                scope = scope,
-                rule = rule,
-            )
+        val dependencies = RuleUtil.roleDependencies(facts, rule, scope)
+        val roleGraph = if (params.direction == Direction.TRANSITIVE) RoleGraph(dependencies.keys) else null
 
         val findings = ArrayList<Finding>()
 
         for ((fromRole, toRole) in params.forbiddenPairs) {
-            if (!RuleUtil.roleAllowed(rule, scope, fromRole)) continue
-
             if (fromRole == toRole) continue
 
-            when (params.direction) {
-                Direction.DIRECT -> {
-                    if (toRole !in roleGraph.successors(fromRole)) continue
+            dependencies[fromRole to toRole]?.let { direct ->
+                findings +=
+                    RuleUtil.dependencyFindings(
+                        classes = classByFqn,
+                        rule = rule,
+                        violation = "Forbidden role dependency observed: '$fromRole' -> '$toRole'.",
+                        dependencies = direct,
+                        details = details(fromRole, toRole, Direction.DIRECT),
+                    )
+            }
 
-                    val examples =
-                        collectDirectExamples(
-                            facts = facts,
-                            classByFqn = classByFqn,
-                            scope = scope,
-                            rule = rule,
-                            fromRole = fromRole,
-                            toRole = toRole,
-                            limit = EXAMPLE_LIMIT,
-                        )
+            if (roleGraph == null) continue
 
-                    findings +=
-                        buildFinding(
-                            rule = rule,
-                            fromRole = fromRole,
-                            toRole = toRole,
-                            direction = Direction.DIRECT,
-                            examples = examples,
-                            path = null,
-                            classByFqn = classByFqn,
-                        )
-                }
+            for (link in roleGraph.linksBetween(fromRole, toRole)) {
+                // A dependency between roles has no single class; the first class that creates it locates the finding.
+                val anchorClass = classByFqn.getValue(dependencies.getValue(link.from to link.to).keys.first())
 
-                Direction.TRANSITIVE -> {
-                    val path =
-                        shortestPath(
-                            graph = roleGraph,
-                            start = fromRole,
-                            target = toRole,
-                        ) ?: continue
-
-                    if (path.size < 2) continue
-
-                    // Anchor transitive findings to the first edge so the source location is actionable.
-                    val firstHop = path[1]
-
-                    val examples =
-                        collectDirectExamples(
-                            facts = facts,
-                            classByFqn = classByFqn,
-                            scope = scope,
-                            rule = rule,
-                            fromRole = fromRole,
-                            toRole = firstHop,
-                            limit = EXAMPLE_LIMIT,
-                        )
-
-                    findings +=
-                        buildFinding(
-                            rule = rule,
-                            fromRole = fromRole,
-                            toRole = toRole,
-                            direction = Direction.TRANSITIVE,
-                            examples = examples,
-                            path = path,
-                            classByFqn = classByFqn,
-                        )
-                }
+                findings +=
+                    Finding(
+                        ruleId = RuleUtil.canonicalRuleId(rule),
+                        message =
+                            "Forbidden transitive role dependency observed: '$fromRole' -> '$toRole'. " +
+                                "'${link.from}' depends on '${link.to}' on the path ${link.path.joinToString(" -> ")}.",
+                        filePath = RuleUtil.filePathOf(anchorClass.location),
+                        severity = rule.severity,
+                        classFqn = anchorClass.fqName,
+                        memberName = null,
+                        data = details(fromRole, toRole, Direction.TRANSITIVE) + mapOf("from" to link.from, "to" to link.to),
+                    )
             }
         }
 
-        return findings.sortedWith(
-            compareBy<Finding>(
-                { it.data["fromRole"].orEmpty() },
-                { it.data["toRole"].orEmpty() },
-                { it.data["mode"].orEmpty() },
-            ),
-        )
+        return findings
     }
 
-    private fun buildFinding(
-        rule: RuleDef,
+    private fun details(
         fromRole: String,
         toRole: String,
         direction: Direction,
-        examples: List<Pair<String, String>>,
-        path: List<String>?,
-        classByFqn: Map<String, ClassFact>,
-    ): Finding {
-        val anchorClassFqn = examples.firstOrNull()?.first
-        val anchorClass = anchorClassFqn?.let(classByFqn::get)
-
-        val message =
-            when (direction) {
-                Direction.DIRECT -> {
-                    "Forbidden role dependency observed: '$fromRole' -> '$toRole'."
-                }
-
-                Direction.TRANSITIVE -> {
-                    "Forbidden transitive role dependency observed: '$fromRole' -> '$toRole'."
-                }
-            }
-
-        val data =
-            buildMap {
-                put("fromRole", fromRole)
-                put("toRole", toRole)
-
-                // Keep the exported "mode" key for compatibility with existing report consumers.
-                put("mode", direction.wire)
-
-                if (path != null && path.isNotEmpty()) {
-                    put("path", path.joinToString(" -> "))
-                }
-
-                if (examples.isNotEmpty()) {
-                    put(
-                        "examples",
-                        examples.joinToString(",") { (fromClass, toClass) ->
-                            "$fromClass->$toClass"
-                        },
-                    )
-
-                    if (examples.size >= EXAMPLE_LIMIT) {
-                        put("examplesTruncated", "true")
-                    }
-                }
-            }
-
-        return Finding(
-            ruleId = RuleUtil.canonicalRuleId(rule),
-            message = message,
-            filePath = anchorClass?.let { RuleUtil.filePathOf(it.location) } ?: "",
-            severity = rule.severity,
-            classFqn = anchorClass?.fqName,
-            memberName = null,
-            data = data,
+    ): Map<String, String> =
+        mapOf(
+            "fromRole" to fromRole,
+            "toRole" to toRole,
+            // Keep the exported "mode" key for compatibility with existing report consumers.
+            "mode" to direction.wire,
         )
-    }
 
     private fun readParams(rule: RuleDef): ReadParams? {
         val params =
@@ -241,99 +144,67 @@ class ForbiddenRoleDependenciesRule : Rule {
         )
     }
 
-    /** Returns the deterministic shortest path, including both endpoints, or null if unreachable. */
-    private fun shortestPath(
-        graph: RuleUtil.DirectedGraph,
-        start: String,
-        target: String,
-    ): List<String>? {
-        if (start == target) return listOf(start)
-        if (start !in graph.nodes || target !in graph.nodes) return null
+    private data class Link(
+        val from: String,
+        val to: String,
+        val path: List<String>,
+    )
 
-        val queue = ArrayDeque<String>()
-        val parent = HashMap<String, String?>(graph.nodes.size)
+    private class RoleGraph(
+        dependencies: Set<Pair<String, String>>,
+    ) {
+        private val links = dependencies.sortedWith(compareBy({ it.first }, { it.second }))
+        private val successors = links.groupBy({ it.first }, { it.second })
+        private val predecessors = links.groupBy({ it.second }, { it.first })
 
-        queue.add(start)
-        parent[start] = null
+        /**
+         * The dependencies between roles that lead from [start] to [end] through at least one other role,
+         * each with the shortest path that follows it.
+         */
+        fun linksBetween(
+            start: String,
+            end: String,
+        ): List<Link> {
+            val fromStart = reach(start, end, successors)
+            val toEnd = reach(end, start, predecessors)
 
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
+            return links
+                .filter { (from, to) -> from != end && to != start && (from != start || to != end) }
+                .filter { (from, to) -> from in fromStart && to in toEnd }
+                .map { (from, to) -> Link(from, to, trace(fromStart, from).asReversed() + trace(toEnd, to)) }
+        }
 
-            for (successor in graph.successors(current).sorted()) {
-                if (successor in parent) continue
+        /** Maps each role reached from [root] to the role it was reached from. [barrier] is reached but never passed. */
+        private fun reach(
+            root: String,
+            barrier: String,
+            edges: Map<String, List<String>>,
+        ): Map<String, String?> {
+            val reachedFrom = HashMap<String, String?>()
+            val queue = ArrayDeque<String>()
 
-                parent[successor] = current
+            reachedFrom[root] = null
+            queue.add(root)
 
-                if (successor == target) {
-                    return reconstructPath(
-                        parent = parent,
-                        target = target,
-                    )
+            while (queue.isNotEmpty()) {
+                val role = queue.removeFirst()
+                if (role == barrier) continue
+
+                for (next in edges[role].orEmpty()) {
+                    if (next in reachedFrom) continue
+
+                    reachedFrom[next] = role
+                    queue.add(next)
                 }
-
-                queue.add(successor)
-            }
-        }
-
-        return null
-    }
-
-    private fun reconstructPath(
-        parent: Map<String, String?>,
-        target: String,
-    ): List<String> {
-        val path = ArrayDeque<String>()
-        var current: String? = target
-
-        while (current != null) {
-            path.addFirst(current)
-            current = parent[current]
-        }
-
-        return path.toList()
-    }
-
-    private fun collectDirectExamples(
-        facts: FactIndex,
-        classByFqn: Map<String, ClassFact>,
-        scope: RuleUtil.CompiledScope,
-        rule: RuleDef,
-        fromRole: String,
-        toRole: String,
-        limit: Int,
-    ): List<Pair<String, String>> {
-        val examples = LinkedHashSet<Pair<String, String>>()
-
-        val edges =
-            facts.edges.sortedWith(
-                compareBy<DependencyEdge>(
-                    { it.from.fqName },
-                    { it.to.fqName },
-                    { it.kind.name },
-                    { it.detail ?: "" },
-                ),
-            )
-
-        for (edge in edges) {
-            val fromFqn = edge.from.fqName
-            val toFqn = edge.to.fqName
-
-            val actualFromRole = facts.classToRole[fromFqn] ?: continue
-            val actualToRole = facts.classToRole[toFqn] ?: continue
-
-            if (actualFromRole != fromRole || actualToRole != toRole) {
-                continue
             }
 
-            val fromClass = classByFqn[fromFqn] ?: continue
-            if (!RuleUtil.ownerAllowed(fromClass, rule, scope, facts.classToRole)) continue
-
-            if (examples.add(fromFqn to toFqn) && examples.size >= limit) {
-                break
-            }
+            return reachedFrom
         }
 
-        return examples.toList()
+        private fun trace(
+            reachedFrom: Map<String, String?>,
+            role: String,
+        ): List<String> = generateSequence(role) { reachedFrom[it] }.toList()
     }
 
     private data class ReadParams(
@@ -346,9 +217,5 @@ class ForbiddenRoleDependenciesRule : Rule {
     ) {
         DIRECT("direct"),
         TRANSITIVE("transitive"),
-    }
-
-    private companion object {
-        const val EXAMPLE_LIMIT = 10
     }
 }

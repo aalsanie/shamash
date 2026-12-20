@@ -1,61 +1,196 @@
+<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="140"></p>
+
+<p align="center">
+  <a href="https://github.com/aalsanie/shamash/releases"><img src="https://img.shields.io/github/v/release/aalsanie/shamash?label=release" alt="Release"></a>
+  <a href="https://github.com/aalsanie/shamash/actions/workflows/ci.yml"><img src="https://github.com/aalsanie/shamash/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" alt="License: AGPL-3.0-only"></a>
+</p>
+
 [English](../README.md) · [Español](./README.es.md) · [简体中文](./README.zh-CN.md) · [Português (Brasil)](./README.pt-BR.md) · [Русский](./README.ru.md)
 
 # Shamash
 
-Com o Shamash, você define e aplica regras de arquitetura em projetos Java ou Kotlin. É possível impedir que o domínio dependa do código de acesso ao banco de dados, detectar ciclos entre pacotes e verificar a mesma política na CLI, no Gradle, no Maven ou na CI.
+**Aplique regras de arquitetura em projetos Java e Kotlin. Crie uma linha de base do código existente e, em seguida, bloqueie novas violações.**
 
-## Início rápido
+O Shamash verifica as suas classes compiladas com base em regras que você mantém em um único arquivo YAML: quais camadas podem depender de quais, nenhum ciclo entre pacotes, limites de acoplamento e de API pública. Um único comando aceita as violações que a base de código já tem, e assim o build falha apenas com as novas. Ele é executado pela linha de comando, pelo Gradle, pelo Maven e pelo GitHub Actions, e não há testes de arquitetura para escrever.
 
-Instale a CLI pelo Homebrew no macOS ou Linux. Para Windows ou instalação por ZIP, consulte o [guia de instalação](./QUICK_START.pt-BR.md).
+## Primeira análise
+
+Instale a CLI com o Homebrew no macOS ou no Linux. Para Windows ou instalação por ZIP, consulte [Instalar a CLI](./QUICK_START.pt-BR.md).
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-Execute estes comandos na raiz do projeto. Com Maven, use `./mvnw compile` no lugar de `./gradlew classes`. Se o projeto já tiver uma política do Shamash, pule `shamash init`.
+Compile o projeto e analise-o a partir da raiz do projeto. Com Maven, compile com `./mvnw compile`.
 
 ```sh
 ./gradlew classes
+shamash scan
+```
+
+```text
+Shamash - discovery scan
+Report-only mode. No project files were changed.
+
+Shamash found 2 architecture issues
+
+ERROR   graph.noCycles
+        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
+        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+
+ERROR   graph.noCycles
+        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
+        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+
+4 classes scanned
+2 errors, 0 warnings, 0 info
+```
+
+O ciclo tem duas dependências, e cada uma é relatada na classe que a cria. Remover qualquer uma delas quebra o ciclo.
+
+Sem um arquivo de política, `scan` apenas relata o que encontra. Ele não grava nada no projeto e termina com o código `0`.
+
+## Aplicar as regras
+
+```sh
 shamash init
 shamash scan
 ```
 
-Com a política inicial, a verificação falha quando encontra um ciclo entre pacotes. Inclua `shamash/configs/asm.yml` no repositório para compartilhar a política com a equipe. Para explorar um projeto compilado antes de adotar regras, execute `shamash scan` antes de `shamash init`.
+`init` grava a política `shamash/configs/asm.yml` com uma regra: nenhum ciclo entre pacotes. Com uma política, `scan` termina com o código `4` quando uma ocorrência atinge o limite de falha. O limite é `ERROR`, a menos que você passe `--fail-on`.
 
-## Verificar um limite entre camadas
+## Adotar em código existente
 
-Suponha que `orders.domain.OrderPolicy` use `orders.storage.JdbcOrders`. Salve a [política de exemplo](./asm/domain-boundary.yml) como `domain-boundary.yml` na raiz do projeto. Ela atribui os papéis `domain` e `storage` pelo nome do pacote e proíbe que o domínio dependa do armazenamento.
+Uma base de código que cresceu por anos raramente passa no primeiro dia. Aceite as ocorrências que ela tem agora, e a verificação falhará apenas com as novas.
 
 ```sh
-shamash scan --config domain-boundary.yml
+shamash baseline create
 ```
 
-O Shamash identifica `orders.domain.OrderPolicy` como a classe que introduz a dependência e retorna o código `4`. Altere a dependência, recompile e repita a verificação.
+```text
+Analyzed 4 classes.
 
-## Executar as regras no projeto
+Existing architecture debt:
+  2 errors
+  0 warnings
+  0 info
 
-- Gradle. Aplique `io.github.aalsanie.shamash`, execute `./gradlew shamashInit` uma vez e use `./gradlew check`. [Configurar o Gradle](./build-plugins.md#gradle)
-- Maven. Adicione `io.github.aalsanie:shamash-maven-plugin`, execute `./mvnw shamash:init` uma vez e use `./mvnw verify`. [Configurar o Maven](./build-plugins.md#maven)
+Baseline created:
+  /work/orders/.shamash/baseline/asm-baseline.json
 
-No GitHub Actions, adicione esta etapa após configurar o Java e compilar o projeto. O resumo do job mostra como reproduzir uma falha.
+Config baseline mode: VERIFY
+Future scans will report only new violations relative to this baseline.
+Commit the config and baseline together.
+```
+
+| Caminho | Fazer commit? |
+| --- | --- |
+| `shamash/configs/asm.yml` | Sim. É a sua política. |
+| `.shamash/baseline/asm-baseline.json` | Sim. Lista as ocorrências aceitas. |
+| `.shamash/out/` | Não. Contém os relatórios da última análise. Adicione-o ao `.gitignore`. |
+
+Depois de corrigir violações aceitas, ou de adicionar uma regra e querer aceitar o que ela encontra hoje, grave a linha de base novamente com `shamash baseline create --force`.
+
+## Adicionar a sua própria regra
+
+Suponha que o domínio não deva depender do código de armazenamento. Em `shamash/configs/asm.yml`, substitua `roles: {}` pelas duas camadas:
+
+```yaml
+roles:
+  domain: { priority: 20, match: { packageContainsSegment: domain } }
+  storage: { priority: 10, match: { packageContainsSegment: storage } }
+```
+
+Depois, adicione a regra à lista `rules`:
+
+```yaml
+  - type: arch
+    name: forbiddenRoleDependencies
+    roles: null
+    enabled: true
+    severity: ERROR
+    params: { direction: direct, forbidden: { domain: [storage] } }
+```
+
+Execute `shamash scan` novamente:
+
+```text
+Shamash found 1 architecture issue
+
+ERROR   arch.forbiddenRoleDependencies
+        Forbidden role dependency observed: 'domain' -> 'storage'. orders.domain.OrderPolicy depends on orders.storage.JdbcOrders.
+        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+
+4 classes scanned
+1 errors, 0 warnings, 0 info
+2 findings accepted by the baseline
+```
+
+O ciclo que está na linha de base continua aceito. A nova ocorrência faz a verificação falhar até que você remova a dependência ou a aceite na linha de base.
+
+[Todas as regras integradas](./rules.md) · [Referência do arquivo de política](./configuration.md)
+
+## Executar em cada build
+
+**Gradle.** Adicione o plugin a um módulo JVM.
+
+```kotlin
+plugins {
+    id("io.github.aalsanie.shamash") version "1.0.0"
+}
+```
+
+```sh
+./gradlew shamashInit       # uma vez: grava shamash/configs/asm.yml
+./gradlew shamashBaseline   # opcional: aceita as ocorrências que você tem agora
+./gradlew check             # executa a verificação de arquitetura com as suas outras verificações
+```
+
+**Maven.** Adicione o plugin a `<build><plugins>` do módulo.
+
+```xml
+<plugin>
+  <groupId>io.github.aalsanie</groupId>
+  <artifactId>shamash-maven-plugin</artifactId>
+  <version>1.0.0</version>
+  <executions>
+    <execution><goals><goal>check</goal></goals></execution>
+  </executions>
+</plugin>
+```
+
+```sh
+./mvnw shamash:init               # uma vez: grava shamash/configs/asm.yml
+./mvnw compile shamash:baseline   # opcional: aceita as ocorrências que você tem agora
+./mvnw verify                     # executa a verificação de arquitetura
+```
+
+**GitHub Actions.** Adicione esta etapa depois da etapa que compila o projeto. O resumo do job mostra as ocorrências e o comando para reproduzi-las.
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
-  with:
-    config: shamash/configs/asm.yml
 ```
 
-## O que verificar
+[Configuração dos plugins de build](./build-plugins.md) · [Referência da CLI e da GitHub Action](./cli.md)
 
-- Atribua papéis por pacote, nome de classe ou anotação. Limite dependências diretas ou transitivas, acoplamento, API pública e uso de JARs. [Exemplos de regras](./asm/schema/v1/examples/)
-- Para adotar uma regra em um projeto existente, revise as ocorrências e aceite as conhecidas com `shamash baseline create`. Versione a linha de base junto com a política para identificar novas violações.
-- Compartilhe regras próprias em um registro da equipe e selecione-o com `--registry`. [Criar uma regra](./REGISTRY_GUIDE.pt-BR.md)
-- Exporte HTML, SARIF, JSON ou XML. Com a política inicial, execute `shamash scan --export-facts` e consulte os dados com `shamash facts --path .shamash/out/asm/facts.jsonl.gz`. Em Java ou Kotlin, use `shamash-asm-core` para executar regras e consultar resultados. [Relatórios de exemplo](./reports_samples/reports/asm/) · [Usar a API em Java](./asm/README.md#use-the-jvm-api)
+## Ir além
 
-## Explorar dependências no IntelliJ IDEA
+| Para | Leia |
+| --- | --- |
+| Escolher entre as 18 regras integradas: camadas, pacotes, ciclos, acoplamento, API pública, origem dos JARs | [Regras](./rules.md) |
+| Definir papéis, exceções e relatórios no arquivo de política | [Arquivo de política](./configuration.md) |
+| Consultar um comando, uma opção ou um código de saída | [CLI](./cli.md) |
+| Escrever uma regra em Java ou Kotlin e compartilhá-la entre repositórios | [Regras personalizadas](./REGISTRY_GUIDE.pt-BR.md) |
+| Executar verificações a partir do seu próprio código JVM com `shamash-asm-core` | [API para JVM](./asm/README.md#use-the-jvm-api) |
+| Ver ocorrências em um projeto que viola as regras de propósito | [Projeto de exemplo](./asm/pit-violation/README.md) · [Relatórios de exemplo](./reports_samples/reports/asm/) |
 
-Para explorar as dependências no código-fonte antes de compilar, instale o Shamash em **Settings → Plugins**. Em um projeto JVM importado, abra **Tools → Shamash** e selecione **Analyze project**. **Explore** mostra as dependências entre pacotes. Para investigar um ciclo em **Findings**, selecione uma referência e clique em **Open source**. [Plugin do IntelliJ](https://plugins.jetbrains.com/plugin/29504-shamash).
+## Plugin do IntelliJ IDEA
+
+O plugin explora as dependências no código-fonte antes da compilação. Instale o Shamash em **Settings → Plugins**, abra **Tools → Shamash** em um projeto JVM importado e selecione **Analyze project**. **Explore** mostra as dependências entre pacotes. Em **Findings**, selecione um ciclo, escolha uma referência e clique em **Open source**. [Plugin do IntelliJ](https://plugins.jetbrains.com/plugin/29504-shamash) · [Como usar o plugin V1](./intellij-migration.md)
 
 ---
 
-[AGPL-3.0-only](../LICENSE) · [Código-fonte do plugin do IntelliJ (Apache-2.0)](../shamash-intellij-plugin/LICENSE) · [Avisos de terceiros](../THIRD_PARTY_NOTICES.md) · [Histórico de mudanças](../CHANGELOG.md)
+O núcleo, a CLI e os plugins de build usam AGPL-3.0-only. O código-fonte do plugin do IntelliJ usa Apache-2.0 e inclui as bibliotecas do núcleo sob AGPL. [Licenças](../LICENSE) · [Licença do plugin](../shamash-intellij-plugin/LICENSE) · [Avisos de terceiros](../THIRD_PARTY_NOTICES.md).
+
+[Histórico de mudanças](../CHANGELOG.md) · [Como contribuir](../CONTRIBUTING.md) · [Segurança](../SECURITY.md)

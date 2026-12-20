@@ -155,9 +155,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - run: ./gradlew --stacktrace :shamash-intellij-plugin:verifyPlugin
 
+  build-windows-cli:
+    name: Build Windows CLI package
+    needs: [verify, plugin-verifier]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Package the CLI with its bundled runtime
+        run: .\gradlew.bat --stacktrace :shamash-cli:windowsDistZip
+      - name: Smoke the package without an installed JDK
+        run: python scripts/cli-smoke-test.py "shamash-cli/build/windows/*.zip"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-cli
+          path: shamash-cli/build/windows/*.zip
+          if-no-files-found: error
+
   build-assets:
     name: Build signed release assets
-    needs: [verify, plugin-verifier]
+    needs: [verify, plugin-verifier, build-windows-cli]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,6 +202,10 @@ jobs:
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
           JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
         run: ./gradlew --stacktrace :shamash-intellij-plugin:signPlugin :shamash-intellij-plugin:verifyPluginSignature
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: windows-cli
+          path: windows-cli
       - name: Prepare exact release assets
         shell: bash
         run: |
@@ -187,6 +215,9 @@ jobs:
           CLI_ZIP="shamash-cli/build/distributions/shamash-${VERSION}.zip"
           test -s "$CLI_ZIP" || { echo "::error::Build :shamash-cli:distZip for $VERSION before assembling release assets"; exit 1; }
           cp "$CLI_ZIP" "release-assets/shamash-cli-${VERSION}.zip"
+          WINDOWS_ZIP="windows-cli/shamash-cli-${VERSION}-windows-x64.zip"
+          test -s "$WINDOWS_ZIP" || { echo "::error::The windows-cli artifact has no package for $VERSION"; exit 1; }
+          cp "$WINDOWS_ZIP" release-assets/
           SIGNED="shamash-intellij-plugin/build/distributions/shamash-intellij-plugin-${VERSION}-signed.zip"
           test -s "$SIGNED" || { echo "::error::Run :shamash-intellij-plugin:signPlugin for $VERSION before assembling release assets"; exit 1; }
           cp "$SIGNED" "release-assets/shamash-intellij-plugin-${VERSION}.zip"

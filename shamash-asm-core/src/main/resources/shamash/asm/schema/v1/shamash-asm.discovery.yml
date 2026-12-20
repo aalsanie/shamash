@@ -4,7 +4,7 @@ project:
     roots: ["."]
     outputsGlobs:
       include: ["**/build/classes/**", "**/build/tmp/kotlin-classes/**", "**/target/classes/**", "**/out/production/**", "**/bin/**", "**/build/intermediates/javac/**"]
-      exclude: ["**/build/classes/**/test/**", "**/build/tmp/kotlin-classes/**/test/**", "**/target/test-classes/**", "**/out/test/**", "**/build/**/generated/**", "**/target/generated-sources/**"]
+      exclude: ["**/build/classes/*/test/**", "**/build/tmp/kotlin-classes/test/**", "**/target/test-classes/**", "**/out/test/**", "**/build/**/generated/**", "**/target/generated-sources/**"]
     jarGlobs:
       include: []
       exclude: ["**/*-sources.jar", "**/*-javadoc.jar", "**/.gradle/**", "**/.m2/**", "**/node_modules/**"]

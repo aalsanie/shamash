@@ -23,6 +23,7 @@ data class EngineRunSummary(
     val finishedAtEpochMillis: Long,
     val factsStats: FactsStats = FactsStats(),
     val ruleStats: RuleStats = RuleStats(),
+    val findingStats: FindingStats = FindingStats(),
 ) {
     val durationMillis: Long get() = max(0L, finishedAtEpochMillis - startedAtEpochMillis)
 
@@ -43,6 +44,11 @@ data class EngineRunSummary(
         val skippedRuleInstances: Int = 0,
         val notFoundRuleInstances: Int = 0,
         val failedRuleInstances: Int = 0,
+    )
+
+    data class FindingStats(
+        // Accepted findings are absent from the result and the reports.
+        val acceptedByBaseline: Int = 0,
     )
 }
 

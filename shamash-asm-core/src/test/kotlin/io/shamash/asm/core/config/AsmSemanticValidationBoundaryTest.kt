@@ -22,6 +22,7 @@ import io.shamash.asm.core.config.schema.v1.model.OverallWeights
 import io.shamash.asm.core.config.schema.v1.model.RoleDef
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
 import io.shamash.asm.core.config.schema.v1.model.RuleScope
+import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import io.shamash.asm.core.config.schema.v1.model.ScoreThresholds
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
@@ -38,6 +39,29 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AsmSemanticValidationBoundaryTest {
+    @Test
+    fun `deprecated scan scope stays valid and is reported as a warning`() {
+        val base = validConfig()
+        assertTrue(ConfigSemanticValidatorV1.validateSemantic(base).isEmpty())
+        for (scope in listOf(ScanScope.PROJECT_ONLY, ScanScope.ALL_SOURCES)) {
+            val current = base.copy(project = base.project.copy(scan = base.project.scan.copy(scope = scope)))
+            assertTrue(ConfigSemanticValidatorV1.validateSemantic(current).isEmpty(), scope.name)
+        }
+
+        @Suppress("DEPRECATION")
+        val deprecated = base.project.scan.copy(scope = ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS)
+        val issue = ConfigSemanticValidatorV1.validateSemantic(base.copy(project = base.project.copy(scan = deprecated))).single()
+
+        assertEquals(ValidationSeverity.WARNING, issue.severity)
+        assertEquals("project.scan.scope", issue.path)
+        assertTrue(issue.message.contains("deprecated and reads the same classes as PROJECT_ONLY"), issue.message)
+
+        val yaml = discoveryYaml().replace("scope: PROJECT_ONLY", "scope: PROJECT_WITH_EXTERNAL_BUCKETS")
+        val loaded = ConfigValidation.loadAndValidateV1(yaml.reader())
+        assertTrue(loaded.ok, loaded.errors.toString())
+        assertEquals(listOf("project.scan.scope"), loaded.errors.map { it.path })
+    }
+
     @Test
     fun `typed configuration reports invalid project scope role and exception paths`() {
         val base = validConfig()

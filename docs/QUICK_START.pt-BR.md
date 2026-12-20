@@ -2,6 +2,14 @@
 
 # Instalar a CLI do Shamash
 
+| Seu sistema | Instalação | Java |
+| --- | --- | --- |
+| macOS ou Linux | [Homebrew](#macos-ou-linux-com-homebrew) | Fornecido pelo Homebrew |
+| Windows | [ZIP com runtime próprio](#windows) | Não é necessário |
+| Qualquer sistema | [ZIP que requer Java](#qualquer-sistema-com-java) | Java 17 ou posterior |
+
+Usa Gradle ou Maven no build? Você pode dispensar a CLI: os [plugins de build](./build-plugins.md) executam a mesma verificação no seu build.
+
 ## macOS ou Linux com Homebrew
 
 ```sh
@@ -9,14 +17,37 @@ brew install aalsanie/tap/shamash
 shamash version
 ```
 
-O Homebrew instala o Java. Para atualizar o Shamash, execute `brew update` e `brew upgrade shamash`.
+O Homebrew fornece o Java. Para atualizar depois, execute `brew update` e `brew upgrade shamash`.
 
-## Windows ou instalação manual
+## Windows
 
-1. Instale o Java 17 ou posterior. Baixe o ZIP da CLI na [página de versões do Shamash](https://github.com/aalsanie/shamash/releases). Para a versão 1.0.0, escolha `shamash-cli-1.0.0.zip`.
-2. Extraia o ZIP e adicione o diretório `bin` à variável `PATH` do seu usuário.
-3. Abra um novo terminal e execute `shamash version`. Para a versão 1.0.0, a saída é `shamash-cli 1.0.0`.
+1. Baixe `shamash-cli-1.0.0-windows-x64.zip` na [página de versões do Shamash](https://github.com/aalsanie/shamash/releases).
+2. Extraia-o em uma pasta própria, por exemplo `C:\Tools\shamash`.
+3. Adicione essa pasta ao `PATH` do seu usuário.
+4. Abra um novo terminal e execute `shamash version`. Para a versão 1.0.0, a saída é `shamash-cli 1.0.0`.
 
-Para verificar o download, compare o SHA-256 do ZIP com a entrada correspondente em `SHA256SUMS.txt` da mesma versão.
+O pacote é para Windows de 64 bits e contém o runtime Java de que precisa. Ele executa as regras integradas; para carregar [as suas próprias regras](./REGISTRY_GUIDE.pt-BR.md), use o ZIP que requer Java ou um plugin de build.
 
-No PowerShell, na raiz do projeto, compile com `.\gradlew.bat classes` ou `.\mvnw.cmd compile` e execute `shamash scan`. Com o plugin do Gradle ou do Maven, a verificação faz parte do build. [Início rápido](./README.pt-BR.md#início-rápido) · [Gradle e Maven](./build-plugins.md).
+## Qualquer sistema com Java
+
+1. Instale o Java 17 ou posterior.
+2. Baixe `shamash-cli-1.0.0.zip` na [página de versões do Shamash](https://github.com/aalsanie/shamash/releases).
+3. Extraia-o e adicione o diretório `bin` dele ao `PATH` do seu usuário.
+4. Abra um novo terminal e execute `shamash version`.
+
+## Verificar o download
+
+Compare o SHA-256 do ZIP com a entrada correspondente no `SHA256SUMS.txt` da mesma versão.
+
+## Primeira análise
+
+Na raiz do projeto, compile-o e faça a análise:
+
+```sh
+./gradlew classes    # Maven: ./mvnw compile
+shamash scan
+```
+
+No PowerShell, compile com `.\gradlew.bat classes` ou `.\mvnw.cmd compile`.
+
+Sem um arquivo de política, a análise apenas relata o que encontra. A seguir: [aplicar as regras e criar uma linha de base do código existente](./README.pt-BR.md#aplicar-as-regras) · [todos os comandos](./cli.md).

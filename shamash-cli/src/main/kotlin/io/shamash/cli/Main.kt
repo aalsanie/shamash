@@ -95,6 +95,12 @@ internal fun executeCli(
     var failure: String? = null
     val requested = args.first()
     val helpCommand = CliGuidance.command(listOfNotNull(commands[requested]?.name, "--help"))
+    if (!requested.startsWith("-") && requested !in commands) {
+        Console.errln("Unknown command: '$requested'")
+        Console.errln("Commands: ${commands.keys.joinToString()}")
+        Console.errln("List the available commands and options with $helpCommand")
+        return ExitCode.CONFIG_ERROR.code
+    }
     val code =
         try {
             val parsed = parser.parse(args)
@@ -104,7 +110,7 @@ internal fun executeCli(
                 Console.println(notice.text)
                 return ExitCode.OK.code
             }
-            failure = notice.text.lineSequence().first()
+            failure = CliGuidance.parserFailure(notice.text)
             Console.errln(failure)
             Console.errln("List the available commands and options with $helpCommand")
             ExitCode.CONFIG_ERROR.code
@@ -453,7 +459,13 @@ private class ScanCommand(
     private val maxJarBytesOverride: Int? by option(ArgType.Int, fullName = "max-jar-bytes", description = "Max jar bytes (>0)")
     private val maxClassBytesOverride: Int? by option(ArgType.Int, fullName = "max-class-bytes", description = "Max class bytes (>0)")
     private val registryId: String? by option(ArgType.String, fullName = "registry", description = "Advanced rule registry id")
-    private val includeFacts by option(ArgType.Boolean, fullName = "include-facts", description = "Keep FactIndex in memory").default(false)
+
+    @Suppress("unused")
+    private val includeFacts by option(
+        ArgType.Boolean,
+        fullName = "include-facts",
+        description = "Deprecated: has no effect",
+    ).default(false)
     private val exportFacts by option(ArgType.Boolean, fullName = "export-facts", description = "Force facts export").default(false)
     private val factsFormatRaw: String? by option(ArgType.String, fullName = "facts-format", description = "JSON|JSONL_GZ")
     private val failOnRaw by option(ArgType.String, fullName = "fail-on", description = "NONE|INFO|WARNING|ERROR").default("ERROR")
@@ -478,6 +490,12 @@ private class ScanCommand(
         val failOn = FailOn.parse(failOnRaw)
         threshold = failOn.name
         val scope = parseScanScopeOrNull(scopeRaw)
+
+        @Suppress("DEPRECATION")
+        val deprecatedScope = scope == ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS
+        if (deprecatedScope) {
+            Console.errln("--scope PROJECT_WITH_EXTERNAL_BUCKETS is deprecated and reads the same classes as PROJECT_ONLY.")
+        }
         val follow = parseBoolOrNull(followSymlinksRaw, "--follow-symlinks")
 
         fun positive(
@@ -512,7 +530,6 @@ private class ScanCommand(
                     projectBasePath = projectRoot,
                     projectName = projectRoot.fileName?.toString() ?: "project",
                     configPath = projectConfig,
-                    includeFactsInResult = includeFacts,
                     exportFacts = exportFacts,
                     factsFormatOverride = factsFormat,
                 ),
@@ -567,6 +584,7 @@ private class ScanCommand(
 
         val findings = engine.findings
         val counts = findings.groupingBy { it.severity }.eachCount()
+        val accepted = engine.summary.findingStats.acceptedByBaseline
         if (discoveryMode) {
             Console.println("Shamash - discovery scan")
             Console.println("Report-only mode. No project files were changed.")
@@ -574,10 +592,12 @@ private class ScanCommand(
         }
         if (findings.isEmpty()) {
             val message =
-                if (res.isSuccess) {
-                    "No findings from the rules evaluated against the scanned classes."
-                } else {
+                if (!res.isSuccess) {
                     "No findings in the incomplete analysis."
+                } else if (accepted > 0) {
+                    "No new findings from the rules evaluated against the scanned classes."
+                } else {
+                    "No findings from the rules evaluated against the scanned classes."
                 }
             Console.println(message)
         } else {
@@ -602,6 +622,9 @@ private class ScanCommand(
             "${counts[FindingSeverity.ERROR] ?: 0} errors, " +
                 "${counts[FindingSeverity.WARNING] ?: 0} warnings, ${counts[FindingSeverity.INFO] ?: 0} info",
         )
+        if (accepted > 0) {
+            Console.println("$accepted finding${if (accepted == 1) "" else "s"} accepted by the baseline")
+        }
 
         if (discoveryMode) {
             Console.println()
@@ -711,6 +734,10 @@ private class BaselineCommand(
                 BaselineConfigEditPlan.prepare(configPath, cfg.baseline.mode)
             } catch (t: Throwable) {
                 Console.errln(t.message ?: "Unable to prepare baseline configuration update")
+                Console.errln(
+                    "Set baseline.mode to VERIFY in $configPath, then retry: " +
+                        CliGuidance.projectCommand("baseline create", projectRoot, configPath, registryId),
+                )
                 return ExitCode.CONFIG_ERROR
             }
         val baselinePath = resolveBaselinePath(projectRoot, cfg.baseline.path)
@@ -845,6 +872,7 @@ private fun parseFactsFormatOrNull(
     }
 }
 
+@Suppress("DEPRECATION")
 private fun parseScanScopeOrNull(raw: String?): ScanScope? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() }?.uppercase() ?: return null
     return when (value) {
@@ -855,7 +883,7 @@ private fun parseScanScopeOrNull(raw: String?): ScanScope? {
         "PROJECT_WITH_EXTERNAL_BUCKETS" -> ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS
 
         else -> throw IllegalArgumentException(
-            "Unknown --scope: '$value' (expected: PROJECT_ONLY|ALL_SOURCES|PROJECT_WITH_EXTERNAL_BUCKETS)",
+            "Unknown --scope: '$value' (expected: PROJECT_ONLY|ALL_SOURCES)",
         )
     }
 }

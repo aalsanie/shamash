@@ -61,7 +61,6 @@ class MaxEdgeCountRule : Rule {
                     buildMap {
                         put("max", max.toString())
                         put("count", count.toString())
-                        put("nodes", g.nodes.size.toString())
                         put("granularity", granularity.name.lowercase())
                         put("includeExternal", includeExternal.toString())
                     },

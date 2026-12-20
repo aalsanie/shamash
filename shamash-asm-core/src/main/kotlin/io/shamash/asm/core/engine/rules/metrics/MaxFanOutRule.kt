@@ -38,47 +38,19 @@ class MaxFanOutRule : Rule {
                 rule = rule,
             )
 
-        val fanOut = RuleUtil.fanOut(g)
-        val violators =
-            fanOut
-                .filter { (_, v) -> v > params.max }
-                .toList()
-                .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-
-        if (violators.isEmpty()) return emptyList()
-
-        val top = violators.take(params.top)
-        val examples = top.joinToString(",") { (n, v) -> "$n:$v" }
-
-        val anchor =
-            facts.classes
-                .asSequence()
-                .sortedBy { it.fqName }
-                .firstOrNull { c ->
-                    RuleUtil.ownerAllowed(c, rule, scope, facts.classToRole)
-                }
-
-        return listOf(
-            Finding(
-                ruleId = RuleUtil.canonicalRuleId(rule),
-                message =
-                    "Fan-out violations detected: ${violators.size} " +
-                        "node(s) exceed max (${params.max}) at granularity '" +
-                        "${params.granularity.name.lowercase()}'.",
-                filePath = anchor?.let { RuleUtil.filePathOf(it.location) } ?: "",
-                severity = rule.severity,
-                classFqn = anchor?.fqName,
-                memberName = null,
-                data =
-                    buildMap {
-                        put("max", params.max.toString())
-                        put("violators", violators.size.toString())
-                        put("granularity", params.granularity.name.lowercase())
-                        put("includeExternal", params.includeExternal.toString())
-                        put("examples", examples)
-                        if (violators.size > params.top) put("examplesTruncated", "true")
-                    },
-            ),
+        return RuleUtil.nodeLimitFindings(
+            facts = facts,
+            rule = rule,
+            scope = scope,
+            granularity = params.granularity,
+            metric = "Fan-out",
+            counts = RuleUtil.fanOut(g),
+            max = params.max,
+            details =
+                mapOf(
+                    "granularity" to params.granularity.name.lowercase(),
+                    "includeExternal" to params.includeExternal.toString(),
+                ),
         )
     }
 
@@ -86,7 +58,6 @@ class MaxFanOutRule : Rule {
         val max: Int,
         val granularity: Granularity,
         val includeExternal: Boolean,
-        val top: Int,
     )
 
     private fun readParams(rule: RuleDef): ReadParams? {
@@ -102,13 +73,11 @@ class MaxFanOutRule : Rule {
 
         val granularity = parseGranularity(runCatching { p.optionalString("granularity") }.getOrNull())
         val includeExternal = runCatching { p.optionalBoolean("includeExternal") }.getOrNull() ?: false
-        val top = runCatching { p.optionalInt("top") }.getOrNull()?.coerceAtLeast(0) ?: 10
 
         return ReadParams(
             max = max,
             granularity = granularity,
             includeExternal = includeExternal,
-            top = top,
         )
     }
 

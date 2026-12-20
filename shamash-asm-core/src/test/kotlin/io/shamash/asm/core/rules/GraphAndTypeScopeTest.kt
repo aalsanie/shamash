@@ -13,6 +13,7 @@ import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.SchemaResources
 import io.shamash.asm.core.config.schema.v1.model.Granularity
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
+import io.shamash.asm.core.config.schema.v1.model.RuleScope
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.config.validation.v1.specs.ApiMaxPublicTypesSpec
 import io.shamash.asm.core.engine.rules.api.MaxPublicTypesRule
@@ -191,30 +192,114 @@ class GraphAndTypeScopeTest {
         val cfg = config()
         for (evaluator in listOf(MaxFanInRule(), MaxFanOutRule())) {
             val base = rule("metrics", evaluator.id.substringAfter('.'), mapOf("max" to 0))
-            val defaults = evaluator.evaluate(facts, base, cfg).single()
-            assertEquals("package", defaults.data["granularity"])
-            assertEquals("2", defaults.data["violators"])
-            assertEquals("false", defaults.data["includeExternal"])
+            val metric = if (evaluator is MaxFanOutRule) "Fan-out" else "Fan-in"
+            val defaults = evaluator.evaluate(facts, base, cfg)
+            assertEquals(
+                listOf("$metric (1) exceeds max (0) for package 'a'.", "$metric (1) exceeds max (0) for package 'b'."),
+                defaults.map { it.message },
+            )
+            assertEquals(listOf("a.A", "b.B"), defaults.map { it.classFqn })
+            assertEquals(listOf("classes/a/A.class", "classes/b/B.class"), defaults.map { it.filePath })
+            for (finding in defaults) {
+                assertEquals(
+                    mapOf("granularity" to "package", "includeExternal" to "false", "count" to "1", "max" to "0"),
+                    finding.data - "node",
+                )
+            }
             for (value in listOf("package", "", "unknown", 5, null)) {
                 val definition = base.copy(params = base.params + ("granularity" to value))
-                assertEquals(defaults, evaluator.evaluate(facts, definition, cfg).single())
+                assertEquals(defaults, evaluator.evaluate(facts, definition, cfg))
             }
-            val module = base.copy(params = base.params + ("granularity" to " MODULE "))
-            assertEquals("module", evaluator.evaluate(facts, module, cfg).single().data["granularity"])
-            val bounded =
-                base.copy(params = mapOf("max" to 0, "granularity" to "class", "includeExternal" to true, "top" to 1))
-            val finding = evaluator.evaluate(facts, bounded, cfg).single()
-            assertEquals("true", finding.data["examplesTruncated"])
-            assertEquals("true", finding.data["includeExternal"])
-            val expected = if (evaluator is MaxFanOutRule) "a.A:3" else "a.A:2"
-            assertEquals(expected, finding.data["examples"])
-            val zero = bounded.copy(params = bounded.params + ("top" to -1))
-            assertEquals("", evaluator.evaluate(facts, zero, cfg).single().data["examples"])
+            val module = evaluator.evaluate(facts, base.copy(params = base.params + ("granularity" to " MODULE ")), cfg)
+            assertEquals(listOf("module" to "a", "module" to "b"), module.map { it.data["granularity"] to it.data["node"] })
+            assertEquals("$metric (1) exceeds max (0) for module 'a'.", module.first().message)
+            val perClass = base.copy(params = mapOf("max" to 0, "granularity" to "class", "includeExternal" to true))
+            val findings = evaluator.evaluate(facts, perClass, cfg)
+            assertTrue(findings.all { it.data["includeExternal"] == "true" && it.data["granularity"] == "class" })
+            if (evaluator is MaxFanOutRule) {
+                assertEquals(listOf("a.A" to "3", "a.C" to "1", "b.B" to "1"), findings.map { it.data["node"] to it.data["count"] })
+                assertEquals(listOf("a.A", "a.C", "b.B"), findings.map { it.classFqn })
+                assertEquals("Fan-out (3) exceeds max (0) for class 'a.A'.", findings.first().message)
+            } else {
+                assertEquals(
+                    listOf("a.A" to "2", "__external__:outside" to "1", "a.C" to "1", "b.B" to "1"),
+                    findings.map { it.data["node"] to it.data["count"] },
+                )
+                assertEquals(listOf("a.A", "a.A", "a.C", "b.B"), findings.map { it.classFqn })
+                assertEquals("Fan-in (1) exceeds max (0) for package 'outside' outside the scanned classes.", findings[1].message)
+            }
             assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 10)), cfg).isEmpty())
             for (bad in listOf(emptyMap(), mapOf("max" to -1), mapOf("max" to "bad"))) {
                 assertTrue(evaluator.evaluate(facts, base.copy(params = bad), cfg).isEmpty())
             }
         }
+    }
+
+    @Test
+    fun couplingFindingsAreAttachedToAClassOfTheirOwnPackage() {
+        val facts =
+            graph(listOf("app.web.Zeta" to "app.core.Service", "app.web.Alpha" to "app.core.Service", "Main" to "app.web.Alpha"))
+                .let { it.copy(classes = it.classes + clazz("app.core.Service")) }
+        val cfg = config()
+        val fanOut = rule("metrics", "maxFanOut", mapOf("max" to 0))
+        val fanIn = rule("metrics", "maxFanIn", mapOf("max" to 0))
+
+        val outgoing = MaxFanOutRule().evaluate(facts, fanOut, cfg)
+        assertEquals(listOf("" to "Main", "app.web" to "app.web.Alpha"), outgoing.map { it.data["node"] to it.classFqn })
+        assertEquals("Fan-out (1) exceeds max (0) for package '<default>'.", outgoing.first().message)
+        assertEquals("classes/app/web/Alpha.class", outgoing.last().filePath)
+        val incoming = MaxFanInRule().evaluate(facts, fanIn, cfg)
+        assertEquals(
+            listOf("app.core" to "app.core.Service", "app.web" to "app.web.Alpha"),
+            incoming.map { it.data["node"] to it.classFqn },
+        )
+
+        val onlyZeta = RuleScope(null, null, null, null, listOf("**/Zeta.class"), null)
+        assertTrue(MaxFanOutRule().evaluate(facts, fanOut.copy(scope = onlyZeta), cfg).isEmpty())
+        val external = mapOf("max" to 0, "includeExternal" to true)
+        val scopedOut = MaxFanOutRule().evaluate(facts, fanOut.copy(scope = onlyZeta, params = external), cfg).single()
+        assertEquals("app.web" to "app.web.Zeta", scopedOut.data["node"] to scopedOut.classFqn)
+        val scopedIn = MaxFanInRule().evaluate(facts, fanIn.copy(scope = onlyZeta, params = external), cfg).single()
+        assertEquals("__external__:app.core" to "app.web.Zeta", scopedIn.data["node"] to scopedIn.classFqn)
+        assertEquals("Fan-in (1) exceeds max (0) for package 'app.core' outside the scanned classes.", scopedIn.message)
+    }
+
+    @Test
+    fun fanInOfUnscannedCodeIsAttachedToTheFirstClassThatUsesIt() {
+        val facts =
+            graph(
+                listOf(
+                    "com.acme.shop.orders.Order" to "Legacy",
+                    "com.acme.shop.billing.Invoice" to "Legacy",
+                    "com.acme.shop.orders.Order" to "org.lib.util.Strings",
+                    "com.acme.shop.billing.Invoice" to "org.lib.text.Words",
+                ),
+            )
+        val cfg = config()
+        val perPackage = rule("metrics", "maxFanIn", mapOf("max" to 1, "includeExternal" to true))
+
+        val finding = MaxFanInRule().evaluate(facts, perPackage, cfg).single()
+        assertEquals("__external__", finding.data["node"])
+        assertEquals("2", finding.data["count"])
+        assertEquals("com.acme.shop.billing.Invoice", finding.classFqn)
+        assertEquals("Fan-in (2) exceeds max (1) for package '<default>' outside the scanned classes.", finding.message)
+
+        val perModule = perPackage.copy(params = perPackage.params + ("granularity" to "module"))
+        val findings = MaxFanInRule().evaluate(facts, perModule, cfg)
+        assertEquals(listOf("__external__", "__external__:org"), findings.map { it.data["node"] })
+        assertEquals(
+            listOf(
+                "Fan-in (2) exceeds max (1) for module '<default>' outside the scanned classes.",
+                "Fan-in (2) exceeds max (1) for module 'org' outside the scanned classes.",
+            ),
+            findings.map { it.message },
+        )
+        assertTrue(findings.all { it.classFqn == "com.acme.shop.billing.Invoice" })
+
+        val perClass = perPackage.copy(params = mapOf("max" to 0, "includeExternal" to true, "granularity" to "class"))
+        val mixed = graph(listOf("app.A" to "lib.Scanned", "app.Z" to "lib.Missing", "lib.Scanned" to "app.Z"))
+        val owners = MaxFanInRule().evaluate(mixed, perClass, cfg).map { it.data["node"] to it.classFqn }
+        assertEquals(listOf("__external__:lib" to "app.Z", "app.Z" to "app.Z", "lib.Scanned" to "lib.Scanned"), owners)
     }
 
     @Test
@@ -233,14 +318,16 @@ class GraphAndTypeScopeTest {
         val cfg = config()
         val evaluator = MaxPackageSpreadRule()
         val base = rule("metrics", "maxPackageSpread", mapOf("max" to 0))
-        val defaults = evaluator.evaluate(facts, base, cfg).single()
-        assertEquals("a:1,b:1", defaults.data["examples"])
-        val all = base.copy(params = mapOf("max" to 0, "includeSelf" to true, "includeExternal" to true, "top" to 1))
-        val expanded = evaluator.evaluate(facts, all, cfg).single()
-        assertEquals("a:3", expanded.data["examples"])
-        assertEquals("true", expanded.data["examplesTruncated"])
-        assertEquals("true", expanded.data["includeSelf"])
-        assertEquals("true", expanded.data["includeExternal"])
+        val defaults = evaluator.evaluate(facts, base, cfg)
+        assertEquals(listOf("a" to "1", "b" to "1"), defaults.map { it.data["node"] to it.data["count"] })
+        assertEquals(listOf("a.A", "b.B"), defaults.map { it.classFqn })
+        val all = base.copy(params = mapOf("max" to 0, "includeSelf" to true, "includeExternal" to true))
+        val expanded = evaluator.evaluate(facts, all, cfg)
+        assertEquals(listOf("a" to "3", "b" to "1"), expanded.map { it.data["node"] to it.data["count"] })
+        assertEquals("Package spread (3) exceeds max (0) for package 'a'.", expanded.first().message)
+        assertTrue(expanded.all { it.data["includeSelf"] == "true" && it.data["includeExternal"] == "true" })
+        val stricter = evaluator.evaluate(facts, all.copy(params = all.params + ("max" to 1)), cfg).single()
+        assertEquals("Package spread (3) exceeds max (1) for package 'a'.", stricter.message)
         assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 1)), cfg).isEmpty())
         assertTrue(evaluator.evaluate(facts.copy(classes = emptyList()), base, cfg).isEmpty())
         assertTrue(evaluator.evaluate(facts.copy(edges = emptyList()), base, cfg).isEmpty())
@@ -295,6 +382,17 @@ class GraphAndTypeScopeTest {
     }
 
     private fun type(name: String): TypeRef = TypeRef.fromInternalName(name.replace('.', '/'))
+
+    private fun clazz(name: String): ClassFact =
+        ClassFact(
+            type(name),
+            Opcodes.ACC_PUBLIC,
+            null,
+            emptySet(),
+            emptySet(),
+            false,
+            SourceLocation(OriginKind.DIR_CLASS, "classes/" + name.replace('.', '/') + ".class"),
+        )
 
     private fun rule(
         type: String,

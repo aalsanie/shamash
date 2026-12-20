@@ -2,7 +2,7 @@
 
 To keep your domain independent of storage, save the [domain boundary policy](./domain-boundary.yml) in the root of a compiled Gradle or Maven project and run `shamash scan --config domain-boundary.yml`. It assigns classes to roles by package and reports dependencies from `domain` to `storage`.
 
-For a different constraint, choose a [built-in rule example](./schema/v1/examples/). The examples cover role dependencies, allowed packages, cycles, coupling, public APIs and the origin of classes and JARs.
+For a different constraint, pick from the [18 built-in rules](../rules.md): role dependencies, allowed packages, cycles, coupling, public APIs and the origin of classes and JARs. Each rule links to a complete policy in [examples](./schema/v1/examples/). The [policy file reference](../configuration.md) explains every key.
 
 To see findings on code that deliberately breaks the rules, run the [sample project](./pit-violation/README.md).
 

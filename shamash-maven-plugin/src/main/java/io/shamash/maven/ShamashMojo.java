@@ -11,7 +11,7 @@ import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 
-/** Implements the two goals described in META-INF/maven/plugin.xml. */
+/** Implements the goals described in META-INF/maven/plugin.xml. */
 public final class ShamashMojo extends AbstractMojo {
     private File projectDirectory;
     private File configFile;
@@ -19,11 +19,12 @@ public final class ShamashMojo extends AbstractMojo {
     private String packaging;
     private String failOn;
     private String registry;
+    private boolean replaceBaseline;
     private List<Artifact> pluginArtifacts;
 
     @Override public void execute() throws MojoExecutionException, MojoFailureException {
-        if ("pom".equals(packaging) && "scan".equals(command)) {
-            getLog().info("Skipping the POM module. Shamash checks compiled modules during verify.");
+        if ("pom".equals(packaging) && !"init".equals(command)) {
+            getLog().info("Skipping the POM module. Shamash reads the compiled classes of JVM modules.");
             return;
         }
         String classpath = pluginArtifacts.stream().map(Artifact::getFile)
@@ -38,7 +39,12 @@ public final class ShamashMojo extends AbstractMojo {
                 throw new MojoFailureException("Missing Shamash policy at " + configFile
                         + ". Run mvn shamash:init to create it, or set shamash.configFile to your existing policy.");
             }
-            args.addAll(List.of("--config", configFile.getAbsolutePath(), "--fail-on", failOn));
+            if ("baseline".equals(command)) {
+                args.addAll(List.of("create", "--config", configFile.getAbsolutePath()));
+                if (replaceBaseline) args.add("--force");
+            } else {
+                args.addAll(List.of("--config", configFile.getAbsolutePath(), "--fail-on", failOn));
+            }
             if (registry != null && !registry.isBlank()) args.addAll(List.of("--registry", registry));
         }
         Process child;

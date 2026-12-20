@@ -1,49 +1,88 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<shamashReport schemaVersion="v1" generatedAtEpochMillis="1768568623284">
-  <tool name="Shamash ASM" version="dev"/>
+<shamashReport schemaVersion="v1" generatedAtEpochMillis="1797546007597">
+  <tool name="Shamash" version="1.0.0"/>
   <project name="pit-violation" basePath="/Users/User/IdeaProjects/Shamash/docs/asm/pit-violation"/>
-  <findings count="14">
-    <finding ruleId="graph.noCycles" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/a/A.class" fingerprint="4b0ca5ab7cdfd4276b0b4ac10a9b9235bd7d300b6710d8a551b3d63525328077" classFqn="com.acme.a.A">
+  <findings count="27">
+    <finding ruleId="graph.maxCycles" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/a/A.class" fingerprint="dd6e3d002f344e6b6ebb6b389015f4f3f0bf945b38262a1a9b175f3e7d104cc3" classFqn="com.acme.a.A">
+      <message>Cyclic group count (1) exceeds max (0) at granularity &apos;package&apos;.</message>
+    </finding>
+    <finding ruleId="graph.maxDependencyDensity" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/a/A.class" fingerprint="3873b60a45354c151ad3f301a774dbd71ae6fe2cc74558eba2df00dff8a3281c" classFqn="com.acme.a.A">
+      <message>Dependency density (100.0%) exceeds max (0.0%) at granularity &apos;package&apos;.</message>
+    </finding>
+    <finding ruleId="graph.maxEdgeCount" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/a/A.class" fingerprint="5e8c21bf657004f24459a456635153d7bfe5fd7c1231d5fce709608270cac5c0" classFqn="com.acme.a.A">
+      <message>Edge count (2) exceeds max (1) at granularity &apos;package&apos;.</message>
+    </finding>
+    <finding ruleId="graph.noCycles" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/a/A.class" fingerprint="7d72ca1bdcdf41909ad4f00506ec1cb2ca136a4d9daeabc8f539a264b65032d6" classFqn="com.acme.a.A">
       <message>Cycle detected at granularity &apos;package&apos;: com.acme.a -&gt; com.acme.b -&gt; com.acme.a</message>
     </finding>
-    <finding ruleId="api.forbiddenInternalNamePatterns" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class" fingerprint="25bd9a13efee140d03ba52d71925112fc035dce282c56dcacd77d02ce448ad27" classFqn="com.acme.api.GeneratedProxy">
+    <finding ruleId="api.forbiddenInternalNamePatterns" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" fingerprint="05fa363a9bfc86395f9e39b0d04c6387e3ba53735714f772516f11eecfa6f54d" classFqn="com.acme.api.GeneratedProxy">
       <message>Forbidden internal name pattern matched public API type: &apos;com/acme/api/GeneratedProxy&apos; (matched: .*GeneratedProxy.*)</message>
     </finding>
-    <finding ruleId="api.maxPublicTypes" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class" fingerprint="622d5e2878a037445a8ffa361e2574de957e7a591781e74f1ffea83347fa2233" classFqn="com.acme.api.GeneratedProxy">
-      <message>Public API types count (8) exceeds max (1).</message>
+    <finding ruleId="api.maxPublicTypes" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" fingerprint="dba4e15b4b673a1b44fcb22adb35465fc1b760b831ea1053b7a2a11a760f5618" classFqn="com.acme.api.GeneratedProxy">
+      <message>Public API types count (4) exceeds max (1).</message>
     </finding>
-    <finding ruleId="arch.allowedPackages.api" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/PublicApi1.class" fingerprint="74600448c5480b25a7b3130bc6d06e99a3e7721596e1c48b8254cb7152ef8b7b" classFqn="com.acme.api.PublicApi1">
+    <finding ruleId="arch.allowedPackages.api" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class" fingerprint="e7275ece8e9b1505b2c38e3377db7485e3316fc834f2cd962bf1eb4dfbd76967" classFqn="com.acme.api.PublicApi1">
       <message>Package &apos;com.acme.api&apos; is not allowed for class &apos;com.acme.api.PublicApi1&apos;.</message>
     </finding>
-    <finding ruleId="api.forbiddenAnnotationUsage" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" fingerprint="dee5f63b73b651c85ce169603cb7237e501eaa6205af0707a86828273c01046d" classFqn="com.acme.core.CoreService">
+    <finding ruleId="graph.noCycles" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/b/B.class" fingerprint="072280c24275caf5900994d5f726732337b1d77021a5fb776f05139070d0c575" classFqn="com.acme.b.B">
+      <message>Cycle detected at granularity &apos;package&apos;: com.acme.b -&gt; com.acme.a -&gt; com.acme.b</message>
+    </finding>
+    <finding ruleId="api.forbiddenAnnotationUsage" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="11116f386328ed507dbb7f6e7e5b9e05d1c55419da5b4410e152d8e10fb7901d" classFqn="com.acme.core.CoreService">
       <message>Forbidden annotation &apos;com.acme.annotations.InternalApi&apos; used on class &apos;com.acme.core.CoreService&apos; (matched: ^com\.acme\.annotations\.InternalApi$)</message>
     </finding>
-    <finding ruleId="metrics.maxFanIn" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" fingerprint="1aa757e1768eab6fe7da4d81b62ae15ef2b57bc914aa04ccc158a2d01914b543" classFqn="com.acme.core.CoreService">
-      <message>Fan-in violations detected: 1 node(s) exceed max (0) at granularity &apos;package&apos;.</message>
+    <finding ruleId="arch.allowedRoleDependencies.core" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="a74fb301f2f1ff612655f863c92592ab836a0e4422593b8c101e7b1070485d85" classFqn="com.acme.core.CoreService">
+      <message>Disallowed role dependency observed: &apos;core&apos; -&gt; &apos;annotations&apos; (not in allow list). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.</message>
     </finding>
-    <finding ruleId="metrics.maxFanOut" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" fingerprint="fb901d91b08194e1c070b2d293ec9c5972c26e0662ea6e9bd6b56bdd31565073" classFqn="com.acme.core.CoreService">
-      <message>Fan-out violations detected: 1 node(s) exceed max (0) at granularity &apos;package&apos;.</message>
+    <finding ruleId="arch.allowedRoleDependencies.core" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="b3534990395c3ee857a38c0d8bee2490a276915fbc0d30101b4cd628a46c2b51" classFqn="com.acme.core.CoreService">
+      <message>Disallowed role dependency observed: &apos;core&apos; -&gt; &apos;infra&apos; (not in allow list). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.</message>
     </finding>
-    <finding ruleId="metrics.maxPackageSpread" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" fingerprint="2670edc6efc8f245318828f01d6c424dee0604be2a7d807d6b1789c9a1eb39bf" classFqn="com.acme.core.CoreService">
-      <message>Package spread violations detected: 2 package(s) exceed max (0).</message>
+    <finding ruleId="metrics.maxFanOut" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="5066707f188084d950ebe8e884bb42db7cddc21a99f4a4a466e02e27811af25e" classFqn="com.acme.core.CoreService">
+      <message>Fan-out (1) exceeds max (0) for package &apos;com.acme.core&apos;.</message>
     </finding>
-    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class" fingerprint="9a6ab76f5f270262c5819671f4932ffa1951893f881f510222632cf074121803" classFqn="com.acme.core.CoreService">
-      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;).</message>
+    <finding ruleId="metrics.maxFieldsPerClass" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="402d80558305ae69c3a6a0cecc4f21fb03dba6a4abddae0f8b7c206394a99027" classFqn="com.acme.core.CoreService">
+      <message>Field count (4) exceeds max (0) for class &apos;com.acme.core.CoreService&apos;.</message>
     </finding>
-    <finding ruleId="arch.forbiddenPackages.forbidden" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/forbidden/BadPlace.class" fingerprint="561a8cae6eb804e702438c12e75f2261db633de7df55176893138043a046aff1" classFqn="com.acme.forbidden.BadPlace">
+    <finding ruleId="metrics.maxMethodsPerClass" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="51eada2e35bdc55d4b1e764039794de17f1142364b2f6c1fccdc9550d0ed5cde" classFqn="com.acme.core.CoreService">
+      <message>Method count (7) exceeds max (0) for class &apos;com.acme.core.CoreService&apos;.</message>
+    </finding>
+    <finding ruleId="metrics.maxPackageSpread" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="ef62d5471866ecd5a92dc78cc5dd99335b5207b7d9593ae4be1281b685a9fe36" classFqn="com.acme.core.CoreService">
+      <message>Package spread (2) exceeds max (0) for package &apos;com.acme.core&apos;.</message>
+    </finding>
+    <finding ruleId="origin.allowOnlyRoot" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="5a4521b549cc95fe57d56cd6946ca7170a2f06dca57ed62ec730cdd17e9bb616" classFqn="com.acme.core.CoreService">
+      <message>Class &apos;com.acme.core.CoreService&apos; has bytecode origin outside allowed roots: build/libs/pit-violation.jar</message>
+    </finding>
+    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="490b8ff44e9d02f57b9478b63d975041c6b92d647fdfe4b38c56c1cb12af51a3" classFqn="com.acme.core.CoreService">
+      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.</message>
+    </finding>
+    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="dbf01fbd3d5f79906a36c1764b3f3007bbf43a1062ca5eb13ce4613f87df4d9c" classFqn="com.acme.core.CoreService">
+      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.</message>
+    </finding>
+    <finding ruleId="arch.forbiddenPackages.forbidden" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class" fingerprint="9c278da6e024da45757ec745ea8687427e434e84a696613550ff2feaa4e08ec9" classFqn="com.acme.forbidden.BadPlace">
       <message>Package &apos;com.acme.forbidden&apos; is forbidden for class &apos;com.acme.forbidden.BadPlace&apos; (matched: ^com\.acme\.forbidden(\..*)?$).</message>
     </finding>
-    <finding ruleId="api.forbiddenInternalNamePatterns" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class" fingerprint="1c59cc01b880f645ad75a5dfb424644e4c8545b3b42bc906bd848a6c973f759a" classFqn="com.acme.api.GeneratedProxy">
-      <message>Forbidden internal name pattern matched public API type: &apos;com/acme/api/GeneratedProxy&apos; (matched: .*GeneratedProxy.*)</message>
+    <finding ruleId="arch.forbiddenRoleDependencies.infra" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="56613ae7fad891de269faf38891b0f2dd69ee6e67abad08d6078427b6a3f0350" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden role dependency observed: &apos;infra&apos; -&gt; &apos;api&apos;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.</message>
     </finding>
-    <finding ruleId="arch.allowedPackages.api" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class" fingerprint="bdc8f15c1eb1058d7b5b8ab45d6ff9b850054f460f2f2c51c4dd89a8f01877e7" classFqn="com.acme.api.PublicApi1">
-      <message>Package &apos;com.acme.api&apos; is not allowed for class &apos;com.acme.api.PublicApi1&apos;.</message>
+    <finding ruleId="arch.forbiddenRoleDependencies.infra" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="98e5883b8f57f6870e3575120634340b7416064ea960f208d97ca53842dfb94c" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden role dependency observed: &apos;infra&apos; -&gt; &apos;api&apos;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.</message>
     </finding>
-    <finding ruleId="api.forbiddenAnnotationUsage" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/core/CoreService.class" fingerprint="70ad236c557ed9d05a381f9648a53a909dc6e3c974b3b1b93bf2fe6f5d41cd1b" classFqn="com.acme.core.CoreService">
-      <message>Forbidden annotation &apos;com.acme.annotations.InternalApi&apos; used on class &apos;com.acme.core.CoreService&apos; (matched: ^com\.acme\.annotations\.InternalApi$)</message>
+    <finding ruleId="arch.forbiddenRoleDependencies.infra" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="ff557299d49512bf2d52b0833dc70126617de2fea8229ce87de7ceb6b46504db" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden role dependency observed: &apos;infra&apos; -&gt; &apos;api&apos;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.</message>
     </finding>
-    <finding ruleId="arch.forbiddenPackages.forbidden" severity="ERROR" filePath="../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class" fingerprint="a5d4fa2415e059f388b1ce7cca709e30f3714f67e4b1a160f340e0e72ef43c02" classFqn="com.acme.forbidden.BadPlace">
-      <message>Package &apos;com.acme.forbidden&apos; is forbidden for class &apos;com.acme.forbidden.BadPlace&apos; (matched: ^com\.acme\.forbidden(\..*)?$).</message>
+    <finding ruleId="metrics.maxFanIn" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="5e469ae917085006c5a3aefb728f9ff03e7caad084cb82a892b5802e6b99fc64" classFqn="com.acme.infra.InfraRepo">
+      <message>Fan-in (1) exceeds max (0) for package &apos;com.acme.infra&apos;.</message>
+    </finding>
+    <finding ruleId="metrics.maxPackageSpread" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="76590e97dc0b98c23756816eadb9d1f4e72d607ebb2ad27da0c726f7572ec48a" classFqn="com.acme.infra.InfraRepo">
+      <message>Package spread (1) exceeds max (0) for package &apos;com.acme.infra&apos;.</message>
+    </finding>
+    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="3452ac35cb6c917c049b4f3425988beeb8482982f73e2433b48237743cd4bdc6" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.</message>
+    </finding>
+    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="965f133fbf1a3646767a003c62118834ef1098450090925d9a06c679ce9245d1" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.</message>
+    </finding>
+    <finding ruleId="origin.forbiddenJarDependencies" severity="ERROR" filePath="build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class" fingerprint="98eebada93556f1b541a4aac51000deb868adca658683c08b47f8a898f69e717" classFqn="com.acme.infra.InfraRepo">
+      <message>Forbidden origin dependency detected: &apos;pit-violation.jar&apos; -&gt; &apos;pit-violation.jar&apos; (matched forbid.from=&apos;.*build/libs/.*\.jar$&apos;, forbid.to=&apos;.*build/libs/.*\.jar$&apos;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.</message>
     </finding>
   </findings>
 </shamashReport>

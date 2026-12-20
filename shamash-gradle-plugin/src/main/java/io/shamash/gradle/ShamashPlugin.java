@@ -40,25 +40,39 @@ public final class ShamashPlugin implements Plugin<Project> {
         DependencyHandler dependencies = project.getDependencies();
         dependencies.add(runtime.getName(), "io.github.aalsanie:shamash-cli:" + cliVersion());
 
-        register(project, settings, runtime, "shamashInit", "init", "Create a starter architecture policy.");
-        TaskProvider<JavaExec> check = register(project, settings, runtime, "shamashCheck", "scan",
+        register(project, runtime, JavaExec.class, "shamashInit", arguments(project, settings, "init"),
+                "Create a starter architecture policy.");
+        TaskProvider<JavaExec> check = register(project, runtime, JavaExec.class, "shamashCheck", arguments(project, settings, "scan"),
                 "Check compiled production code against the Shamash policy.");
+        ShamashArguments baselineArguments = arguments(project, settings, "baseline");
+        TaskProvider<ShamashBaselineTask> baseline = register(project, runtime, ShamashBaselineTask.class, "shamashBaseline",
+                baselineArguments, "Accept the current findings as the baseline, so that shamashCheck reports only new ones.");
+        baseline.configure(task -> {
+            task.getReplace().convention(false);
+            baselineArguments.getReplace().set(task.getReplace());
+        });
         project.getPluginManager().withPlugin("java", ignored -> {
             check.configure(task -> task.dependsOn(project.getTasks().named("classes")));
+            baseline.configure(task -> task.dependsOn(project.getTasks().named("classes")));
             project.getTasks().named("check").configure(task -> task.dependsOn(check));
         });
     }
 
-    private static TaskProvider<JavaExec> register(Project project, ShamashExtension settings, Configuration runtime,
-            String taskName, String command, String description) {
+    private static ShamashArguments arguments(Project project, ShamashExtension settings, String command) {
         ShamashArguments args = project.getObjects().newInstance(ShamashArguments.class);
         args.getCommand().set(command);
         args.getConfigFile().set(settings.getConfigFile());
         args.getFailOn().set(settings.getFailOn());
         args.getRegistry().set(settings.getRegistry());
+        args.getReplace().convention(false);
+        return args;
+    }
+
+    private static <T extends JavaExec> TaskProvider<T> register(Project project, Configuration runtime, Class<T> type,
+            String taskName, ShamashArguments args, String description) {
         var tools = project.getExtensions().getByType(JavaToolchainService.class);
         var launcher = tools.launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.current()));
-        return project.getTasks().register(taskName, JavaExec.class, task -> {
+        return project.getTasks().register(taskName, type, task -> {
             task.setGroup("verification");
             task.setDescription(description);
             task.setWorkingDir(project.getProjectDir());

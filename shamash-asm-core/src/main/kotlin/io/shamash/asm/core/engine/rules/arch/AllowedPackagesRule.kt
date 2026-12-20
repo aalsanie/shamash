@@ -61,7 +61,6 @@ class AllowedPackagesRule : Rule {
                             "classInternalName" to c.type.internalName,
                             "packageName" to pkg,
                             "roleId" to (roleId ?: ""),
-                            "allowPackagesCount" to allow.size.toString(),
                         ),
                 )
         }

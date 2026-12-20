@@ -161,6 +161,12 @@ jobs:
       - name: Verify Windows installer and script regressions
         if: runner.os == 'Windows'
         run: python -B -m unittest discover -s scripts/tests -v
+      - name: Package the Windows CLI with its bundled runtime
+        if: runner.os == 'Windows'
+        run: python scripts/ci-gradle-retry.py .\gradlew.bat --stacktrace :shamash-cli:windowsDistZip
+      - name: Smoke the Windows package without an installed JDK
+        if: runner.os == 'Windows'
+        run: python scripts/cli-smoke-test.py "shamash-cli/build/windows/*.zip"
       # Build one portable distribution from the fully tested Ubuntu checkout.
       # Smoke jobs execute this exact ZIP on every OS rather than each downloading
       # Gradle and dependencies again to rebuild identical bytecode.

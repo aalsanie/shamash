@@ -18,18 +18,25 @@ public abstract class ShamashArguments implements CommandLineArgumentProvider {
     @Internal public abstract RegularFileProperty getConfigFile();
     @Input public abstract Property<String> getFailOn();
     @Input @Optional public abstract Property<String> getRegistry();
+    @Input public abstract Property<Boolean> getReplace();
 
     @Override public Iterable<String> asArguments() {
         var file = getConfigFile().get().getAsFile();
         String path = file.getAbsolutePath();
-        if (getCommand().get().equals("init")) {
+        String command = getCommand().get();
+        if (command.equals("init")) {
             return List.of("init", "--path", path);
         }
         if (!file.exists()) {
             throw new GradleException("Missing Shamash policy at " + path
                     + ". Run the shamashInit Gradle task to create it, or set shamash.configFile to your existing policy.");
         }
-        List<String> args = new ArrayList<>(List.of("scan", "--config", path, "--fail-on", getFailOn().get()));
+        List<String> args = new ArrayList<>(command.equals("baseline")
+                ? List.of("baseline", "create", "--config", path)
+                : List.of("scan", "--config", path, "--fail-on", getFailOn().get()));
+        if (command.equals("baseline") && getReplace().get()) {
+            args.add("--force");
+        }
         if (getRegistry().isPresent()) {
             args.add("--registry");
             args.add(getRegistry().get());

@@ -4,10 +4,10 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.92.x | ✅ |
-| < 0.92 | ❌ |
+| 1.0.x | ✅ |
+| < 1.0 | ❌ |
 
-Only the latest 0.92 patch release receives security fixes while the project remains on the 0.92 release line.
+Only the latest 1.0 patch release receives security fixes while the project remains on the 1.0 release line.
 
 ## Reporting a vulnerability
 

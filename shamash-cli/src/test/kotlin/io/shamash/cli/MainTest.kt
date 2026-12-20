@@ -239,7 +239,44 @@ class MainTest {
     }
 
     @Test
-    fun `baseline create switches generated reference config to verify automatically`(
+    fun `scan reports how many findings the baseline accepted`(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "demo.First", "package demo; public class First { void a() {} void b() {} }")
+        compileJava(tmp, "demo.Second", "package demo; public class Second { void a() {} void b() {} }")
+        writeConfig(tmp, discoveryLikeConfig(maxMethods = 1))
+        val line = "accepted by the baseline"
+
+        val unbaselined = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")
+        assertEquals(0, unbaselined.exitCode, diagnostics(unbaselined))
+        assertTrue(unbaselined.stdout.contains("Shamash found 2 architecture issues"), diagnostics(unbaselined))
+        assertFalse(unbaselined.stdout.contains(line), diagnostics(unbaselined))
+
+        val created = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(0, created.exitCode, diagnostics(created))
+        val accepted = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+        assertTrue(accepted.stdout.contains("No new findings from the rules evaluated against the scanned classes."), diagnostics(accepted))
+        assertTrue(accepted.stdout.contains("0 errors, 0 warnings, 0 info"), diagnostics(accepted))
+        assertTrue(accepted.stdout.lines().contains("2 findings accepted by the baseline"), diagnostics(accepted))
+
+        compileJava(tmp, "demo.Third", "package demo; public class Third { void a() {} void b() {} }")
+        val added = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(4, added.exitCode, diagnostics(added))
+        assertTrue(added.stdout.contains("Shamash found 1 architecture issue"), diagnostics(added))
+        assertTrue(added.stdout.contains("demo.Third"), diagnostics(added))
+        assertFalse(added.stdout.contains("demo.First"), diagnostics(added))
+        assertTrue(added.stdout.lines().contains("2 findings accepted by the baseline"), diagnostics(added))
+
+        Files.delete(tmp.resolve("build/classes/java/main/demo/Second.class"))
+        Files.delete(tmp.resolve("build/classes/java/main/demo/Third.class"))
+        val remaining = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(0, remaining.exitCode, diagnostics(remaining))
+        assertTrue(remaining.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(remaining))
+    }
+
+    @Test
+    fun `baseline create switches a block-style generate entry to verify`(
         @TempDir tmp: Path,
     ) {
         compileJava(tmp, "com.example.App", "package com.example; public class App {}")
@@ -247,12 +284,106 @@ class MainTest {
         assertEquals(0, init.exitCode, diagnostics(init))
 
         val config = tmp.resolve("shamash/configs/asm.yml")
-        assertTrue(config.readText().contains("mode: GENERATE"))
+        val generating = config.readText().replace("  mode: VERIFY", "  mode: GENERATE")
+        assertTrue(generating.contains("mode: GENERATE"))
+        Files.writeString(config, generating, StandardCharsets.UTF_8)
 
         val baseline = runCli("baseline", "create", "--project", tmp.toString())
         assertEquals(0, baseline.exitCode, diagnostics(baseline))
         assertTrue(config.readText().contains("mode: VERIFY"))
         assertFalse(config.readText().contains("mode: GENERATE"))
+    }
+
+    @Test
+    fun `scanning with a preset leaves the baseline to baseline create`(
+        @TempDir tmp: Path,
+    ) {
+        for (preset in listOf("starter", "spring", "reference")) {
+            val project = tmp.resolve(preset)
+            compileJava(project, "com.example.App", "package com.example; public class App {}")
+            val init = runCli("init", "--project", project.toString(), "--preset", preset)
+            assertEquals(0, init.exitCode, diagnostics(init))
+
+            val scan = runCli("scan", "--project", project.toString(), "--fail-on", "NONE")
+            assertEquals(0, scan.exitCode, diagnostics(scan))
+            val baseline = project.resolve(".shamash/baseline/asm-baseline.json")
+            assertFalse(baseline.exists(), preset)
+
+            val created = runCli("baseline", "create", "--project", project.toString())
+            assertEquals(0, created.exitCode, diagnostics(created))
+            assertTrue(baseline.exists(), preset)
+        }
+    }
+
+    @Test
+    fun `presets read production packages named test and skip the test source set`(
+        @TempDir tmp: Path,
+    ) {
+        for (preset in listOf("starter", "spring", "reference")) {
+            val project = tmp.resolve(preset)
+            compileJava(project, "com.example.App", "package com.example; public class App {}")
+            compileJava(project, "com.example.test.Probe", "package com.example.test; public class Probe {}")
+            compileJava(project, "com.example.AppTest", "package com.example; public class AppTest {}")
+            val testOutput = project.resolve("build/classes/java/test/com/example/AppTest.class")
+            Files.createDirectories(testOutput.parent)
+            Files.move(project.resolve("build/classes/java/main/com/example/AppTest.class"), testOutput)
+
+            val discovery = runCli("scan", "--project", project.toString())
+            assertEquals(0, discovery.exitCode, diagnostics(discovery))
+            assertTrue(discovery.stdout.contains("2 classes scanned"), diagnostics(discovery))
+
+            val init = runCli("init", "--project", project.toString(), "--preset", preset)
+            assertEquals(0, init.exitCode, diagnostics(init))
+            val scan = runCli("scan", "--project", project.toString(), "--fail-on", "NONE")
+            assertEquals(0, scan.exitCode, diagnostics(scan))
+            assertTrue(scan.stdout.contains("2 classes scanned"), diagnostics(scan))
+        }
+    }
+
+    @Test
+    fun `a baseline keeps accepting findings after the project moves to another directory`(
+        @TempDir tmp: Path,
+    ) {
+        val first = tmp.resolve("first")
+        compileJava(first, "com.example.App", "package com.example; public class App {}")
+        writeConfig(
+            first,
+            discoveryLikeConfig(maxMethods = 100).replace(
+                "rules:\n",
+                "rules:\n  - { type: origin, name: allowOnlyRoot, roles: null, enabled: true, severity: ERROR,\n" +
+                    "      params: { roots: [approved] } }\n",
+            ),
+        )
+        val created = runCli("baseline", "create", "--project", first.toString())
+        assertEquals(0, created.exitCode, diagnostics(created))
+        assertTrue(created.stdout.contains("1 errors"), diagnostics(created))
+        val accepted = runCli("scan", "--project", first.toString())
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+
+        val second = tmp.resolve("second")
+        assertTrue(first.toFile().copyRecursively(second.toFile()))
+        val moved = runCli("scan", "--project", second.toString())
+        assertEquals(0, moved.exitCode, diagnostics(moved))
+    }
+
+    @Test
+    fun `baseline create switches a one-line baseline entry to verify`(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "com.example.App", "package com.example; public class App {}")
+        val init = runCli("init", "--project", tmp.toString())
+        assertEquals(0, init.exitCode, diagnostics(init))
+
+        val config = tmp.resolve("shamash/configs/asm.yml")
+        val starter = config.readText()
+        val unbaselined = starter.replace("baseline: { mode: VERIFY", "baseline: { mode: NONE")
+        assertTrue(unbaselined.contains("baseline: { mode: NONE"))
+        Files.writeString(config, unbaselined, StandardCharsets.UTF_8)
+
+        val baseline = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(0, baseline.exitCode, diagnostics(baseline))
+        assertTrue(tmp.resolve(".shamash/baseline/asm-baseline.json").exists())
+        assertEquals(starter, config.readText())
     }
 
     @Test
@@ -376,7 +507,7 @@ class MainTest {
 
         val badScope = runCli("scan", "--scope", "BAD")
         assertEquals(2, badScope.exitCode)
-        assertTrue(badScope.stderr.contains("Unknown --scope"))
+        assertTrue(badScope.stderr.contains("Unknown --scope: 'BAD' (expected: PROJECT_ONLY|ALL_SOURCES)"), diagnostics(badScope))
 
         val badLimit = runCli("scan", "--max-classes", "0")
         assertEquals(2, badLimit.exitCode)
@@ -816,7 +947,14 @@ class MainTest {
                 )
             assertEquals(0, result.exitCode, diagnostics(result))
             assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/$name")), diagnostics(result))
+            assertTrue(
+                result.stderr.contains("--scope PROJECT_WITH_EXTERNAL_BUCKETS is deprecated and reads the same classes as PROJECT_ONLY."),
+                diagnostics(result),
+            )
         }
+        val current = runCli("scan", "--project", tmp.toString(), "--scope", "PROJECT_ONLY", "--fail-on", "NONE")
+        assertEquals(0, current.exitCode, diagnostics(current))
+        assertFalse(current.stderr.contains("deprecated"), diagnostics(current))
     }
 
     @Test

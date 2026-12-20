@@ -50,14 +50,12 @@ class MaxDependencyDensityRule : Rule {
                     RuleUtil.ownerAllowed(c, rule, scope, facts.classToRole)
                 }
 
-        val densityPct = (density * 100.0 * 100.0).roundToInt() / 100.0
-
         return listOf(
             Finding(
                 ruleId = RuleUtil.canonicalRuleId(rule),
                 message =
-                    "Dependency density ($densityPct%) exceeds max " +
-                        "(${max * 100.0}%) at granularity '${granularity.name.lowercase()}'.",
+                    "Dependency density (${percent(density)}%) exceeds max " +
+                        "(${percent(max)}%) at granularity '${granularity.name.lowercase()}'.",
                 filePath = RuleUtil.filePathOf(anchor.location),
                 severity = rule.severity,
                 classFqn = anchor.fqName,
@@ -74,4 +72,6 @@ class MaxDependencyDensityRule : Rule {
             ),
         )
     }
+
+    private fun percent(fraction: Double): Double = (fraction * 100.0 * 100.0).roundToInt() / 100.0
 }

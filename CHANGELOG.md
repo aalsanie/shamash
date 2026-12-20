@@ -8,14 +8,29 @@
 - Install the CLI on macOS or Linux with `brew install aalsanie/tap/shamash`. [Installation](QUICK_START.md).
 - CLI and GitHub Actions checks explain missing build output, incomplete analysis and policy failures. The Action accepts a project directory and exposes the exit code.
 - Explore Java and Kotlin package dependencies in IntelliJ IDEA. Findings link cycles to the source references that form them. [Upgrading the plugin](docs/intellij-migration.md).
+- Accept the findings a codebase already has from the build with `./gradlew shamashBaseline` or `./mvnw compile shamash:baseline`. Add `--replace` or `-Dshamash.replaceBaseline=true` to replace an existing baseline. [Accept existing violations](docs/build-plugins.md#accept-existing-violations).
+- `shamash scan` and the GitHub job summary show how many findings the baseline accepted. The engine API reports the number in `EngineRunSummary.findingStats`.
+- Run the CLI on Windows without installing Java. `shamash-cli-1.0.0-windows-x64.zip` contains its own runtime. [Installation](QUICK_START.md#windows).
+- Reference pages for the [built-in rules](docs/rules.md), the [policy file](docs/configuration.md) and the [CLI and GitHub Action](docs/cli.md).
+- The Gradle plugin declares support for the configuration cache.
 
 ### Fixed
 
 - The Bash and PowerShell installers handle the CLI release ZIP.
 - The CLI returns exit code `2` for malformed arguments and ambiguous config paths. `shamash init` recognizes an existing `asm.yaml`.
 - An option value can match a command name. An extra command after `scan` now produces an error and a recovery hint.
+- A mistyped command lists the available commands instead of a parser message.
 - Baseline loading rejects malformed JSON, duplicate keys or fingerprints, and invalid SHA-256 fingerprints.
 - Unresolved Kotlin member references mark source analysis as partial, including when a local parameter shares the member name.
+- `shamash baseline create` switches `baseline.mode` to `VERIFY` when the policy writes the baseline entry on one line.
+- A baseline no longer hides a new violation next to an accepted one. A new class or dependency that breaks an accepted layer or JAR boundary fails the check, and so does a new dependency inside an accepted cycle. Removing an accepted violation no longer fails it.
+- Changing the allow list of `arch.allowedPackages` or `arch.allowedRoleDependencies` no longer brings accepted findings back.
+- `origin.allowOnlyRoot` reports class locations relative to the project, so its baseline entries stay valid on another machine or in another checkout directory.
+- The example policies read the compiled classes of standard Gradle and Maven projects, and none of them writes a baseline during a scan.
+- The `reference` preset uses `baseline.mode: VERIFY` and no longer rewrites the baseline on every scan.
+- An accepted finding about a package or the whole dependency graph no longer returns when an unrelated class is added. This applies to `graph.maxCycles`, `graph.maxDependencyDensity`, `graph.maxEdgeCount`, `metrics.maxFanIn`, `metrics.maxFanOut`, `metrics.maxPackageSpread` and `api.maxPublicTypes`.
+- A policy created by `shamash init` no longer skips production classes in a package with a segment named `test`.
+- `graph.maxDependencyDensity` prints its limit rounded like the measured density.
 
 ### Changed
 
@@ -23,6 +38,16 @@
 - The artifacts API supports reading a baseline by path and encoding it as JSON.
 - Remove `layeringViolations` from `OverallWeights` constructor calls and scoring configurations when upgrading.
 - IntelliJ extensions that registered `io.shamash.asmRuleRegistryProvider` must remove that registration. Use a team registry with the CLI or build plugins for custom policy checks.
+- `arch.forbiddenRoleDependencies`, `arch.allowedRoleDependencies` and `origin.forbiddenJarDependencies` report one finding per dependency between two classes instead of one per pair of roles or JARs. The message names both classes.
+- With `direction: transitive`, `arch.forbiddenRoleDependencies` reports each dependency between roles that leads to the forbidden role, also when a direct dependency exists.
+- `graph.noCycles` reports one finding per dependency that is part of a cycle, shown at a class that creates it, instead of up to ten cycles shown at the alphabetically first class.
+- `metrics.maxFanIn`, `metrics.maxFanOut` and `metrics.maxPackageSpread` report one finding per package over the limit. Each names the package and is shown at a class of that package, instead of one finding with a count.
+- Create the baseline again after upgrading from 0.92.x. Most built-in rules identify their findings differently, so their old entries no longer match. Review the scan, then run `shamash baseline create --force`.
+- Findings of the dependency rules carry the class that is depended on in the data entry `dependency`, and a cycle dependency in `from` and `to`. The entries `examples`, `examplesTruncated`, `allowCount`, `allowPackagesCount`, `path`, `cycle`, `cycleIndex`, `cycleCount` and `cyclesTruncated` are gone from these rules.
+- The policies written by `shamash init` and the scan without a policy skip Gradle's test output (`build/classes/*/test`) instead of every folder named `test`. Production packages with a segment named `test` are now checked.
+- `analysis.graphs.granularity: MODULE` builds one node per package directly below the package that all scanned classes share, instead of one per first package segment.
+- The scan scope `PROJECT_WITH_EXTERNAL_BUCKETS` is deprecated. It reads the same classes as `PROJECT_ONLY`, and validation reports a warning.
+- `shamash scan --include-facts` is deprecated and has no effect.
 
 ## [0.92.0]
 
