@@ -211,10 +211,12 @@ jobs:
           - ide: "2026.1"
             suite: essential
           - ide: "2026.2"
+            suite: essential
+          - ide: "2026.3"
             suite: full
           - ide: "2024.2.1"
             suite: benchmark
-          - ide: "2026.2"
+          - ide: "2026.3"
             suite: benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -256,7 +258,7 @@ jobs:
             shamash-intellij-plugin/build/reports/tests/integrationTest/**
             shamash-intellij-plugin/build/idea-sandbox/**
             out/perf-startup/tests/**/log/idea.log
-            out/perf-startup/tests/**/log/screenshots/driverError/**
+            out/perf-startup/tests/**/log/screenshots/*driverError*/**
           if-no-files-found: warn
   packaged-cli-smoke:
     name: Packaged CLI smoke (${{ matrix.os }})
@@ -314,20 +316,6 @@ jobs:
           printf 'public class Orders {}\n' > Orders.java
           javac -d target/classes Orders.java
           shamash scan --config shamash/configs/asm.yml
-      - name: Plan optional SDKMAN registration
-        if: runner.os == 'Linux'
-        id: sdkman
-        uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
-        with:
-          version: 1.0.0
-          command: plan
-          config: distroplane.sdkman.json
-          state-dir: .distroplane-sdkman
-      - name: Verify SDKMAN release metadata
-        if: runner.os == 'Linux'
-        env:
-          PLAN_PATH: ${{ steps.sdkman.outputs.plan-path }}
-        run: python scripts/verify-distribution.py --plan "$PLAN_PATH"
 
   plugin-verifier:
     name: IntelliJ Plugin Verifier

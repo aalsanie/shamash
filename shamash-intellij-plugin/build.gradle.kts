@@ -72,7 +72,7 @@ dependencies {
 
 val pluginArchive = tasks.named<Zip>("buildPlugin")
 // Community is a separate distribution through 2025.2. Later versions use the free core of unified IDEA.
-val supportedIdes = listOf("2024.2.1", "2024.3", "2025.1", "2025.2", "2025.3", "2026.1", "2026.2")
+val supportedIdes = listOf("2024.2.1", "2024.3", "2025.1", "2025.2", "2025.3", "2026.1", "2026.2", "2026.3")
 
 fun ideProduct(version: String): IntelliJPlatformType {
     val release = version.split('.').take(2).map { it.toIntOrNull() }
@@ -137,7 +137,7 @@ intellijPlatform {
 
         ideaVersion {
             sinceBuild = "242.21829.142"
-            untilBuild = "262.*"
+            untilBuild = "263.*"
         }
     }
 

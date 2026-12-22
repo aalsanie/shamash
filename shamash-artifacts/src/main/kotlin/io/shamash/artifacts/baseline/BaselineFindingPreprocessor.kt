@@ -15,6 +15,8 @@ import java.nio.file.Paths
 class BaselineFindingPreprocessor(
     private val baselineFingerprints: Set<String>,
 ) {
+    private val accepted = BaselineEntries(baselineFingerprints)
+
     fun process(
         projectBasePath: Path,
         findings: List<Finding>,
@@ -29,8 +31,7 @@ class BaselineFindingPreprocessor(
                     target = Paths.get(finding.filePath),
                 )
 
-            val fingerprint = BaselineFingerprint.sha256Hex(finding, normalizedPath)
-            if (!baselineFingerprints.contains(fingerprint)) {
+            if (!accepted.accepts(BaselineFingerprint.entry(finding, normalizedPath))) {
                 out.add(finding)
             }
         }

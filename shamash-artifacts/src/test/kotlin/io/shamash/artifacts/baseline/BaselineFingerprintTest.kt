@@ -120,9 +120,83 @@ class BaselineFingerprintTest {
             assertEquals(original, BaselineFingerprint.sha256Hex(renamed, finding.filePath), rule)
             val shorter = finding.copy(data = mapOf("count" to "61"))
             assertEquals(original, BaselineFingerprint.sha256Hex(shorter, finding.filePath), rule)
-            val grown = finding.copy(data = finding.data + ("count" to "62"))
-            assertNotEquals(original, BaselineFingerprint.sha256Hex(grown, finding.filePath), rule)
         }
+    }
+
+    @Test
+    fun limitRulesKeepTheMeasuredValueInTheEntryAndOutOfTheFingerprint() {
+        val limits =
+            mapOf(
+                "graph.maxCycles" to "count",
+                "graph.maxDependencyDensity" to "density",
+                "graph.maxEdgeCount" to "count",
+                "metrics.maxFanIn" to "count",
+                "metrics.maxFanOut" to "count",
+                "metrics.maxPackageSpread" to "count",
+                "metrics.maxMethodsPerClass" to "count",
+                "metrics.maxFieldsPerClass" to "count",
+                "api.maxPublicTypes" to "count",
+            )
+        for ((name, key) in limits) {
+            for (rule in listOf(name, "$name.api")) {
+                val finding =
+                    Finding(
+                        ruleId = rule,
+                        message = "m",
+                        filePath = "classes/com/example/A.class",
+                        severity = FindingSeverity.ERROR,
+                        classFqn = "com.example.A",
+                        data = mapOf(key to "0.5", "max" to "0.1", "nodes" to "4", "edges" to "6", "node" to "com.example"),
+                    )
+                val fingerprint = BaselineFingerprint.sha256Hex(finding, finding.filePath)
+
+                assertEquals("$fingerprint:0.5", BaselineFingerprint.entry(finding, finding.filePath), rule)
+                for (change in listOf(key to "0.4", key to "61", "max" to "0.2", "nodes" to "5", "edges" to "7")) {
+                    val changed = finding.copy(data = finding.data + change)
+                    assertEquals(fingerprint, BaselineFingerprint.sha256Hex(changed, finding.filePath), "$rule $change")
+                }
+                val lower = finding.copy(data = finding.data + (key to "0.4"))
+                assertEquals("$fingerprint:0.4", BaselineFingerprint.entry(lower, finding.filePath), rule)
+                val elsewhere = finding.copy(data = finding.data + ("node" to "other"))
+                assertNotEquals(fingerprint, BaselineFingerprint.sha256Hex(elsewhere, finding.filePath), rule)
+                val relaxed = finding.copy(severity = FindingSeverity.WARNING)
+                assertNotEquals(fingerprint, BaselineFingerprint.sha256Hex(relaxed, finding.filePath), rule)
+            }
+        }
+    }
+
+    @Test
+    fun aFindingWithoutAMeasuredValueKeepsEveryDataEntryInItsFingerprint() {
+        val path = "classes/com/example/A.class"
+        val others =
+            listOf(
+                "team.custom",
+                "arch.forbiddenRoleDependencies",
+                "graph.noCycles",
+                "metrics.maxMethodsPerClassAndRole",
+                "custom.metrics.maxFanIn",
+            )
+        for (rule in others) {
+            val finding = Finding(rule, "m", path, FindingSeverity.ERROR, data = mapOf("count" to "3", "max" to "2"))
+            val fingerprint = BaselineFingerprint.sha256Hex(finding, path)
+
+            assertEquals(fingerprint, BaselineFingerprint.entry(finding, path), rule)
+            for (change in listOf("count" to "4", "max" to "1")) {
+                val changed = finding.copy(data = finding.data + change)
+                assertNotEquals(fingerprint, BaselineFingerprint.sha256Hex(changed, path), "$rule $change")
+            }
+        }
+        for (value in listOf("many", "", "-1", "NaN", "061")) {
+            val unmeasured =
+                Finding("metrics.maxMethodsPerClass", "m", path, FindingSeverity.ERROR, data = mapOf("count" to value, "max" to "2"))
+            val fingerprint = BaselineFingerprint.sha256Hex(unmeasured, path)
+
+            assertEquals(fingerprint, BaselineFingerprint.entry(unmeasured, path), value)
+            val changed = unmeasured.copy(data = unmeasured.data + ("max" to "3"))
+            assertNotEquals(fingerprint, BaselineFingerprint.sha256Hex(changed, path), value)
+        }
+        val withoutData = Finding("graph.maxEdgeCount", "m", path, FindingSeverity.ERROR)
+        assertEquals(BaselineFingerprint.sha256Hex(withoutData, path), BaselineFingerprint.entry(withoutData, path))
     }
 
     @Test
@@ -190,9 +264,13 @@ class BaselineFingerprintTest {
             val original = BaselineFingerprint.sha256Hex(finding, finding.filePath)
 
             assertEquals(original, BaselineFingerprint.sha256Hex(finding.copy(classFqn = "aaa.First"), "classes/aaa/First.class"), rule)
-            for (change in listOf("count" to "4", "node" to "other", "max" to "1")) {
+            val elsewhere = finding.copy(data = finding.data + ("node" to "other"))
+            assertNotEquals(original, BaselineFingerprint.sha256Hex(elsewhere, finding.filePath), rule)
+            // A cycle has no measured value, and a density finding keeps its own in "density".
+            val measured = !rule.startsWith("graph.noCycles") && !rule.startsWith("graph.maxDependencyDensity")
+            for (change in listOf("count" to "4", "max" to "1")) {
                 val changed = finding.copy(data = finding.data + change)
-                assertNotEquals(original, BaselineFingerprint.sha256Hex(changed, finding.filePath), "$rule $change")
+                assertEquals(measured, original == BaselineFingerprint.sha256Hex(changed, finding.filePath), "$rule $change")
             }
             assertNotEquals(original, BaselineFingerprint.sha256Hex(finding.copy(severity = FindingSeverity.WARNING), finding.filePath))
         }

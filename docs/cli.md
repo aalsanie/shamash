@@ -219,7 +219,7 @@ shamash baseline prune
 shamash scan
 ```
 
-Pruning keeps only entries that still match the current findings. It never accepts a new finding. If a fixed violation returns, the next scan reports it again. Review and commit the smaller baseline.
+Pruning keeps only entries that still match the current findings. When a finding over a limit has improved, pruning lowers its accepted number to the current one. It never accepts a new finding. If a fixed violation returns, the next scan reports it again. Review and commit the smaller baseline.
 
 Use the same policy, registry and compiled modules as the original check. You can pass `--project`, `--config` and `--registry`. Pruning requires an existing baseline in `VERIFY` mode and a complete analysis. It refuses `--force`. Run `scan` to enforce the threshold.
 
@@ -369,7 +369,7 @@ Commit the policy and any baseline you use. The step fails on a missing policy, 
 | `fail-on` | `ERROR` | Same as `--fail-on`. |
 | `all-findings` | `false` | `true` prints every finding instead of the first 20. |
 | `verbose` | `false` | `true` prints diagnostics. |
-| `version` | `1.0.0` | Shamash release to run. |
+| `version` | `1.0.0` | Shamash release to run. A release before 1.0.0 needs `config` or `allow-discovery: true`. |
 | `java-version` | `17` | Java version used to run Shamash. |
 
 The output `exit-code` holds the exit code of the scan.

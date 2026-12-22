@@ -65,7 +65,7 @@ Run the check first. Creating or replacing a baseline accepts **all** current fi
 
 Commit `shamash/configs/asm.yml` and `.shamash/baseline/asm-baseline.json` together. Add `.shamash/out/` to `.gitignore`.
 
-Subsequent checks report new findings and changed measurements that still exceed a limit. To remove resolved entries while keeping new violations visible, run [`shamash baseline prune`](cli.md#baseline-prune) from the compiled module with the same policy and registry.
+Subsequent checks report new findings. A finding accepted over a limit is reported again only when its number grows. To remove resolved entries while keeping new violations visible, run [`shamash baseline prune`](cli.md#baseline-prune) from the compiled module with the same policy and registry.
 
 [Built-in rules](./rules.md) · [Policy file reference](./configuration.md)
 

@@ -117,6 +117,8 @@ class ShamashStarterJourneysTest {
                     x(xQuery { byAccessibleName("Analyze project source") }).click()
                     x(xQuery { byVisibleText("No supported production source found") })
                         .shouldBe("No-source result must be explicit, not an empty success", present)
+                    // IDE notification balloons open over this corner of the frame and would take the click.
+                    invokeAction("CloseAllNotifications")
                     x(xQuery { byAccessibleName("Review analysis diagnostics and next steps") }).click()
                     val recovery = x(xQuery { byAccessibleName("Analysis scope and diagnostics") })
                     recovery.shouldBe("The recovery action must open the next step in the IDE", present)

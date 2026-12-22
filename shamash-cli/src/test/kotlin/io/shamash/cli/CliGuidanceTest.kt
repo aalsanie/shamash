@@ -44,6 +44,28 @@ class CliGuidanceTest {
     }
 
     @Test
+    fun `replacing a baseline is explained for the calling build tool`() {
+        val project = Path.of("project")
+        val start = "To accept the current findings in its place, run "
+        assertEquals(
+            start + "the shamashBaseline Gradle task with --replace.",
+            CliGuidance.replaceBaseline(project, null, null, "gradle"),
+        )
+        assertEquals(
+            start + "mvn compile shamash:baseline -Dshamash.replaceBaseline=true.",
+            CliGuidance.replaceBaseline(project, Path.of("policy.yml"), "custom", "maven"),
+        )
+        assertEquals(
+            start + "shamash baseline create --force --project project",
+            CliGuidance.replaceBaseline(project, null, null, null),
+        )
+        assertEquals(
+            start + "shamash baseline create --force --project project --config policy.yml --registry custom",
+            CliGuidance.replaceBaseline(project, Path.of("policy.yml"), "custom", null),
+        )
+    }
+
+    @Test
     fun `parser failures name the unexpected argument and keep other messages`() {
         assertEquals(
             "Unexpected argument: 'extra value'",

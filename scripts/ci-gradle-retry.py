@@ -1,5 +1,5 @@
 # Copyright 2025-2026 @aalsanie. SPDX-License-Identifier: AGPL-3.0-only
-"""Run Gradle, retrying only transient downloads from trusted artifact hosts.
+"""Run Gradle, retrying only transient downloads and plugin lookups.
 
 The exit code of a failing build is preserved; test, compilation, formatting,
 verification and signing failures are never retried or treated as successful.
@@ -32,6 +32,9 @@ WRAPPER_TIMEOUT = re.compile(
     r" failed: timeout\b",
     re.I,
 )
+# Gradle prints this when no plugin repository returned the marker and hides the
+# transport error. One 404 from the Plugin Portal causes it, and a rerun resolves.
+UNRESOLVED_PLUGIN = re.compile(r"Plugin Repositories \(could not resolve plugin artifact '[^']+'\)")
 TEST_FAILURE = re.compile(r"\b\d+ tests completed,\s*[1-9]\d* failed\b", re.I)
 
 
@@ -42,6 +45,7 @@ def retryable_artifact_failure(output: str) -> bool:
     return any(
         (TRANSIENT_HTTP.search(line) and TRUSTED_ARTIFACT.search(line))
         or WRAPPER_TIMEOUT.search(line)
+        or UNRESOLVED_PLUGIN.search(line)
         for line in output.splitlines()
     )
 

@@ -65,7 +65,7 @@ shamash scan
 
 ## Adoptarlo en código existente
 
-Crea la línea base solo si quieres aceptar **todos** los hallazgos actuales. Si una métrica cambia y sigue por encima del límite, vuelve a aparecer aunque haya mejorado.
+Crea la línea base solo si quieres aceptar **todos** los hallazgos actuales. Un hallazgo aceptado por encima de un límite, como una clase con demasiados métodos, solo vuelve a aparecer si su valor aumenta.
 
 ```sh
 shamash baseline create

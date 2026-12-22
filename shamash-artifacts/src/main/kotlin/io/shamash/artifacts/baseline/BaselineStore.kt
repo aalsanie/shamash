@@ -19,6 +19,11 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.name
 
+/** A baseline in an earlier format. Its entries identify findings differently, so none of them can match. */
+class OutdatedBaselineException(
+    message: String,
+) : IllegalStateException(message)
+
 /** Persists versioned fingerprints in `<outputDir>/baseline.json`. */
 class BaselineStore {
     constructor()
@@ -39,8 +44,8 @@ class BaselineStore {
 
     private companion object {
         private const val FILE_NAME: String = "baseline.json"
-        private const val VERSION: Int = 1
-        private val FINGERPRINT = Regex("[0-9a-f]{64}")
+        private const val VERSION: Int = 2
+        private val ENTRY = Regex("[0-9a-f]{64}(:${BaselineEntries.VALUE.pattern})?")
         private val JSON_FACTORY = JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
     }
 
@@ -60,7 +65,13 @@ class BaselineStore {
         if (!Files.exists(path)) return null
 
         val parsed = parseBaseline(Files.readString(path, StandardCharsets.UTF_8))
-        if (parsed.version != VERSION) {
+        if (parsed.version < VERSION) {
+            throw OutdatedBaselineException(
+                "Baseline $path was written by an earlier Shamash version, so its entries no longer match. " +
+                    "Review the current findings, then replace the baseline.",
+            )
+        }
+        if (parsed.version > VERSION) {
             throw IllegalStateException(
                 "Unsupported baseline version ${parsed.version} in $path (supported: $VERSION).",
             )
@@ -149,14 +160,17 @@ class BaselineStore {
 
     /** Encodes the same versioned baseline format used by the ASM engine. */
     fun serialize(fingerprints: Set<String>): String {
-        require(fingerprints.all(FINGERPRINT::matches)) { "Baseline fingerprints must be lowercase SHA-256 hex strings." }
-        val sb = StringBuilder(64 + fingerprints.size * 72)
+        require(fingerprints.all(ENTRY::matches)) {
+            "Baseline fingerprints must be lowercase SHA-256 hex strings, each optionally followed by ':' and its accepted value."
+        }
+        val entries = BaselineEntries(fingerprints).toSet()
+        val sb = StringBuilder(64 + entries.size * 72)
         sb.append("{\n")
         sb.append("  \"version\": ").append(VERSION).append(",\n")
         sb.append("  \"fingerprints\": [")
 
         var first = true
-        for (fp in fingerprints.sorted()) {
+        for (fp in entries.sorted()) {
             if (!first) sb.append(',')
             sb
                 .append('\n')
@@ -166,7 +180,7 @@ class BaselineStore {
             first = false
         }
 
-        if (fingerprints.isNotEmpty()) {
+        if (entries.isNotEmpty()) {
             sb.append('\n').append("  ")
         }
         sb.append("]\n")
@@ -202,15 +216,20 @@ class BaselineStore {
                                 invalid("\"fingerprints\" must be an array")
                             }
                             val values = LinkedHashSet<String>()
+                            val seen = HashSet<String>()
                             while (true) {
                                 val token = parser.nextToken() ?: invalid("unterminated fingerprints array")
                                 if (token == JsonToken.END_ARRAY) break
                                 if (token != JsonToken.VALUE_STRING) invalid("fingerprints must contain only strings")
-                                val fingerprint = parser.text
-                                if (!FINGERPRINT.matches(fingerprint)) {
-                                    invalid("fingerprint must be a lowercase 64-character SHA-256 hex string")
+                                val entry = parser.text
+                                if (!ENTRY.matches(entry)) {
+                                    invalid(
+                                        "fingerprint must be a lowercase 64-character SHA-256 hex string, " +
+                                            "optionally followed by ':' and its accepted value",
+                                    )
                                 }
-                                if (!values.add(fingerprint)) invalid("duplicate fingerprint")
+                                if (!seen.add(entry.substringBefore(':'))) invalid("duplicate fingerprint")
+                                values += entry
                             }
                             fingerprints = values
                         }

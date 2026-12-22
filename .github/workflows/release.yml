@@ -70,9 +70,6 @@ jobs:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
-          SDKMAN_ENABLED: ${{ vars.SHAMASH_SDKMAN_ENABLED }}
-          SDKMAN_EMAIL: ${{ secrets.SDKMAN_VENDOR_EMAIL }}
-          SDKMAN_PASSWORD: ${{ secrets.SDKMAN_VENDOR_PASSWORD }}
           JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
           JETBRAINS_CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
@@ -103,7 +100,6 @@ jobs:
             fi
           done
           if [[ -z "$HOMEBREW_TAP_TOKEN" ]]; then echo '::error::Configure HOMEBREW_TAP_TOKEN with permission to create a formula PR in aalsanie/homebrew-tap'; missing=1; fi
-          if [[ "$SDKMAN_ENABLED" == true && ( -z "$SDKMAN_EMAIL" || -z "$SDKMAN_PASSWORD" ) ]]; then echo '::error::SDKMAN registration needs SDKMAN_VENDOR_EMAIL and SDKMAN_VENDOR_PASSWORD'; missing=1; fi
           test "$missing" -eq 0
           [[ "$MAVEN_SIGNING_KEY" == *"-----BEGIN PGP PRIVATE KEY BLOCK-----"* ]] || { echo "::error::MAVEN_SIGNING_KEY is not an ASCII-armored private key"; exit 1; }
           [[ "$MAVEN_SIGNING_KEY_ID" =~ ^[0-9A-Fa-f]{8}$ ]] || { echo "::error::MAVEN_SIGNING_KEY_ID must be the final eight hexadecimal characters of the primary signing-key fingerprint"; exit 1; }
@@ -363,13 +359,9 @@ jobs:
         run: ./gradlew --stacktrace :shamash-intellij-plugin:publishPlugin
 
   distribute-cli:
-    name: Distribute CLI with Distroplane (${{ matrix.destination }})
+    name: Distribute CLI with Distroplane (homebrew)
     needs: publish-github
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        destination: ${{ fromJSON(vars.SHAMASH_SDKMAN_ENABLED == 'true' && '["homebrew","sdkman"]' || '["homebrew"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -387,7 +379,6 @@ jobs:
           cp "build/public-release/$archive" "shamash-cli/build/distributions/shamash-${version}.zip"
           python scripts/verify-distribution.py
       - name: Submit the formula to the Homebrew tap for review
-        if: matrix.destination == 'homebrew'
         id: tap
         uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
         env:
@@ -403,23 +394,3 @@ jobs:
       - name: Explain the Homebrew handoff
         if: steps.tap.outputs.pending == 'true'
         run: echo 'The formula is awaiting review in aalsanie/homebrew-tap. Merge the matching PR and test `brew install aalsanie/tap/shamash`. Keep the Homebrew recovery bundle to reconcile this run.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Register the universal archive with SDKMAN
-        if: matrix.destination == 'sdkman'
-        id: sdkman
-        uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
-        env:
-          SDKMAN_EMAIL: ${{ secrets.SDKMAN_VENDOR_EMAIL }}
-          SDKMAN_PASSWORD: ${{ secrets.SDKMAN_VENDOR_PASSWORD }}
-        with:
-          version: 1.0.0
-          command: publish
-          config: distroplane.sdkman.json
-          approve: 'true'
-          credential-mappings: |
-            sdkman-vendor-email=SDKMAN_EMAIL
-            sdkman-vendor-password=SDKMAN_PASSWORD
-          upload-recovery: 'true'
-          recovery-artifact-name: shamash-sdkman-recovery
-      - name: Explain SDKMAN registration
-        if: steps.sdkman.outputs.pending == 'true'
-        run: echo 'SDKMAN has yet to confirm the registration. Reconcile the original SDKMAN run using the retained bundle before advertising the install command.' >> "$GITHUB_STEP_SUMMARY"

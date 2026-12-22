@@ -64,6 +64,19 @@ internal object CliGuidance {
             }
         }
 
+    fun replaceBaseline(
+        project: Path,
+        config: Path?,
+        registry: String?,
+        tool: String? = System.getProperty("shamash.buildTool"),
+    ): String =
+        "To accept the current findings in its place, run " +
+            when (tool) {
+                "gradle" -> "the shamashBaseline Gradle task with --replace."
+                "maven" -> "mvn compile shamash:baseline -Dshamash.replaceBaseline=true."
+                else -> projectCommand("baseline create --force", project, config, registry)
+            }
+
     fun projectCommand(
         command: String,
         project: Path,

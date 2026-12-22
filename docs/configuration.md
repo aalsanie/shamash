@@ -260,12 +260,13 @@ Choose the command that matches your intent.
 | Remove resolved entries and keep new findings visible | `shamash baseline prune` |
 | Replace an existing baseline and accept all current findings | `shamash baseline create --force` |
 
-Commit the baseline file with the policy. The file holds one fingerprint per accepted finding.
+Commit the baseline file with the policy. The file holds one entry per accepted finding. An entry is a fingerprint. For a rule that compares a number with a limit (`graph.max…`, `metrics.max…` and `api.maxPublicTypes`), the accepted number follows the fingerprint.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "fingerprints": [
+    "0435f734cd7c2f367ca346ca62122a77eae18e6db5fb621a23dc1983248d5439:61",
     "f282324a55b5613202f6ba51026f08948351d8970f5d05b411e8f50ab50aa092",
     "f4f232d22e5e1964b1b8e31afa3d883873bccd41fa4a51b70b1392b967dc8752"
   ]
@@ -274,11 +275,13 @@ Commit the baseline file with the policy. The file holds one fingerprint per acc
 
 How findings are recognized:
 
-- A finding is identified by its rule, its severity, its class file path, class, member and details, such as the method count or the class that is depended on. The message text does not matter.
-- When one of them changes, the finding is reported again. A class accepted with 61 methods is reported when it has 62, when it has 60 and is still over the limit, and when the limit or the severity of the rule changes.
+- A finding is identified by its rule, its severity, its class file path, class, member and details, such as the class that is depended on. The message text does not matter. When one of them changes, the finding is reported again.
+- A finding over a limit is accepted up to its number. A class accepted with 61 methods passes with 61 or fewer and is reported with 62. Changing the limit keeps it accepted. Changing the severity of the rule reports it again.
 - A dependency that breaks a layer rule is one finding per pair of classes. An accepted class that starts to use another class of the forbidden layer is reported. One that stops using a class is not.
-- For packages, graphs and transitive role paths, the representative class can change without reopening the finding. Each dependency in a cycle has its own identity. For coupling limits, the package and its count matter. Adding a new edge to an accepted cycle can produce a new finding.
-- Fixed violations stay accepted until removed. After compiling the same modules, run [`shamash baseline prune`](cli.md#baseline-prune) to remove resolved entries. New violations remain visible.
+- For packages, graphs and transitive role paths, the representative class can change without reopening the finding. Each dependency in a cycle has its own identity. A coupling limit is accepted for its package, up to the accepted number. Adding a new edge to an accepted cycle can produce a new finding.
+- Fixed violations stay accepted until removed. After compiling the same modules, run [`shamash baseline prune`](cli.md#baseline-prune). It removes resolved entries and lowers each accepted number to the current one. New violations remain visible.
+
+A baseline written by an earlier Shamash version identifies findings differently. A scan reports every finding, names the file and stops with exit code `3`. Review the findings, then replace the file with `shamash baseline create --force`.
 
 `path` ends in `.json`. A path without that ending is treated as a directory, and the file becomes `baseline.json` inside it.
 

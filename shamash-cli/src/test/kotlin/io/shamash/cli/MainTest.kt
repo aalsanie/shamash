@@ -397,6 +397,120 @@ class MainTest {
     }
 
     @Test
+    fun `baseline of an earlier version stops scan and prune and names the way to replace it`(
+        @TempDir tmp: Path,
+    ) {
+        val args = arrayOf("--project", tmp.toString())
+        compileJava(tmp, "demo.Service", "package demo; public class Service { void a() {} void b() {} }")
+        writeConfig(tmp, discoveryLikeConfig(1))
+        assertEquals(0, runCli("baseline", "create", *args).exitCode)
+        val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
+        val earlier = "{\"version\":1,\"fingerprints\":[\"${"a".repeat(64)}\"]}"
+        Files.writeString(baseline, earlier)
+        val reason = "was written by an earlier Shamash version, so its entries no longer match. Review the current findings"
+        val replace = "To accept the current findings in its place, run shamash baseline create --force --project"
+
+        val scan = runCli("scan", *args, "--fail-on", "WARNING")
+        assertEquals(3, scan.exitCode, diagnostics(scan))
+        assertTrue(scan.stderr.contains("Engine error: Baseline handling failed: Baseline "), diagnostics(scan))
+        assertTrue(scan.stderr.contains(reason), diagnostics(scan))
+        assertTrue(scan.stderr.contains(replace), diagnostics(scan))
+        assertTrue(scan.stdout.contains("demo.Service"), diagnostics(scan))
+        assertFalse(scan.stdout.contains("accepted by the baseline"), diagnostics(scan))
+
+        val prune = runCli("baseline", "prune", *args)
+        assertEquals(3, prune.exitCode, diagnostics(prune))
+        assertTrue(prune.stderr.contains("Cannot prune "), diagnostics(prune))
+        assertTrue(prune.stderr.contains(reason), diagnostics(prune))
+        assertTrue(prune.stderr.contains(replace), diagnostics(prune))
+        assertFalse(prune.stderr.contains("Restore a valid baseline"), diagnostics(prune))
+        assertEquals(earlier, baseline.readText())
+
+        val refused = runCli("baseline", "create", *args)
+        assertEquals(2, refused.exitCode, diagnostics(refused))
+        assertEquals(earlier, baseline.readText())
+        val replaced = runCli("baseline", "create", *args, "--force")
+        assertEquals(0, replaced.exitCode, diagnostics(replaced))
+        assertTrue(baseline.readText().contains("\"version\": 2"), baseline.readText())
+        val accepted = runCli("scan", *args, "--fail-on", "WARNING")
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+        assertTrue(accepted.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(accepted))
+        assertFalse(accepted.stderr.contains("Baseline handling failed"), diagnostics(accepted))
+    }
+
+    @Test
+    fun `accepted limit finding passes while it improves and fails when it grows`(
+        @TempDir tmp: Path,
+    ) {
+        val args = arrayOf("--project", tmp.toString())
+
+        fun compile(methods: Int) =
+            compileJava(
+                tmp,
+                "demo.Service",
+                "package demo; public class Service { " + (1..methods).joinToString(" ") { "void m$it() {}" } + " }",
+            )
+
+        fun scan() = runCli("scan", *args, "--fail-on", "WARNING")
+
+        fun prune() = runCli("baseline", "prune", *args)
+        writeConfig(tmp, discoveryLikeConfig(1))
+        compile(4)
+        assertEquals(0, runCli("baseline", "create", *args).exitCode)
+        val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
+
+        fun acceptedValue() =
+            Regex("\"[0-9a-f]{64}:(\\d+)\"")
+                .findAll(baseline.readText())
+                .single()
+                .groupValues[1]
+                .toInt()
+        val accepted = acceptedValue()
+
+        compile(3)
+        val improved = scan()
+        assertEquals(0, improved.exitCode, diagnostics(improved))
+        assertTrue(improved.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(improved))
+        assertEquals(accepted, acceptedValue())
+
+        compile(5)
+        val grown = scan()
+        assertEquals(4, grown.exitCode, diagnostics(grown))
+        assertTrue(grown.stdout.contains("demo.Service"), diagnostics(grown))
+        assertFalse(grown.stdout.contains("accepted by the baseline"), diagnostics(grown))
+        val whileWorse = prune()
+        assertEquals(0, whileWorse.exitCode, diagnostics(whileWorse))
+        for (line in listOf(
+            "Resolved entries removed: 0",
+            "Accepted values lowered: 0",
+            "Remaining accepted entries: 1",
+            "Findings outside the baseline: 1",
+        )) {
+            assertTrue(whileWorse.stdout.lines().contains(line), diagnostics(whileWorse))
+        }
+        assertEquals(accepted, acceptedValue())
+
+        compile(3)
+        val pruned = prune()
+        assertEquals(0, pruned.exitCode, diagnostics(pruned))
+        for (line in listOf(
+            "Resolved entries removed: 0",
+            "Accepted values lowered: 1",
+            "Remaining accepted entries: 1",
+            "Findings outside the baseline: 0",
+        )) {
+            assertTrue(pruned.stdout.lines().contains(line), diagnostics(pruned))
+        }
+        assertEquals(accepted - 1, acceptedValue())
+        assertEquals(0, scan().exitCode)
+
+        compile(4)
+        val returned = scan()
+        assertEquals(4, returned.exitCode, diagnostics(returned))
+        assertTrue(returned.stdout.contains("demo.Service"), diagnostics(returned))
+    }
+
+    @Test
     fun `baseline create switches a block-style generate entry to verify`(
         @TempDir tmp: Path,
     ) {
@@ -519,7 +633,7 @@ class MainTest {
 
         val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
         assertTrue(Files.exists(baseline))
-        val invalid = "{\"version\":1,\"fingerprints\":[\"bad\" \"also-bad\"]}"
+        val invalid = "{\"version\":2,\"fingerprints\":[\"bad\" \"also-bad\"]}"
         Files.writeString(baseline, invalid, StandardCharsets.UTF_8)
 
         val result = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")

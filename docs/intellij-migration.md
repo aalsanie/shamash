@@ -1,6 +1,6 @@
 # Using the V1 IntelliJ plugin
 
-Open an imported Java or Kotlin JVM project and open **Tools → Shamash**. Select **Analyze project**. In **Findings**, select a cycle, choose a reference and click **Open source**. **Explore** shows incoming and outgoing package dependencies. If results are incomplete, open **Details** to see which sources were included and what to do next.
+The plugin supports IntelliJ IDEA 2024.2.1 through 2026.3. Open an imported Java or Kotlin JVM project and open **Tools → Shamash**. Select **Analyze project**. In **Findings**, select a cycle, choose a reference and click **Open source**. **Explore** shows incoming and outgoing package dependencies. If results are incomplete, open **Details** to see which sources were included and what to do next.
 
 ## Upgrading an existing project
 

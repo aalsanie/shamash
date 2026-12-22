@@ -8,7 +8,9 @@
 package io.shamash.cli
 
 import io.shamash.artifacts.baseline.BaselineCoordinator
+import io.shamash.artifacts.baseline.BaselineEntries
 import io.shamash.artifacts.baseline.BaselineStore
+import io.shamash.artifacts.baseline.OutdatedBaselineException
 import io.shamash.artifacts.contract.FindingSeverity
 import io.shamash.artifacts.report.layout.ExportOutputLayout
 import io.shamash.asm.core.config.ProjectLayout
@@ -589,6 +591,9 @@ private class ScanCommand(
             return ExitCode.RUNTIME_ERROR
         }
         engine.errors.forEach { Console.errln("Engine error: ${it.message}") }
+        if (engine.errors.any { it.cause?.type == OutdatedBaselineException::class.qualifiedName }) {
+            Console.errln(CliGuidance.replaceBaseline(projectRoot, projectConfig, registryId))
+        }
 
         val findings = engine.findings
         val counts = findings.groupingBy { it.severity }.eachCount()
@@ -812,7 +817,13 @@ private class BaselineCommand(
                         store.loadFile(baselinePath)
                     } catch (e: Exception) {
                         Console.errln("Cannot prune $baselinePath. ${e.message}")
-                        Console.errln("Restore a valid baseline from version control, then retry pruning.")
+                        Console.errln(
+                            if (e is OutdatedBaselineException) {
+                                CliGuidance.replaceBaseline(projectRoot, configPath, registryId)
+                            } else {
+                                "Restore a valid baseline from version control, then retry pruning."
+                            },
+                        )
                         return ExitCode.RUNTIME_ERROR
                     }
                 requireNotNull(existing) { "No baseline at $baselinePath. Run baseline create first." }.fingerprints
@@ -850,7 +861,8 @@ private class BaselineCommand(
             return ExitCode.RUNTIME_ERROR
         }
         val current = BaselineCoordinator().computeFingerprints(projectRoot, engine.findings)
-        val retained = if (prune) accepted.intersect(current) else current
+        val baseline = BaselineEntries(accepted)
+        val retained = if (prune) baseline.retain(BaselineEntries(current)) else current
         val bytes = store.serialize(retained).toByteArray(StandardCharsets.UTF_8)
         try {
             check(Files.readString(configPath) == originalPolicy) { "Policy changed during analysis. Review it and retry." }
@@ -864,8 +876,9 @@ private class BaselineCommand(
         }
         if (prune) {
             Console.println("Resolved entries removed: ${accepted.size - retained.size}")
+            Console.println("Accepted values lowered: ${retained.count { it !in accepted }}")
             Console.println("Remaining accepted entries: ${retained.size}")
-            Console.println("Findings outside the baseline: ${current.size - retained.size}")
+            Console.println("Findings outside the baseline: ${current.count { !baseline.accepts(it) }}")
             Console.println("Run " + CliGuidance.projectCommand("scan", projectRoot, configPath, registryId) + " to check the policy.")
             return ExitCode.OK
         }

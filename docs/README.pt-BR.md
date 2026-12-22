@@ -65,7 +65,7 @@ shamash scan
 
 ## Adotar em código existente
 
-Crie uma linha de base apenas se quiser aceitar **todos** os resultados atuais. Uma métrica que mudou e continua acima do limite volta a aparecer, mesmo que tenha melhorado.
+Crie uma linha de base apenas se quiser aceitar **todos** os resultados atuais. Um resultado aceito acima de um limite, como uma classe com métodos demais, só volta a aparecer se o valor aumentar.
 
 ```sh
 shamash baseline create

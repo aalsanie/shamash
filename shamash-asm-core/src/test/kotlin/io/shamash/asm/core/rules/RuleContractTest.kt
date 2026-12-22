@@ -195,7 +195,7 @@ class RuleContractTest {
     }
 
     @Test
-    fun `accepted graph findings stay accepted until the graph changes`() {
+    fun `accepted graph findings stay accepted until the graph gets worse`() {
         val base = Files.createTempDirectory("shamash-graph-baseline")
         try {
             val rules =
@@ -248,17 +248,12 @@ class RuleContractTest {
             assertEquals(12, grown.summary.findingStats.acceptedByBaseline)
 
             val four = clazz("d.Four")
-            val coupled =
-                ShamashAsmEngine().analyze(
-                    base,
-                    "demo",
-                    verify,
-                    facts.copy(classes = facts.classes + four, edges = facts.edges + edge(one, four)),
-                )
+            val wider = facts.copy(classes = facts.classes + four, edges = facts.edges + edge(one, four))
+            val coupled = ShamashAsmEngine().analyze(base, "demo", verify, wider)
             assertTrue(coupled.isSuccess, coupled.errors.toString())
+            // A third package halves the density, so the accepted density still covers it.
             assertEquals(
                 setOf(
-                    "graph.maxDependencyDensity" to null,
                     "graph.maxEdgeCount" to null,
                     "metrics.maxFanIn" to "d",
                     "metrics.maxFanOut" to "b",
@@ -267,8 +262,25 @@ class RuleContractTest {
                 ),
                 coupled.findings.map { it.ruleId to it.data["node"] }.toSet(),
             )
-            assertEquals(6, coupled.findings.size)
-            assertEquals(7, coupled.summary.findingStats.acceptedByBaseline)
+            assertEquals(5, coupled.findings.size)
+            assertEquals(8, coupled.summary.findingStats.acceptedByBaseline)
+
+            assertTrue(ShamashAsmEngine().analyze(base, "demo", generate, wider).isSuccess)
+            val denser = ShamashAsmEngine().analyze(base, "demo", verify, wider.copy(edges = wider.edges + edge(four, three)))
+            assertTrue(denser.isSuccess, denser.errors.toString())
+            assertEquals(
+                setOf(
+                    "graph.noCycles" to null,
+                    "graph.maxDependencyDensity" to null,
+                    "graph.maxEdgeCount" to null,
+                    "metrics.maxFanIn" to "c",
+                    "metrics.maxFanOut" to "d",
+                    "metrics.maxPackageSpread" to "d",
+                ),
+                denser.findings.map { it.ruleId to it.data["node"] }.toSet(),
+            )
+            assertEquals(7, denser.findings.size)
+            assertEquals(10, denser.summary.findingStats.acceptedByBaseline)
         } finally {
             base.toFile().deleteRecursively()
         }

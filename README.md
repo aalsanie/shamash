@@ -65,7 +65,7 @@ shamash scan
 
 ## Adopt it on existing code
 
-Create a baseline only when you’re ready to accept **all** current findings. A changed measurement can count as a new finding, even if it improves but still exceeds the limit.
+Create a baseline only when you’re ready to accept **all** current findings. A finding accepted over a limit, such as a class with too many methods, is reported again only when its number grows.
 
 ```sh
 shamash baseline create

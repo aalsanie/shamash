@@ -7,6 +7,7 @@
  */
 package io.shamash.asm.core.engine
 
+import io.shamash.artifacts.baseline.BaselineEntries
 import io.shamash.artifacts.baseline.BaselineFingerprint
 import io.shamash.artifacts.baseline.BaselineStore
 import io.shamash.artifacts.contract.Finding
@@ -319,7 +320,7 @@ class ShamashAsmEngine
                 } catch (t: Throwable) {
                     errors +=
                         EngineError.baselineFailed(
-                            message = "Baseline handling failed",
+                            message = listOfNotNull("Baseline handling failed", t.message).joinToString(": "),
                             details = mapOf("path" to baselinePath.toString(), "mode" to config.baseline.mode.name),
                             t = t,
                         )
@@ -608,6 +609,7 @@ class ShamashAsmEngine
             val baselineFingerprints: Set<String> = loadBaselineFile(baselinePath)
             if (baselineFingerprints.isEmpty()) return findings
 
+            val accepted = BaselineEntries(baselineFingerprints)
             val out = ArrayList<Finding>(findings.size)
             for (f in findings) {
                 val targetPath =
@@ -623,8 +625,7 @@ class ShamashAsmEngine
                         target = targetPath,
                     )
 
-                val fp = BaselineFingerprint.sha256Hex(f, normalizedPath)
-                if (fp !in baselineFingerprints) out += f
+                if (!accepted.accepts(BaselineFingerprint.entry(f, normalizedPath))) out += f
             }
             return out
         }
@@ -649,7 +650,7 @@ class ShamashAsmEngine
                         target = targetPath,
                     )
 
-                out += BaselineFingerprint.sha256Hex(f, normalizedPath)
+                out += BaselineFingerprint.entry(f, normalizedPath)
             }
             return out
         }
