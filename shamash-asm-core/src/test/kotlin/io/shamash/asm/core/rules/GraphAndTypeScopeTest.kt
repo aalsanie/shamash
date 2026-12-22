@@ -200,10 +200,11 @@ class GraphAndTypeScopeTest {
             )
             assertEquals(listOf("a.A", "b.B"), defaults.map { it.classFqn })
             assertEquals(listOf("classes/a/A.class", "classes/b/B.class"), defaults.map { it.filePath })
+            if (evaluator is MaxFanOutRule) assertEquals(listOf("b", "a"), defaults.map { it.data["examples"] })
             for (finding in defaults) {
                 assertEquals(
                     mapOf("granularity" to "package", "includeExternal" to "false", "count" to "1", "max" to "0"),
-                    finding.data - "node",
+                    finding.data - "node" - "examples",
                 )
             }
             for (value in listOf("package", "", "unknown", 5, null)) {

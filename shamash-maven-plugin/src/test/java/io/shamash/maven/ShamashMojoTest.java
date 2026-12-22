@@ -31,6 +31,27 @@ public class ShamashMojoTest {
         assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("code 2"));
     }
 
+    @Test public void defaultPolicySelectionUsesTheCliAndRequiresAPolicy() throws Exception {
+        var mojo = mojo("scan", "jar");
+        set(mojo, "configFile", null);
+        var output = files.newFolder("target", "classes");
+        var src = files.newFile("Orders.java");
+        java.nio.file.Files.writeString(src.toPath(), "class Orders {}");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", output.getPath(), src.getPath()));
+        assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("code 2"));
+        set(mojo, "command", "init");
+        mojo.execute();
+        var shortPath = files.getRoot().toPath().resolve("shamash/configs/asm.yml");
+        var longPath = shortPath.resolveSibling("asm.yaml");
+        java.nio.file.Files.move(shortPath, longPath);
+        assertThrows(MojoFailureException.class, mojo::execute);
+        assertFalse(java.nio.file.Files.exists(shortPath));
+        set(mojo, "command", "scan");
+        mojo.execute();
+        java.nio.file.Files.copy(longPath, shortPath);
+        assertTrue(assertThrows(MojoFailureException.class, mojo::execute).getMessage().contains("code 2"));
+    }
+
     @Test public void blankAndOmittedRegistriesUseTheDefaultAndKeepFailuresVisible() throws Exception {
         var mojo = mojo("init", "jar");
         mojo.execute();

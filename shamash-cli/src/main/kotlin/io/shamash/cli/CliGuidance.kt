@@ -33,6 +33,37 @@ internal object CliGuidance {
             }
         }
 
+    // The build plugins fork the CLI. Users can recover using the same tool without installing the CLI separately.
+    fun policyHint(
+        option: String? = null,
+        tool: String? = System.getProperty("shamash.buildTool"),
+    ): String =
+        when (tool) {
+            "gradle" -> {
+                if (option == null) {
+                    "Run the shamashInit Gradle task or set shamash.configFile to your existing policy."
+                } else {
+                    "Set shamash.configFile in the Gradle build to select one policy."
+                }
+            }
+
+            "maven" -> {
+                if (option == null) {
+                    "Run mvn shamash:init or set -Dshamash.configFile to your existing policy."
+                } else {
+                    "Use -Dshamash.configFile=<path> to select one policy."
+                }
+            }
+
+            else -> {
+                if (option == null) {
+                    "Choose a policy with --config or create one with shamash init."
+                } else {
+                    "Choose one explicitly with $option <path>. Relative paths are resolved under --project."
+                }
+            }
+        }
+
     fun projectCommand(
         command: String,
         project: Path,
@@ -143,11 +174,17 @@ internal object GitHubScanFeedback {
                                     findings.asSequence().filter { it.severity == severity }
                                 }.take(10)
                         appendLine("<table><thead><tr><th>Severity</th><th>Rule</th><th>Finding</th><th>Location</th></tr></thead><tbody>")
-                        for (finding in sample) {
-                            val location = finding.classFqn ?: finding.filePath
+                        val hints = mutableSetOf<String>()
+                        for (group in FindingGuidance.groups(sample.toList())) {
+                            val finding = group.first()
+                            val locations = group.joinToString("<br>") { data(FindingGuidance.location(it, group.size > 1)) }
+                            val advice = FindingGuidance.advice(finding)?.takeIf(hints::add)
+                            val message =
+                                listOfNotNull(FindingGuidance.describe(group), FindingGuidance.examples(finding), advice)
+                                    .joinToString("<br>") { data(it) }
                             appendLine(
                                 "<tr><td>${finding.severity}</td><td>${data(finding.ruleId)}</td>" +
-                                    "<td>${data(finding.message)}</td><td>${data(location)}</td></tr>",
+                                    "<td>$message</td><td>$locations</td></tr>",
                             )
                         }
                         appendLine("</tbody></table>")

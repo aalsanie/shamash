@@ -75,6 +75,14 @@ def verify_license_payload(archive, version, expected_license):
     require(bool(archive.read("META-INF/THIRD_PARTY_NOTICES.md").strip()), "Empty third-party notices")
 
 
+def verify_maven_descriptor(xml, version):
+    descriptor = ET.fromstring(xml)
+    require(descriptor.findtext("version") == version, "Wrong Maven plugin descriptor version")
+    goals = sorted(goal.text or "" for goal in descriptor.findall("mojos/mojo/goal"))
+    expected = ["baseline", "check", "init"]
+    require(goals == expected, f"Expected Maven goals {expected}, found {goals}")
+
+
 def verify(repository, version, signed=False, signer_fingerprint=None, build_tools=False):
     if signed:
         require(signer_fingerprint is not None, "--signed requires --signer-fingerprint")
@@ -160,9 +168,7 @@ def verify(repository, version, signed=False, signer_fingerprint=None, build_too
                 require(jar.read("io/shamash/gradle/version.txt").decode().strip() == version, "Wrong Gradle CLI runtime version")
                 require("META-INF/gradle-plugins/io.github.aalsanie.shamash.properties" in names, "Missing Gradle plugin descriptor")
             if module == "shamash-maven-plugin":
-                descriptor = ET.fromstring(jar.read("META-INF/maven/plugin.xml"))
-                require(descriptor.findtext("version") == version, "Wrong Maven plugin descriptor version")
-                require({goal.text for goal in descriptor.findall("mojos/mojo/goal")} == {"init", "check"}, "Missing Maven goals")
+                verify_maven_descriptor(jar.read("META-INF/maven/plugin.xml"), version)
             manifest = jar.read("META-INF/MANIFEST.MF").decode()
             require(f"Implementation-Version: {version}" in manifest, f"Missing runtime version: {module}")
             require("META-INF/LICENSE" in names, f"Missing license: {module}")

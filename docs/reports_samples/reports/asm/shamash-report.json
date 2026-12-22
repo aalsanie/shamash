@@ -47,7 +47,7 @@
       "message": "Forbidden internal name pattern matched public API type: 'com/acme/api/GeneratedProxy' (matched: .*GeneratedProxy.*)",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class",
-      "fingerprint": "05fa363a9bfc86395f9e39b0d04c6387e3ba53735714f772516f11eecfa6f54d",
+      "fingerprint": "e1133c6c4c2521530235207829f80b51e60c814ef96377ed95403fb14453c11b",
       "classFqn": "com.acme.api.GeneratedProxy"
     },
     {
@@ -63,7 +63,7 @@
       "message": "Package 'com.acme.api' is not allowed for class 'com.acme.api.PublicApi1'.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class",
-      "fingerprint": "e7275ece8e9b1505b2c38e3377db7485e3316fc834f2cd962bf1eb4dfbd76967",
+      "fingerprint": "f271d53dbc4e1739c194de0e85923249b242ab6dbcb72f94e1cd28b30a5d4c7e",
       "classFqn": "com.acme.api.PublicApi1"
     },
     {
@@ -79,7 +79,7 @@
       "message": "Forbidden annotation 'com.acme.annotations.InternalApi' used on class 'com.acme.core.CoreService' (matched: ^com\\.acme\\.annotations\\.InternalApi$)",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "11116f386328ed507dbb7f6e7e5b9e05d1c55419da5b4410e152d8e10fb7901d",
+      "fingerprint": "9e19276c86d0601cd2ff20433ae4f5d0979ab9e89c914ad9e8da82157fa2d678",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -87,7 +87,7 @@
       "message": "Disallowed role dependency observed: 'core' -> 'annotations' (not in allow list). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "a74fb301f2f1ff612655f863c92592ab836a0e4422593b8c101e7b1070485d85",
+      "fingerprint": "e88b08290c5c2bf5962a70dc8c2068f869f6576c30f9041c0fc828aab57c7652",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -95,7 +95,7 @@
       "message": "Disallowed role dependency observed: 'core' -> 'infra' (not in allow list). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "b3534990395c3ee857a38c0d8bee2490a276915fbc0d30101b4cd628a46c2b51",
+      "fingerprint": "9f9fbbe29213317b5d716b534005d3db65c84b7fefaff2d208a7ab2b5a85e2bd",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -111,7 +111,7 @@
       "message": "Field count (4) exceeds max (0) for class 'com.acme.core.CoreService'.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "402d80558305ae69c3a6a0cecc4f21fb03dba6a4abddae0f8b7c206394a99027",
+      "fingerprint": "1aa3f8a6b3b115f9bbde552a97b7ec9a45e112b23eac6558484b581dcac37430",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -119,7 +119,7 @@
       "message": "Method count (7) exceeds max (0) for class 'com.acme.core.CoreService'.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "51eada2e35bdc55d4b1e764039794de17f1142364b2f6c1fccdc9550d0ed5cde",
+      "fingerprint": "32f42dd13b4e25812e4852b1044a217e6aef7ed867bacd5a312160a115b7b015",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -135,7 +135,7 @@
       "message": "Class 'com.acme.core.CoreService' has bytecode origin outside allowed roots: build/libs/pit-violation.jar",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "5a4521b549cc95fe57d56cd6946ca7170a2f06dca57ed62ec730cdd17e9bb616",
+      "fingerprint": "64784190dd0d2869e0af1417b330ed1c1dd9c0cb178e5157cf8f2826cb7bb208",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -143,7 +143,7 @@
       "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "490b8ff44e9d02f57b9478b63d975041c6b92d647fdfe4b38c56c1cb12af51a3",
+      "fingerprint": "3f0f5c99a71bb5df51687528cb593bc2159706211550d82da52aef0ac9eb9a0a",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -151,7 +151,7 @@
       "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "dbf01fbd3d5f79906a36c1764b3f3007bbf43a1062ca5eb13ce4613f87df4d9c",
+      "fingerprint": "94962a10f447ccec93bc723f55e2d4cff4d6220e7ed641de4813fe815d14e5c8",
       "classFqn": "com.acme.core.CoreService"
     },
     {
@@ -159,7 +159,7 @@
       "message": "Package 'com.acme.forbidden' is forbidden for class 'com.acme.forbidden.BadPlace' (matched: ^com\\.acme\\.forbidden(\\..*)?$).",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class",
-      "fingerprint": "9c278da6e024da45757ec745ea8687427e434e84a696613550ff2feaa4e08ec9",
+      "fingerprint": "2792c5412d6ed664b3cfb6caa2ff7e88fc4534909375920bd0015c9dbd2bd17b",
       "classFqn": "com.acme.forbidden.BadPlace"
     },
     {
@@ -167,7 +167,7 @@
       "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "56613ae7fad891de269faf38891b0f2dd69ee6e67abad08d6078427b6a3f0350",
+      "fingerprint": "6061e5b84970f0f473d54323b6074b4de4e3744cb00a5d3b300417a3422f44a7",
       "classFqn": "com.acme.infra.InfraRepo"
     },
     {
@@ -175,7 +175,7 @@
       "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "98e5883b8f57f6870e3575120634340b7416064ea960f208d97ca53842dfb94c",
+      "fingerprint": "1b33dd1f0f48207be883f801ecb900fcf3608983f429c49fdb36699c3bd6e20b",
       "classFqn": "com.acme.infra.InfraRepo"
     },
     {
@@ -183,7 +183,7 @@
       "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "ff557299d49512bf2d52b0833dc70126617de2fea8229ce87de7ceb6b46504db",
+      "fingerprint": "99d38fbdc102848dd9ca86645fcf7405c37ec1a28ee323b13666a6b27f080b0e",
       "classFqn": "com.acme.infra.InfraRepo"
     },
     {
@@ -207,7 +207,7 @@
       "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "3452ac35cb6c917c049b4f3425988beeb8482982f73e2433b48237743cd4bdc6",
+      "fingerprint": "e86065dd50f02b3920533b60ec8c346498e746c7b6d13dd157e8f169636b6065",
       "classFqn": "com.acme.infra.InfraRepo"
     },
     {
@@ -215,7 +215,7 @@
       "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "965f133fbf1a3646767a003c62118834ef1098450090925d9a06c679ce9245d1",
+      "fingerprint": "fac03532ecce34ab8565e1d40382dbccc56770d2096a9049b8541e81c33590f9",
       "classFqn": "com.acme.infra.InfraRepo"
     },
     {
@@ -223,7 +223,7 @@
       "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.",
       "severity": "ERROR",
       "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
-      "fingerprint": "98eebada93556f1b541a4aac51000deb868adca658683c08b47f8a898f69e717",
+      "fingerprint": "bf214781720af37517677947283c2ba25d2a2a68106e1c29037616a405c65a09",
       "classFqn": "com.acme.infra.InfraRepo"
     }
   ]

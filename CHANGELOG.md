@@ -13,10 +13,17 @@
 - Run the CLI on Windows without installing Java. `shamash-cli-1.0.0-windows-x64.zip` contains its own runtime. [Installation](QUICK_START.md#windows).
 - Reference pages for the [built-in rules](docs/rules.md), the [policy file](docs/configuration.md) and the [CLI and GitHub Action](docs/cli.md).
 - The Gradle plugin declares support for the configuration cache.
+- Use [`shamash baseline prune`](docs/cli.md#baseline-prune) after a cleanup to remove resolved entries without accepting new violations.
+- Set [`analysis.graphs.moduleRoot`](docs/configuration.md#analysis) to keep module boundaries stable when packages change.
+- The CLI and GitHub summary group related cycle dependencies, give next steps for common findings and show up to five example dependencies for fan-out findings.
 
 ### Fixed
 
 - The Bash and PowerShell installers handle the CLI release ZIP.
+- Accepting an annotated class, field or method no longer accepts a different class or member with the same signature in the same output.
+- Baseline creation verifies the policy change before writing. A missing path, conflicting report path or incomplete analysis leaves the baseline untouched.
+- A transitive role rule can select a starting role and still find paths through intermediate roles.
+- Default policies include production packages named `generated`.
 - The CLI returns exit code `2` for malformed arguments and ambiguous config paths. `shamash init` recognizes an existing `asm.yaml`.
 - An option value can match a command name. An extra command after `scan` now produces an error and a recovery hint.
 - A mistyped command lists the available commands instead of a parser message.
@@ -34,6 +41,9 @@
 
 ### Changed
 
+- The GitHub Action and build plugins require a policy by default. Set `allow-discovery: true` on the Action to allow a report-only run without a policy. The CLI supports `scan --require-config` for automation.
+- The CLI, build plugins and JVM runner accept a single `asm.yml` or `asm.yaml`. If both exist, choose a policy explicitly.
+- Recompile JVM integrations that instantiate `EngineRunSummary` or use the Kotlin `copy` methods on `EngineRunSummary` or `GraphsConfig`. The new fields change those binary signatures.
 - Core libraries and the CLI use AGPL-3.0-only. The IntelliJ plugin source uses Apache-2.0 and its bundled core libraries use AGPL-3.0-only.
 - The artifacts API supports reading a baseline by path and encoding it as JSON.
 - Remove `layeringViolations` from `OverallWeights` constructor calls and scoring configurations when upgrading.
@@ -42,7 +52,7 @@
 - With `direction: transitive`, `arch.forbiddenRoleDependencies` reports each dependency between roles that leads to the forbidden role, also when a direct dependency exists.
 - `graph.noCycles` reports one finding per dependency that is part of a cycle, shown at a class that creates it, instead of up to ten cycles shown at the alphabetically first class.
 - `metrics.maxFanIn`, `metrics.maxFanOut` and `metrics.maxPackageSpread` report one finding per package over the limit. Each names the package and is shown at a class of that package, instead of one finding with a count.
-- Create the baseline again after upgrading from 0.92.x. Most built-in rules identify their findings differently, so their old entries no longer match. Review the scan, then run `shamash baseline create --force`.
+- **Upgrading from an earlier version or V1 candidate?** Recompile and run `shamash scan`. File-based findings now identify the class and member. Previous baseline entries may no longer match. Review all current findings before using `shamash baseline create --force` to accept them together.
 - Findings of the dependency rules carry the class that is depended on in the data entry `dependency`, and a cycle dependency in `from` and `to`. The entries `examples`, `examplesTruncated`, `allowCount`, `allowPackagesCount`, `path`, `cycle`, `cycleIndex`, `cycleCount` and `cyclesTruncated` are gone from these rules.
 - The policies written by `shamash init` and the scan without a policy skip Gradle's test output (`build/classes/*/test`) instead of every folder named `test`. Production packages with a segment named `test` are now checked.
 - `analysis.graphs.granularity: MODULE` builds one node per package directly below the package that all scanned classes share, instead of one per first package segment.

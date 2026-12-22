@@ -22,7 +22,8 @@ TRUSTED_ARTIFACT = re.compile(
     r"https://(?:"
     r"github\.com/(?:gradle/gradle-distributions|JetBrains/kotlin)/releases/download/|"
     r"(?:services|downloads)\.gradle\.org/distributions/|"
-    r"repo\.maven\.apache\.org/maven2/"
+    r"repo\.maven\.apache\.org/maven2/|"
+    r"plugins\.gradle\.org/m2/"
     r")",
     re.I,
 )
@@ -75,7 +76,12 @@ def run(command: list[str]) -> int:
 
         if code == 0:
             return 0
-        if attempt == MAX_ATTEMPTS or not retryable_artifact_failure("".join(lines)):
+        log = "".join(lines)
+        if attempt == MAX_ATTEMPTS or not retryable_artifact_failure(log):
+            if "UnknownPluginException" in log and "org.gradle.toolchains.foojay-resolver-convention" in log:
+                print("Gradle could not resolve the Foojay toolchain plugin during setup. "
+                      "Check access to the Gradle Plugin Portal and the version in settings.gradle.kts. "
+                      "Rerun this job after resolving the dependency. Its tests have not run.", flush=True)
             return code
         pause = BACKOFF_SECONDS[attempt - 1]
         print(f"Transient artifact download failure (exit {code}); retrying after {pause}s.", flush=True)

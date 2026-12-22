@@ -39,19 +39,15 @@ public class ShamashPluginTest {
         project.getPluginManager().apply(ShamashPlugin.class);
         JavaExec init = (JavaExec) project.getTasks().getByName("shamashInit");
         JavaExec scan = (JavaExec) project.getTasks().getByName("shamashCheck");
-        var defaultFile = project.file("shamash/configs/asm.yml");
-        String defaultPolicy = defaultFile.getAbsolutePath();
-        assertTrue(assertThrows(org.gradle.api.GradleException.class, () -> arguments(scan)).getMessage().contains("shamashInit"));
-        java.nio.file.Files.createDirectories(defaultFile.toPath().getParent());
-        java.nio.file.Files.createFile(defaultFile.toPath());
-        assertEquals(List.of("scan", "--config", defaultPolicy, "--fail-on", "ERROR"), arguments(scan));
-        assertEquals(List.of("init", "--path", defaultPolicy), arguments(init));
+        assertEquals(List.of("scan", "--require-config", "--fail-on", "ERROR"), arguments(scan));
+        assertEquals(List.of("init"), arguments(init));
 
         var settings = project.getExtensions().getByType(ShamashExtension.class);
         var file = project.file("policies/team rules.yml");
+        settings.getConfigFile().set(file);
+        assertTrue(assertThrows(org.gradle.api.GradleException.class, () -> arguments(scan)).getMessage().contains("shamashInit"));
         java.nio.file.Files.createDirectories(file.toPath().getParent());
         java.nio.file.Files.createFile(file.toPath());
-        settings.getConfigFile().set(file);
         settings.getFailOn().set("WARNING");
         settings.getRegistry().set("team");
         assertEquals(List.of("scan", "--config", file.getAbsolutePath(), "--fail-on", "WARNING", "--registry", "team"), arguments(scan));
@@ -71,16 +67,12 @@ public class ShamashPluginTest {
                 item instanceof org.gradle.api.tasks.TaskProvider && ((org.gradle.api.tasks.TaskProvider<?>) item).getName().equals("classes")));
         assertFalse(check.getTaskDependencies().getDependencies(check).contains(baseline));
 
-        var policy = project.file("shamash/configs/asm.yml");
-        assertTrue(assertThrows(org.gradle.api.GradleException.class, () -> arguments(baseline)).getMessage().contains("shamashInit"));
-        java.nio.file.Files.createDirectories(policy.toPath().getParent());
-        java.nio.file.Files.createFile(policy.toPath());
-        assertEquals(List.of("baseline", "create", "--config", policy.getAbsolutePath()), arguments(baseline));
+        assertEquals(List.of("baseline", "create"), arguments(baseline));
 
         var settings = project.getExtensions().getByType(ShamashExtension.class);
         settings.getFailOn().set("WARNING");
         settings.getRegistry().set("team");
-        assertEquals(List.of("baseline", "create", "--config", policy.getAbsolutePath(), "--registry", "team"), arguments(baseline));
+        assertEquals(List.of("baseline", "create", "--registry", "team"), arguments(baseline));
     }
 
     @Test public void baselineReplacesTheExistingFileOnlyWhenAsked() throws Exception {
@@ -92,6 +84,7 @@ public class ShamashPluginTest {
         java.nio.file.Files.createDirectories(policy.toPath().getParent());
         java.nio.file.Files.createFile(policy.toPath());
 
+        project.getExtensions().getByType(ShamashExtension.class).getConfigFile().set(policy);
         assertEquals("replace", ShamashBaselineTask.class.getMethod("getReplace")
                 .getAnnotation(org.gradle.api.tasks.options.Option.class).option());
         assertFalse(baseline.getReplace().get());

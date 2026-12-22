@@ -167,6 +167,17 @@ class NoCyclesRuleTest {
     }
 
     @Test
+    fun explicitRootKeepsCyclesStableWithUnrelatedPackages() {
+        val cfg = config(Granularity.MODULE)
+        val fixed = cfg.copy(analysis = cfg.analysis.copy(graphs = cfg.analysis.graphs.copy(moduleRoot = "com.acme")))
+        val edges = listOf("com.acme.orders.A" to "com.acme.billing.B", "com.acme.billing.B" to "com.acme.orders.A")
+        val before = NoCyclesRule().evaluate(facts(edges), rule(), fixed)
+        val after = NoCyclesRule().evaluate(facts(edges + ("org.example.Utility" to "com.acme.orders.A")), rule(), fixed)
+        assertEquals(2, before.size)
+        assertEquals(before, after)
+    }
+
+    @Test
     fun `module cycle spans packages that form no package cycle`() {
         val facts =
             facts(

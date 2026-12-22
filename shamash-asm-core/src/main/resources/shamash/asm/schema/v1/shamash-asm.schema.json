@@ -185,7 +185,8 @@
           "properties": {
             "enabled": { "type": "boolean" },
             "granularity": { "$ref": "#/$defs/granularity" },
-            "includeExternalBuckets": { "type": "boolean" }
+            "includeExternalBuckets": { "type": "boolean" },
+            "moduleRoot": { "$ref": "#/$defs/nonEmptyString" }
           }
         },
 

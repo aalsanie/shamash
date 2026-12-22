@@ -138,10 +138,22 @@ def main() -> None:
             fail("Packaged CLI emitted SLF4J provider warnings.", combined_output)
         if "Shamash - discovery scan" not in scan.stdout:
             fail("Packaged CLI output did not identify a discovery scan.", scan.stdout)
-        if "classes scanned" not in scan.stdout.lower():
+        if "1 class scanned" not in scan.stdout.lower():
             fail("Packaged CLI output did not report scanned classes.", scan.stdout)
         if (fixture / "shamash").exists() or (fixture / ".shamash").exists():
             fail("Configless discovery scan mutated the fixture project.")
+
+        strict = run_cli(executable, "scan", "--require-config", cwd=fixture, env=env)
+        if strict.returncode != 2:
+            fail("The CI check accepted a project without a policy.", strict.stdout)
+        init = run_cli(executable, "init", cwd=fixture, env=env)
+        if init.returncode != 0:
+            fail("CLI initialization failed.", init.stdout)
+        policy = fixture / "shamash/configs/asm.yml"
+        policy.rename(policy.with_suffix(".yaml"))
+        strict = run_cli(executable, "scan", "--require-config", cwd=fixture, env=env)
+        if strict.returncode != 0 or "Check complete" not in strict.stdout:
+            fail("Configured CLI scan failed.", strict.stdout)
 
     print("Packaged CLI smoke test passed.")
 

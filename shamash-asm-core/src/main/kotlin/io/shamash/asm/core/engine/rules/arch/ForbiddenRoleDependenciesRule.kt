@@ -38,13 +38,20 @@ class ForbiddenRoleDependenciesRule : Rule {
         val classByFqn: Map<String, ClassFact> = facts.classes.associateBy { it.fqName }
 
         // Unclassified targets have no role and cannot participate in role restrictions.
-        val dependencies = RuleUtil.roleDependencies(facts, rule, scope)
-        val roleGraph = if (params.direction == Direction.TRANSITIVE) RoleGraph(dependencies.keys) else null
+        // Inclusions select starting roles. Keep intermediate edges, respecting exclusions and file/package filters.
+        val transitive = params.direction == Direction.TRANSITIVE
+        val dependencies =
+            if (transitive) {
+                RuleUtil.roleDependencies(facts, rule.copy(roles = null), scope.copy(includeRoles = null))
+            } else {
+                RuleUtil.roleDependencies(facts, rule, scope)
+            }
+        val roleGraph = if (transitive) RoleGraph(dependencies.keys) else null
 
         val findings = ArrayList<Finding>()
 
         for ((fromRole, toRole) in params.forbiddenPairs) {
-            if (fromRole == toRole) continue
+            if (fromRole == toRole || !RuleUtil.roleAllowed(rule, scope, fromRole)) continue
 
             dependencies[fromRole to toRole]?.let { direct ->
                 findings +=

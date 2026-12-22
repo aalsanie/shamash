@@ -43,6 +43,12 @@ public final class TeamRegistry implements AsmRuleRegistryProvider {
             return List.of();
         }
 
+        private static String location(ClassFact type) {
+            var location = type.getLocation();
+            String entry = location.getEntryPath();
+            return entry == null ? location.getOriginPath() : location.getOriginPath() + "!" + entry;
+        }
+
         @Override public List<Finding> evaluate(FactIndex facts, RuleDef rule, ShamashAsmConfigV1 config) {
             String role = (String) rule.getParams().get("role");
             return facts.getClasses().stream()
@@ -50,7 +56,7 @@ public final class TeamRegistry implements AsmRuleRegistryProvider {
                     .filter(type -> role.equals(facts.getClassToRole().get(type.getFqName())))
                     .sorted(java.util.Comparator.comparing(ClassFact::getFqName))
                     .map(type -> new Finding(getId(), "Move the application entry point out of the " + role + " role.",
-                            type.getLocation().getOriginPath(), rule.getSeverity(), type.getFqName(), "main",
+                            location(type), rule.getSeverity(), type.getFqName(), "main",
                             Map.of("role", role), null, null))
                     .toList();
         }

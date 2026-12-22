@@ -70,6 +70,20 @@ class BaselineConfigEditPlanTest {
     }
 
     @Test
+    fun concurrentPolicyEditIsPreserved() {
+        val path = Files.createTempFile("asm-edit", ".yml")
+        try {
+            Files.writeString(path, "baseline: { mode: NONE, path: baseline.json }")
+            val plan = BaselineConfigEditPlan.prepare(path, BaselineMode.NONE)
+            Files.writeString(path, "edited by the user")
+            assertFailsWith<IllegalStateException> { plan.apply() }
+            assertEquals("edited by the user", Files.readString(path))
+        } finally {
+            Files.delete(path)
+        }
+    }
+
+    @Test
     fun verifyModeDoesNotReadOrRewriteTheConfig() {
         val dir = Files.createTempDirectory("shamash-baseline-verify")
         try {

@@ -37,7 +37,6 @@ project:
         - "**/target/test-classes/**"
         - "**/out/test/**"
         # Exclude generated outputs where possible
-        - "**/build/**/generated/**"
         - "**/target/generated-sources/**"
 
     # JAR scanning is opt-in. Do not scan a packaged project JAR together with the class

@@ -191,7 +191,7 @@ jobs:
           if-no-files-found: ignore
 
   ide-journeys:
-    name: IDE journeys (${{ matrix.ide }}${{ matrix.suite == 'essential' && ' / essential' || '' }})
+    name: IDE journeys (${{ matrix.ide }} / ${{ matrix.suite }})
     needs: [authorize, build-test]
     if: needs.authorize.result == 'success' && needs.build-test.result == 'success'
     strategy:
@@ -310,6 +310,10 @@ jobs:
           shamash version
           shamash init
           shamash validate
+          mkdir -p target/classes
+          printf 'public class Orders {}\n' > Orders.java
+          javac -d target/classes Orders.java
+          shamash scan --config shamash/configs/asm.yml
       - name: Plan optional SDKMAN registration
         if: runner.os == 'Linux'
         id: sdkman

@@ -39,7 +39,7 @@ The package is for 64-bit Windows and contains the Java runtime it needs. It run
 
 Compare the SHA-256 of the ZIP with its entry in the `SHA256SUMS.txt` of the same release.
 
-## First scan
+## Quick start
 
 From the root of your project, compile it and scan:
 

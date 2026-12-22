@@ -31,8 +31,13 @@ object BaselineFingerprint {
 
         val isFileBound = !finding.isBetweenRoles() && GRAPH_LEVEL_RULES.none { finding.isFrom(it) }
 
-        put(if (isFileBound) "v1" else "v2") // baseline fingerprint version
+        put(if (isFileBound) "v3" else "v2") // baseline fingerprint version
         put(if (isFileBound) normalizedProjectRelativePath else "")
+        if (isFileBound) {
+            // A JAR can hold many classes. A JVM descriptor alone does not identify a member.
+            put(finding.classFqn.orEmpty().trim())
+            put(finding.memberName.orEmpty().trim())
+        }
 
         put(finding.ruleId)
         put(finding.severity.name)

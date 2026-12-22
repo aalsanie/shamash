@@ -10,11 +10,15 @@
 
 # Shamash
 
-**在 Java 和 Kotlin 项目中强制执行架构规则。为已有代码建立基线，然后阻止新增的违规。**
+**Shamash 在 Java 和 Kotlin 项目中检查架构规则。**
 
-Shamash 根据保存在一个 YAML 文件中的规则检查编译后的类：哪些层可以依赖哪些层，包之间不能有循环依赖，以及耦合度和公开 API 的上限。一条命令就能接受代码库中已有的违规，此后只有新增的违规才会让构建失败。它可以在命令行、Gradle、Maven 和 GitHub Actions 中运行，不需要编写架构测试。
+定义各层之间允许的依赖关系，避免循环依赖，限制耦合度并控制公共 API 的范围。将规则保存在 YAML 文件中，通过 CLI、Gradle、Maven 或 GitHub Actions 检查编译后的类。
 
-## 首次扫描
+对于现有项目，可以用基线记录已接受的违规项。通过[自定义注册表](../REGISTRY_GUIDE.md)，可以在多个项目中复用用 Java 或 Kotlin 编写的规则。
+
+## 快速开始
+
+已在使用 Gradle 或 Maven？[添加构建插件](./build-plugins.md)即可，无需安装 CLI。
 
 在 macOS 或 Linux 上，使用 Homebrew 安装 CLI。Windows 用户或需要 ZIP 安装包的用户，请参阅[安装 CLI](./QUICK_START.zh-CN.md)。
 
@@ -33,21 +37,20 @@ shamash scan
 Shamash - discovery scan
 Report-only mode. No project files were changed.
 
-Shamash found 2 architecture issues
+Shamash reported 2 findings
 
 ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
-        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
-
-ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
-        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
 
 4 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-这个循环由两条依赖组成，每条依赖都报告在产生它的类上。去掉其中任意一条即可打破循环。
+这两条结果描述的是同一个循环。每条结果都指出了引入依赖的类。移除其中任意一条依赖即可打破循环。
 
 没有策略文件时，`scan` 只报告结果。它不会向项目写入任何内容，并以退出码 `0` 结束。
 
@@ -62,7 +65,7 @@ shamash scan
 
 ## 在已有代码中引入
 
-积累多年的代码库很少能在第一天就通过检查。先接受它现有的问题，之后只有新增的问题才会让检查失败。
+只有在准备接受**所有**当前问题时才创建基线。指标发生变化后，只要仍然超出限制，即使有所改善，也会再次报告。
 
 ```sh
 shamash baseline create
@@ -80,7 +83,7 @@ Baseline created:
   /work/orders/.shamash/baseline/asm-baseline.json
 
 Config baseline mode: VERIFY
-Future scans will report only new violations relative to this baseline.
+Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
@@ -90,7 +93,7 @@ Commit the config and baseline together.
 | `.shamash/baseline/asm-baseline.json` | 是。它列出已接受的问题。 |
 | `.shamash/out/` | 否。它保存最近一次扫描的报告。请将它加入 `.gitignore`。 |
 
-修复了已接受的违规之后，或者添加了一条规则并想接受它目前发现的问题时，使用 `shamash baseline create --force` 重新写入基线。
+修复后运行 `shamash baseline prune`，从基线中移除已解决的问题。新违规项仍会显示。只有在确实要接受**所有**当前问题时才使用 `shamash baseline create --force`。
 
 ## 添加自己的规则
 
@@ -121,9 +124,10 @@ Shamash found 1 architecture issue
 ERROR   arch.forbiddenRoleDependencies
         Forbidden role dependency observed: 'domain' -> 'storage'. orders.domain.OrderPolicy depends on orders.storage.JdbcOrders.
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
 4 classes scanned
-1 errors, 0 warnings, 0 info
+1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
 ```
 
@@ -133,18 +137,21 @@ ERROR   arch.forbiddenRoleDependencies
 
 ## 在每次构建中运行
 
-**Gradle**：将插件添加到 JVM 模块。
+选择项目使用的构建工具。如果已有策略文件，请跳过 `shamashInit` 或 `shamash:init`。
+
+**Gradle** — 保留 Java 或 Kotlin/JVM 插件，并将 Maven Central 加入依赖仓库。
 
 ```kotlin
 plugins {
+    java
     id("io.github.aalsanie.shamash") version "1.0.0"
 }
+repositories { mavenCentral() }
 ```
 
 ```sh
-./gradlew shamashInit       # 只需一次：写入 shamash/configs/asm.yml
-./gradlew shamashBaseline   # 可选：接受目前已有的问题
-./gradlew check             # 与其他检查一起运行架构检查
+./gradlew shamashInit
+./gradlew check
 ```
 
 **Maven**：将插件添加到模块的 `<build><plugins>` 中。
@@ -161,15 +168,18 @@ plugins {
 ```
 
 ```sh
-./mvnw shamash:init               # 只需一次：写入 shamash/configs/asm.yml
-./mvnw compile shamash:baseline   # 可选：接受目前已有的问题
-./mvnw verify                     # 运行架构检查
+./mvnw shamash:init
+./mvnw verify
 ```
+
+查看结果后，如需接受当前的所有问题，请运行 `./gradlew shamashBaseline` 或 `./mvnw compile shamash:baseline`。
 
 **GitHub Actions**：在编译项目的步骤之后添加以下步骤。任务摘要会显示发现的问题以及复现它们的命令。
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
+  with:
+    config: shamash/configs/asm.yml
 ```
 
 [构建插件配置](./build-plugins.md) · [CLI 和 GitHub Action 参考](./cli.md)

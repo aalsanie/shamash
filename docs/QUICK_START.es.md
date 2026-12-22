@@ -39,7 +39,7 @@ El paquete es para Windows de 64 bits e incluye el entorno de ejecución de Java
 
 Compara el SHA-256 del ZIP con su entrada en el archivo `SHA256SUMS.txt` de la misma versión.
 
-## Primer análisis
+## Inicio rápido
 
 Desde la raíz de tu proyecto, compílalo y analízalo:
 

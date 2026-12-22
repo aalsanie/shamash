@@ -42,7 +42,8 @@ class InstallerTests:
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="shamash installer test ")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        # The OS temp root can itself be an alias on macOS. Resolve only our fixture root.
+        self.root = Path(self.temp.name).resolve(strict=True)
         self.assets = self.root / "assets"
         self.assets.mkdir()
         self.bin = self.root / "fakebin"

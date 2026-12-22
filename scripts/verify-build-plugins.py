@@ -110,6 +110,23 @@ def exercise(project, command, init, check, baseline, replace):
     run(project, [*command, check], True, "Check complete")
     assert (project / ".shamash/out/asm/shamash-report.sarif.json").is_file()
 
+    # Remove the explicit option and exercise discovery through the real build tool.
+    build = project / "build.gradle.kts"
+    option = '    configFile.set(layout.projectDirectory.file("architecture rules/policy.yml"))'
+    if not build.exists():
+        build = project / "pom.xml"
+        option = "<configFile>${project.basedir}/architecture rules/policy.yml</configFile>"
+    text = build.read_text()
+    assert option in text
+    build.write_text(text.replace(option, ""))
+    run(project, [*command, check], False, init)
+    default = project / "shamash/configs/asm.yaml"
+    default.parent.mkdir(parents=True, exist_ok=True)
+    config.rename(default)
+    run(project, [*command, check], True, "Check complete")
+    default.with_suffix(".yml").write_text(default.read_text())
+    run(project, [*command, check], False, "More than one Shamash config")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

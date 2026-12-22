@@ -39,7 +39,7 @@ O pacote é para Windows de 64 bits e contém o runtime Java de que precisa. Ele
 
 Compare o SHA-256 do ZIP com a entrada correspondente no `SHA256SUMS.txt` da mesma versão.
 
-## Primeira análise
+## Início rápido
 
 Na raiz do projeto, compile-o e faça a análise:
 

@@ -49,6 +49,16 @@ class CiGradleRetryTest(unittest.TestCase):
             "HTTP response code: 503 for URL: https://downloads.gradle.org/distributions/gradle-8.14.5-bin.zip"
         ))
 
+    def test_portal_retries_require_a_transient_http_status(self):
+        url = "https://plugins.gradle.org/m2/org/gradle/toolchains/foojay/marker.pom"
+        self.assertTrue(retry.retryable_artifact_failure(f"Could not GET '{url}'. Received status code 503"))
+        self.assertFalse(retry.retryable_artifact_failure(f"Could not GET '{url}'. Received status code 404"))
+        failure = "UnknownPluginException: Plugin [id: 'org.gradle.toolchains.foojay-resolver-convention'] was not found"
+        with patch.object(retry.subprocess, "Popen", return_value=FakeProcess(1, failure)) as popen, patch("builtins.print") as output:
+            self.assertEqual(1, retry.run(["./gradlew", "integrationTest"]))
+        popen.assert_called_once()
+        self.assertIn("tests have not run", output.call_args.args[0])
+
     def test_compiler_or_test_failures_never_retry(self):
         for log in (
             "e: Unresolved reference: Thing\nCompilation error",

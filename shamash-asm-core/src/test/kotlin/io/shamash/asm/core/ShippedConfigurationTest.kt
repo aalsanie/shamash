@@ -76,6 +76,7 @@ class ShippedConfigurationTest {
             val built = classBytes("demo/Built")
             val packaged = classBytes("demo/Packaged")
             writeFile(project.resolve("build/classes/java/main/demo/Built.class"), built)
+            writeFile(project.resolve("build/classes/java/main/demo/generated/Order.class"), classBytes("demo/generated/Order"))
             writeFile(project.resolve("build/classes/java/main/demo/test/Support.class"), classBytes("demo/test/Support"))
             writeFile(project.resolve("build/classes/java/test/demo/BuiltTest.class"), classBytes("demo/BuiltTest"))
             writeFile(project.resolve("build/classes/kotlin/test/demo/BuiltKtTest.class"), classBytes("demo/BuiltKtTest"))
@@ -96,7 +97,7 @@ class ShippedConfigurationTest {
                         .isNotEmpty()
                 assertEquals(
                     if (readsClassDirectories) {
-                        listOf("demo/Built", "demo/Packaged", "demo/test/Fixture", "demo/test/Support")
+                        listOf("demo/Built", "demo/Packaged", "demo/generated/Order", "demo/test/Fixture", "demo/test/Support")
                     } else {
                         listOf("demo/Built", "demo/Packaged")
                     },

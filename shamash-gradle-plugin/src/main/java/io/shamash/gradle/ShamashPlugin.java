@@ -20,7 +20,6 @@ public final class ShamashPlugin implements Plugin<Project> {
     @Override public void apply(Project project) {
         project.getPluginManager().apply("jvm-toolchains");
         ShamashExtension settings = project.getExtensions().create("shamash", ShamashExtension.class);
-        settings.getConfigFile().convention(project.getLayout().getProjectDirectory().file("shamash/configs/asm.yml"));
         settings.getFailOn().convention("ERROR");
 
         Configuration rules = project.getConfigurations().create("shamashRules", c -> {
@@ -79,6 +78,7 @@ public final class ShamashPlugin implements Plugin<Project> {
             task.getJavaLauncher().set(launcher);
             task.setClasspath(runtime);
             task.getMainClass().set("io.shamash.cli.MainKt");
+            task.systemProperty("shamash.buildTool", "gradle");
             task.getArgumentProviders().add(args);
         });
     }

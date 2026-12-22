@@ -10,23 +10,20 @@ New to Shamash? Start with the [README](../README.md). To install the command, s
 | [`shamash init`](#init) | Create the policy file |
 | [`shamash validate`](#validate) | Check the policy file without scanning |
 | [`shamash baseline create`](#baseline-create) | Accept the violations the code has today |
+| [`shamash baseline prune`](#baseline-prune) | Remove resolved entries without accepting new findings |
 | [`shamash analysis`](#analysis) | Summarize the exported dependency graph and hotspots |
 | [`shamash facts`](#facts) | Query the exported classes and dependencies |
 | [`shamash registry list`](#registry-list) | List the installed rule sets |
 | `shamash version` | Print the version, for example `shamash-cli 1.0.0` |
 | `shamash license` | Print the license and the link to the source code |
 
-Three things hold for every command:
-
-- It works on the current directory. Pass `--project <dir>` to use another one.
-- It reads compiled classes, not source files. Build the project first (`./gradlew classes`, `./mvnw compile`).
-- `shamash --help` and `shamash <command> --help` print the options listed here.
+Before `scan` or a baseline operation, compile the project with `./gradlew classes` or `./mvnw compile`. Use `--project <dir>` to select a different project. Run `shamash <command> --help` for the available options.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The command finished. For `scan`, no finding reached `--fail-on`. |
+| `0` | The command finished. For a configured `scan`, no finding reached `--fail-on`. Discovery reports findings without enforcing them. |
 | `2` | The command could not start: an unknown option, a missing or invalid policy file, or no compiled classes. |
 | `3` | The check is incomplete: a class could not be read, a limit was reached, or a rule, the baseline or a report failed. Do not treat it as a pass. |
 | `4` | `scan` only: at least one finding reached `--fail-on`. |
@@ -37,7 +34,7 @@ Three things hold for every command:
 2. `shamash/configs/asm.yml` in the project directory.
 3. `shamash/configs/asm.yaml` in the project directory.
 
-If both default files exist, the command stops with exit code `2` and names them. If there is no policy file, `scan` runs a [discovery scan](#discovery-scan), while `validate` and `baseline create` stop with exit code `2`.
+If both default files exist, select one with `--config`. Without an explicit choice the command names both and exits with code `2`. With neither file, `scan` runs a [discovery scan](#discovery-scan). `scan --require-config`, `validate`, `baseline create` and `baseline prune` require a policy and exit with code `2` when it is missing.
 
 The file format is described in the [policy file reference](configuration.md).
 
@@ -50,15 +47,14 @@ shamash scan --config policies/architecture.yml --fail-on WARNING
 ```
 
 ```text
-Shamash found 2 architecture issues
+Shamash reported 2 findings
 
 ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
-        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
-
-ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
-        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
 
 4 classes scanned
 2 errors, 0 warnings, 0 info
@@ -67,7 +63,7 @@ Check failed (exit 4): findings reached --fail-on ERROR.
 Review the findings, make the intended changes, then rerun: shamash scan
 ```
 
-Each finding shows its severity and rule, the message, then the class file and the class it belongs to. The first 20 findings are printed; `--all-findings` prints all of them. The reports always contain every finding.
+The CLI shows the first 20 findings. Use `--all-findings` to see the rest. The CLI and GitHub summary group related cycle dependencies within the displayed results. Each dependency still counts separately for thresholds, baselines and reports.
 
 Findings recorded in the [baseline](#baseline-create) are not printed and not written to the reports. The scan counts them on a line of their own:
 
@@ -99,6 +95,7 @@ A discovery scan writes no files and exits with code `0` whatever it finds, so `
 | --- | --- | --- |
 | `--project <dir>` | `.` | Project directory. |
 | `--config <path>` | see above | Policy file, resolved against the project directory. |
+| `--require-config` | off | Stop with exit code `2` if neither default policy exists and no explicit policy was supplied. |
 | `--fail-on <level>` | `ERROR` | Lowest severity that fails the check: `ERROR`, `WARNING` or `INFO`. `NONE` never fails it. |
 | `--all-findings` | off | Print every finding instead of the first 20. |
 | `--verbose` | off | Print the project, the policy file, the number of classes, methods, fields and dependencies read, and the number of rules run. |
@@ -196,11 +193,11 @@ Baseline created:
   /work/orders/.shamash/baseline/asm-baseline.json
 
 Config baseline mode: VERIFY
-Future scans will report only new violations relative to this baseline.
+Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
-The command scans the project, records every current finding in the baseline file and makes sure the policy has `baseline.mode: VERIFY`. From then on `scan` reports only findings that are not in the file. Commit the policy file and the baseline file together.
+Set `baseline.path` in the policy first, for example `.shamash/baseline/asm-baseline.json`. The starter policy already supplies it. The command scans the project, records every current finding in the baseline file and makes sure the policy has `baseline.mode: VERIFY`. From then on `scan` reports only findings that are not in the file. Commit the policy file and the baseline file together.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -212,6 +209,19 @@ The command scans the project, records every current finding in the baseline fil
 `--force` accepts everything the scan reports at that moment, including violations added since the last baseline. Run `shamash scan` first and read what you are about to accept.
 
 The baseline file and its matching rules are described in the [policy file reference](configuration.md#baseline).
+
+## baseline prune
+
+After fixing violations, compile the same modules again. Prune the baseline, then check what still fails.
+
+```sh
+shamash baseline prune
+shamash scan
+```
+
+Pruning keeps only entries that still match the current findings. It never accepts a new finding. If a fixed violation returns, the next scan reports it again. Review and commit the smaller baseline.
+
+Use the same policy, registry and compiled modules as the original check. You can pass `--project`, `--config` and `--registry`. Pruning requires an existing baseline in `VERIFY` mode and a complete analysis. It refuses `--force`. Run `scan` to enforce the threshold.
 
 ## analysis
 
@@ -345,14 +355,17 @@ jobs:
           java-version: "17"
       - run: ./gradlew classes
       - uses: aalsanie/shamash@v1.0.0
+        with:
+          config: shamash/configs/asm.yml
 ```
 
-The step fails when the scan exits with a code other than `0`. Commit `shamash/configs/asm.yml` and the baseline file so the job enforces the same policy as your machine; without a policy file it runs a discovery scan and passes.
+Commit the policy and any baseline you use. The step fails on a missing policy, incomplete analysis or findings at the failure threshold. To try Shamash before creating a policy, omit `config` and set `allow-discovery: true`. An explicit path must always exist.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `project` | `.` | Project directory that holds the compiled classes. |
-| `config` | discovered | Policy file, relative to `project`. |
+| `config` | discovered | Policy file relative to `project`. The default lookup accepts either `asm.yml` or `asm.yaml` in `shamash/configs`. |
+| `allow-discovery` | `false` | Permit report-only discovery when no policy is found. A discovered policy still runs. |
 | `fail-on` | `ERROR` | Same as `--fail-on`. |
 | `all-findings` | `false` | `true` prints every finding instead of the first 20. |
 | `verbose` | `false` | `true` prints diagnostics. |

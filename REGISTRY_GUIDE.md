@@ -67,4 +67,10 @@ Invoke-TeamShamash scan --config architecture/policy.yml --registry team
 
 If `registry list` shows only `default`, check that the JAR is on this invocation's classpath and contains the provider registration. If validation rejects `params.role`, choose a role declared under `roles`. Rebuild and test the provider when upgrading Shamash.
 
+## How custom findings match a baseline
+
+Return one `Finding` for each violation. Use a stable rule ID, severity, path, class and member name. For JAR entries include the entry path, for example `lib/app.jar!/orders/Order.class`. Put overload descriptors, dependency targets or other distinguishing values in `data`. Source offsets also participate when supplied.
+
+Messages and the optional `examples` and `examplesTruncated` fields are display-only. Treat all other data as part of the finding’s identity. To test your rule, accept one violation, add another with the same signature in a different class, and check that the new violation appears.
+
 To use the example registry from Kotlin, construct `ShamashAsmScanRunner(ShamashAsmEngine(registry = TeamRegistry().create()))` and run it with your project’s policy. [Use the JVM API](./docs/asm/README.md#use-the-jvm-api).

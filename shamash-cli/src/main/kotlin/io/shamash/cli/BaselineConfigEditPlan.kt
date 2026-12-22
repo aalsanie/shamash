@@ -16,12 +16,14 @@ import java.nio.file.StandardCopyOption
 internal data class BaselineConfigEditPlan(
     val path: Path,
     val updated: String?,
+    private val original: String? = null,
 ) {
     fun apply() {
         val content = updated ?: return
         val tmp = Files.createTempFile(path.parent, ".${path.fileName}.", ".tmp")
         try {
             Files.writeString(tmp, content, StandardCharsets.UTF_8)
+            check(Files.readString(path) == original) { "Policy changed during analysis. Review it and retry." }
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             Files.deleteIfExists(tmp)
@@ -55,7 +57,7 @@ internal data class BaselineConfigEditPlan(
 
             val newline = if (text.endsWith("\n")) "\n" else ""
             val updated = lines.joinToString("\n").trimEnd('\n') + newline
-            return BaselineConfigEditPlan(path, updated)
+            return BaselineConfigEditPlan(path, updated, text)
         }
 
         private fun switchBlockMode(

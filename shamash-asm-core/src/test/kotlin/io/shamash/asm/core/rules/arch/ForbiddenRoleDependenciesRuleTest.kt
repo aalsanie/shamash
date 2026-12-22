@@ -12,6 +12,7 @@ import io.shamash.artifacts.contract.Finding
 import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.SchemaResources
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
+import io.shamash.asm.core.config.schema.v1.model.RuleScope
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
 import io.shamash.asm.core.engine.rules.arch.ForbiddenRoleDependenciesRule
@@ -98,6 +99,13 @@ class ForbiddenRoleDependenciesRuleTest {
             )
 
         assertEquals(2, findings.size)
+        val start = listOf("controller")
+        val scope = RuleScope(start, null, null, null, null, null)
+        assertEquals(findings, evaluator.evaluate(facts, rule.copy(roles = start, scope = scope), config))
+        assertEquals(findings, evaluator.evaluate(facts, rule.copy(scope = scope), config))
+        assertTrue(evaluator.evaluate(facts, rule.copy(roles = listOf("service")), config).isEmpty())
+        val excluded = scope.copy(excludeRoles = listOf("service"))
+        assertTrue(evaluator.evaluate(facts, rule.copy(scope = excluded), config).isEmpty())
 
         val (first, second) = findings
 

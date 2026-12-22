@@ -29,4 +29,4 @@ class CheckArchitecture {
 }
 ```
 
-With no policy, the runner uses discovery defaults. A completed check can contain violations. Use each finding’s severity to choose whether your application should fail.
+The runner looks for `shamash/configs/asm.yml` or `asm.yaml`. With neither file, it runs in discovery mode. With both, it reports an ambiguous policy. Pass an explicit `configPath` to `ScanOptions` if your application requires a particular policy. A completed check can contain violations. Use each finding’s severity to decide whether to fail the build.

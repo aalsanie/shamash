@@ -1,0 +1,132 @@
+name: Verify public Shamash 1.0.0
+
+# Run after publication. Re-run an individual job when its store approves the release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumers:
+    name: Public build plugins (${{ matrix.channel }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [central, portal]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: v1.0.0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: chmod +x gradlew
+      - if: matrix.channel == 'central'
+        run: python scripts/verify-build-plugins.py --published --plugins-from central
+      - if: matrix.channel == 'portal'
+        run: python scripts/verify-build-plugins.py --published --plugins-from portal --tool gradle
+
+  windows:
+    name: Public Windows ZIP with bundled runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: v1.0.0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "17"
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive=shamash-cli-1.0.0-windows-x64.zip
+          gh release download v1.0.0 --repo "$GITHUB_REPOSITORY" -p "$archive" -p SHA256SUMS.txt
+          sha256sum --check --ignore-missing SHA256SUMS.txt
+          python scripts/cli-smoke-test.py "$archive"
+
+  homebrew:
+    name: Public Homebrew tap
+    runs-on: macos-latest
+    steps:
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: |
+          set -euo pipefail
+          brew install aalsanie/tap/shamash
+          shamash version | grep -Fx 'shamash-cli 1.0.0'
+          mkdir -p target/classes
+          echo 'class Orders {}' > Orders.java
+          javac -d target/classes Orders.java
+          shamash init
+          shamash scan --require-config
+
+  action:
+    name: Released Action enforces a consumer policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: v1.0.0
+          path: tool
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: |
+          mkdir -p consumer/{target/classes,shamash/configs}
+          cp tool/docs/asm/domain-boundary.yml consumer/shamash/configs/asm.yml
+          cd consumer
+          echo 'package demo.domain; public class Orders {}' > Orders.java
+          echo 'package demo.storage; public class Store {}' > Store.java
+          javac -d target/classes Orders.java Store.java
+      - uses: ./tool
+        id: clean
+        with:
+          project: consumer
+      - run: |
+          cd consumer
+          echo 'package demo.domain; public class Orders { demo.storage.Store store; }' > Orders.java
+          javac -d target/classes Orders.java Store.java
+      - uses: ./tool
+        id: violation
+        continue-on-error: true
+        with:
+          project: consumer
+      - name: Confirm the violation was responsible for the failure
+        env:
+          INITIAL: ${{ steps.clean.outputs.exit-code }}
+          FINAL: ${{ steps.violation.outputs.exit-code }}
+          OUTCOME: ${{ steps.violation.outcome }}
+        run: test "$INITIAL" = 0 && test "$FINAL" = 4 && test "$OUTCOME" = failure
+
+  marketplace:
+    name: Public Marketplace plugin
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl --fail --location --retry 3 --output plugin.zip 'https://plugins.jetbrains.com/plugin/download?pluginId=io.shamash&version=1.0.0'
+          python - <<'PY'
+          import io, xml.etree.ElementTree as ET, zipfile
+          with zipfile.ZipFile("plugin.zip") as plugin:
+              for name in plugin.namelist():
+                  if name.endswith(".jar"):
+                      with zipfile.ZipFile(io.BytesIO(plugin.read(name))) as jar:
+                          if "META-INF/plugin.xml" in jar.namelist():
+                              descriptor = ET.fromstring(jar.read("META-INF/plugin.xml"))
+                              if descriptor.findtext("id") == "io.shamash" and descriptor.findtext("version") == "1.0.0":
+                                  print("Verified io.shamash 1.0.0")
+                                  break
+              else:
+                  raise SystemExit("Marketplace ZIP is missing the Shamash 1.0.0 descriptor")
+          PY

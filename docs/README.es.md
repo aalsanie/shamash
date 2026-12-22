@@ -10,11 +10,15 @@
 
 # Shamash
 
-**Haz cumplir las reglas de arquitectura en proyectos Java y Kotlin. Crea una línea base de tu código existente y luego bloquea las infracciones nuevas.**
+**Shamash aplica reglas de arquitectura en proyectos Java y Kotlin.**
 
-Shamash comprueba que tus clases compiladas cumplen las reglas que guardas en un único archivo YAML: qué capas pueden depender de cuáles, ningún ciclo entre paquetes, límites de acoplamiento y de API pública. Un solo comando acepta las infracciones que el código ya tiene, de modo que la compilación solo falla con las nuevas. Se ejecuta desde la línea de comandos, Gradle, Maven y GitHub Actions, y no hay que escribir pruebas de arquitectura.
+Define qué capas pueden depender de otras, evita ciclos, limita el acoplamiento y controla la API pública. Guarda las reglas en YAML y comprueba las clases compiladas desde la CLI, Gradle, Maven o GitHub Actions.
 
-## Primer análisis
+En un proyecto existente, registra las infracciones que aceptas en una línea base. Comparte tus reglas de Java o Kotlin entre proyectos con un [registro personalizado](../REGISTRY_GUIDE.md).
+
+## Inicio rápido
+
+¿Ya usas Gradle o Maven? [Añade el complemento](./build-plugins.md) y omite la instalación de la CLI.
 
 Instala la CLI con Homebrew en macOS o Linux. Para Windows o un ZIP, consulta [Instalar la CLI](./QUICK_START.es.md).
 
@@ -33,21 +37,20 @@ shamash scan
 Shamash - discovery scan
 Report-only mode. No project files were changed.
 
-Shamash found 2 architecture issues
+Shamash reported 2 findings
 
 ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
-        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
-
-ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
-        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
 
 4 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-El ciclo tiene dos dependencias, y cada una se informa en la clase que la crea. Eliminar cualquiera de las dos rompe el ciclo.
+Los dos hallazgos describen un ciclo. Cada uno señala la clase que crea la dependencia. Eliminar cualquiera de las dos dependencias rompe el ciclo.
 
 Sin un archivo de política, `scan` solo informa. No escribe nada en tu proyecto y termina con el código `0`.
 
@@ -62,7 +65,7 @@ shamash scan
 
 ## Adoptarlo en código existente
 
-Un código que lleva años creciendo rara vez supera la comprobación el primer día. Acepta los hallazgos que tiene ahora y la comprobación solo fallará con los nuevos.
+Crea la línea base solo si quieres aceptar **todos** los hallazgos actuales. Si una métrica cambia y sigue por encima del límite, vuelve a aparecer aunque haya mejorado.
 
 ```sh
 shamash baseline create
@@ -80,7 +83,7 @@ Baseline created:
   /work/orders/.shamash/baseline/asm-baseline.json
 
 Config baseline mode: VERIFY
-Future scans will report only new violations relative to this baseline.
+Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
@@ -90,7 +93,7 @@ Commit the config and baseline together.
 | `.shamash/baseline/asm-baseline.json` | Sí. Enumera los hallazgos aceptados. |
 | `.shamash/out/` | No. Contiene los informes del último análisis. Añádela a `.gitignore`. |
 
-Cuando corrijas infracciones aceptadas, o añadas una regla y quieras aceptar lo que encuentra hoy, vuelve a escribir la línea base con `shamash baseline create --force`.
+Tras corregir infracciones, ejecuta `shamash baseline prune` para retirar las resueltas. Las nuevas seguirán visibles. Usa `shamash baseline create --force` solo para aceptar **todos** los hallazgos actuales.
 
 ## Añadir una regla propia
 
@@ -121,9 +124,10 @@ Shamash found 1 architecture issue
 ERROR   arch.forbiddenRoleDependencies
         Forbidden role dependency observed: 'domain' -> 'storage'. orders.domain.OrderPolicy depends on orders.storage.JdbcOrders.
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
 4 classes scanned
-1 errors, 0 warnings, 0 info
+1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
 ```
 
@@ -133,18 +137,21 @@ El ciclo de la línea base sigue aceptado. El nuevo hallazgo hace fallar la comp
 
 ## Ejecutarlo en cada compilación
 
-**Gradle.** Añade el complemento a un módulo JVM.
+Elige la herramienta de tu proyecto. Si ya tienes una política, omite `shamashInit` o `shamash:init`.
+
+**Gradle** — Conserva el complemento de Java o Kotlin/JVM y usa Maven Central para las dependencias.
 
 ```kotlin
 plugins {
+    java
     id("io.github.aalsanie.shamash") version "1.0.0"
 }
+repositories { mavenCentral() }
 ```
 
 ```sh
-./gradlew shamashInit       # una vez: escribe shamash/configs/asm.yml
-./gradlew shamashBaseline   # opcional: acepta los hallazgos que tienes ahora
-./gradlew check             # ejecuta la comprobación de arquitectura con tus demás comprobaciones
+./gradlew shamashInit
+./gradlew check
 ```
 
 **Maven.** Añade el complemento a `<build><plugins>` del módulo.
@@ -161,15 +168,18 @@ plugins {
 ```
 
 ```sh
-./mvnw shamash:init               # una vez: escribe shamash/configs/asm.yml
-./mvnw compile shamash:baseline   # opcional: acepta los hallazgos que tienes ahora
-./mvnw verify                     # ejecuta la comprobación de arquitectura
+./mvnw shamash:init
+./mvnw verify
 ```
+
+Después de revisar los resultados, puedes aceptar todos los hallazgos actuales con `./gradlew shamashBaseline` o `./mvnw compile shamash:baseline`.
 
 **GitHub Actions.** Añade este paso después del paso que compila tu proyecto. El resumen del trabajo muestra los hallazgos y el comando para reproducirlos.
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
+  with:
+    config: shamash/configs/asm.yml
 ```
 
 [Configuración de los complementos de Gradle y Maven](./build-plugins.md) · [Referencia de la CLI y de la GitHub Action](./cli.md)

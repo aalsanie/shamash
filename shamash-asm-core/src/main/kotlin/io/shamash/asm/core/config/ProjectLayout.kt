@@ -7,6 +7,9 @@
  */
 package io.shamash.asm.core.config
 
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+
 object ProjectLayout {
     const val SRC_MAIN_RESOURCES = "src/main/resources"
     const val SRC_TEST_RESOURCES = "src/test/resources"
@@ -32,4 +35,13 @@ object ProjectLayout {
     const val ASM_CONFIG_RELATIVE_YAML = "$ASM_CONFIG_DIR/$ASM_CONFIG_FILE_YAML"
 
     val ASM_CONFIG_CANDIDATES = listOf(ASM_CONFIG_RELATIVE_YML, ASM_CONFIG_RELATIVE_YAML)
+
+    /** A caller that explicitly chooses a policy bypasses discovery. */
+    fun discoverConfig(projectRoot: Path): Path? {
+        val candidates = ASM_CONFIG_CANDIDATES.map { projectRoot.resolve(it).normalize() }.filter { it.isRegularFile() }
+        require(candidates.size <= 1) {
+            "More than one Shamash config was found:\n" + candidates.joinToString("\n") { "  $it" }
+        }
+        return candidates.singleOrNull()
+    }
 }

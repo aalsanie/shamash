@@ -15,6 +15,7 @@ import io.shamash.asm.core.config.schema.v1.model.ExceptionMatch
 import io.shamash.asm.core.config.schema.v1.model.ExportArtifactsConfig
 import io.shamash.asm.core.config.schema.v1.model.ExportConfig
 import io.shamash.asm.core.config.schema.v1.model.GlobSet
+import io.shamash.asm.core.config.schema.v1.model.Granularity
 import io.shamash.asm.core.config.schema.v1.model.Matcher
 import io.shamash.asm.core.config.schema.v1.model.ProjectConfig
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
@@ -332,6 +333,23 @@ object ConfigSemanticValidatorV1 {
         analysis: AnalysisConfig,
         errors: MutableList<ValidationError>,
     ) {
+        val graphs = analysis.graphs
+        val root = graphs.moduleRoot
+        if (root != null) {
+            if (graphs.granularity != Granularity.MODULE) {
+                errors += err("analysis.graphs.moduleRoot", "Set granularity to MODULE or remove moduleRoot.")
+            }
+            if (!root.matches(Regex("""[\p{L}_$][\p{L}\p{N}_$]*(\.[\p{L}_$][\p{L}\p{N}_$]*)*"""))) {
+                errors += err("analysis.graphs.moduleRoot", "Use a package name such as com.acme.")
+            }
+        } else if (graphs.granularity == Granularity.MODULE) {
+            errors +=
+                ValidationError(
+                    "analysis.graphs.moduleRoot",
+                    "Module boundaries are inferred from all scanned packages and can change. Set moduleRoot to a stable package such as com.acme.",
+                    ValidationSeverity.WARNING,
+                )
+        }
         if (analysis.hotspots.topN <= 0) {
             errors += err("analysis.hotspots.topN", "topN must be > 0")
         }

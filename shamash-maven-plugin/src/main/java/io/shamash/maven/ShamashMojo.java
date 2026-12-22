@@ -31,20 +31,23 @@ public final class ShamashMojo extends AbstractMojo {
                 .filter(f -> f != null && f.isFile()).map(File::getAbsolutePath)
                 .collect(Collectors.joining(File.pathSeparator));
         File java = new File(System.getProperty("java.home"), "bin/java");
-        List<String> args = new ArrayList<>(List.of(java.getPath(), "-cp", classpath, "io.shamash.cli.MainKt", command));
+        List<String> args = new ArrayList<>(List.of(java.getPath(), "-Dshamash.buildTool=maven",
+                "-cp", classpath, "io.shamash.cli.MainKt", command));
         if ("init".equals(command)) {
-            args.addAll(List.of("--path", configFile.getAbsolutePath()));
+            if (configFile != null) args.addAll(List.of("--path", configFile.getAbsolutePath()));
         } else {
-            if (!configFile.exists()) {
+            if (configFile != null && !configFile.exists()) {
                 throw new MojoFailureException("Missing Shamash policy at " + configFile
                         + ". Run mvn shamash:init to create it, or set shamash.configFile to your existing policy.");
             }
             if ("baseline".equals(command)) {
-                args.addAll(List.of("create", "--config", configFile.getAbsolutePath()));
+                args.add("create");
                 if (replaceBaseline) args.add("--force");
             } else {
-                args.addAll(List.of("--config", configFile.getAbsolutePath(), "--fail-on", failOn));
+                if (configFile == null) args.add("--require-config");
+                args.addAll(List.of("--fail-on", failOn));
             }
+            if (configFile != null) args.addAll(List.of("--config", configFile.getAbsolutePath()));
             if (registry != null && !registry.isBlank()) args.addAll(List.of("--registry", registry));
         }
         Process child;

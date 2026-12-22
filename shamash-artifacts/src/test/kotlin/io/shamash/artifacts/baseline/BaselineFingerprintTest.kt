@@ -88,6 +88,22 @@ class BaselineFingerprintTest {
     }
 
     @Test
+    fun distinctClassesAndMembersInOneContainerDoNotShareBaselineEntries() {
+        val original = Finding("team.entry", "m", "lib.jar", FindingSeverity.ERROR, "demo.A", "main")
+        val coordinator = BaselineCoordinator()
+        val root =
+            java.nio.file.Path
+                .of(".")
+                .toAbsolutePath()
+        val variants = listOf(original, original.copy(classFqn = "demo.B"), original.copy(memberName = "another"))
+        assertEquals(3, coordinator.computeFingerprints(root, variants).size)
+        assertEquals(
+            coordinator.computeFingerprints(root, listOf(original)),
+            coordinator.computeFingerprints(root, listOf(original.copy(message = "edited", classFqn = " demo.A ", memberName = "main "))),
+        )
+    }
+
+    @Test
     fun sha256Hex_exampleListsDoNotIdentifyAFinding() {
         for (rule in listOf("metrics.maxMethodsPerClass", "arch.forbiddenRoleDependencies", "api.maxPublicTypes", "team.custom")) {
             val finding =

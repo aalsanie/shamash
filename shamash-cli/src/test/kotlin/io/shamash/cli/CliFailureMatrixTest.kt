@@ -201,7 +201,7 @@ class CliFailureMatrixTest {
             assertTrue(verbose.stderr.contains("Broken.class :: ClassReader"), verbose.stderr)
             val baseline = CliTestProcess.run("baseline", "create", "--project", project.toString())
             assertEquals(3, baseline.exitCode, baseline.stderr)
-            assertTrue(baseline.stderr.contains("Baseline generation skipped"), baseline.stderr)
+            assertTrue(baseline.stderr.contains("Baseline update skipped"), baseline.stderr)
             assertFalse(Files.exists(project.resolve(".shamash/baseline/asm-baseline.json")))
             assertFalse(Files.exists(project.resolve(".shamash/out")))
             assertEquals(original, Files.readString(cfg))

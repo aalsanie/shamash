@@ -39,7 +39,7 @@ Homebrew 会提供 Java。以后要升级，运行 `brew update` 和 `brew upgra
 
 将 ZIP 的 SHA-256 与同一版本 `SHA256SUMS.txt` 中的对应条目进行比较。
 
-## 首次扫描
+## 快速开始
 
 在项目根目录编译并扫描：
 

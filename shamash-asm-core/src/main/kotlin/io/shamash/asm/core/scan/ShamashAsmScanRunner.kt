@@ -18,9 +18,6 @@ import io.shamash.asm.core.facts.FactExtractor
 import io.shamash.asm.core.scan.bytecode.BytecodeScanner
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.exists
-import kotlin.io.path.isRegularFile
 
 class ShamashAsmScanRunner(
     private val engine: ShamashAsmEngine = ShamashAsmEngine(),
@@ -30,7 +27,13 @@ class ShamashAsmScanRunner(
         options: ScanOptions,
         overrides: RunOverrides? = null,
     ): ScanResult {
-        val configPath = options.configPath ?: discoverConfig(options.projectBasePath)
+        val configPath =
+            try {
+                options.configPath ?: ProjectLayout.discoverConfig(options.projectBasePath)
+            } catch (e: IllegalArgumentException) {
+                val error = ScanError.of(ScanError.Phase.CONFIG_DISCOVERY, "${e.message}\nSet ScanOptions.configPath to choose one.", t = e)
+                return ScanResult(options = options, scanErrors = listOf(error))
+            }
         val configLocation = configPath?.toString() ?: ProjectLayout.DISCOVERY_YML
 
         val validation =
@@ -289,13 +292,5 @@ class ShamashAsmScanRunner(
         val formats = if (export0.formats.isNotEmpty()) export0.formats else listOf(ExportFormat.JSON)
         val export = export0.copy(enabled = true, outputDir = outputDir, formats = formats, artifacts = artifacts)
         return config.copy(export = export)
-    }
-
-    private fun discoverConfig(projectBasePath: Path): Path? {
-        for (candidate in ProjectLayout.ASM_CONFIG_CANDIDATES) {
-            val p = projectBasePath.resolve(candidate)
-            if (p.exists() && p.isRegularFile()) return p
-        }
-        return null
     }
 }

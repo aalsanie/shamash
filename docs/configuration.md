@@ -19,7 +19,7 @@ project:
     roots: ["."]
     outputsGlobs:
       include: ["**/build/classes/**", "**/build/tmp/kotlin-classes/**", "**/target/classes/**", "**/out/production/**"]
-      exclude: ["**/build/classes/*/test/**", "**/build/**/generated/**", "**/target/generated-sources/**"]
+      exclude: ["**/build/classes/*/test/**", "**/target/generated-sources/**"]
     jarGlobs:
       include: []
       exclude: ["**/*-sources.jar", "**/*-javadoc.jar", "**/.gradle/**", "**/.m2/**"]
@@ -94,7 +94,7 @@ Three things to know:
 
 - **Every class must be found once.** If the same class is found twice, for example in `build/classes` and again in the project's own JAR under `build/libs`, the scan reports `Duplicate bytecode definition` and ends incomplete with exit code `3`. Scan class directories or JARs, not both.
 - **Test classes are skipped by folder.** `**/build/classes/*/test/**` skips what Gradle compiles from the `test` source set, such as `build/classes/java/test`. Maven's `target/test-classes` is not among the included directories. Another test source set needs its own pattern, for example `**/build/classes/*/integrationTest/**`.
-- **`**/build/**/generated/**` skips every folder named `generated` below `build`.** In a Gradle build that includes a package with a segment named `generated`, such as `com.acme.generated`. Remove the pattern to check those classes.
+- **Production packages named `generated` are included.** Exclude a specific output directory only if its classes should be outside the policy.
 
 ### Limits and scope
 
@@ -189,7 +189,7 @@ rules:
 | `type`, `name` | yes | Together they name the rule: `arch` and `forbiddenRoleDependencies` make `arch.forbiddenRoleDependencies`. |
 | `enabled` | yes | `false` keeps the entry in the file without running it. |
 | `severity` | yes | `ERROR`, `WARNING` or `INFO`, in capitals. Decides whether a finding reaches `--fail-on`. |
-| `roles` | no | `null` or absent checks every class. A list such as `[domain, storage]` runs the rule once per role, on the classes of that role only. |
+| `roles` | no | `null` or absent checks every class. A list such as `[domain, storage]` runs the rule once per role. For transitive dependencies, these are starting roles. Intermediate roles remain visible. |
 | `scope` | no | Narrows the classes the rule looks at. See below. |
 | `params` | no | The rule's own settings. |
 
@@ -249,17 +249,18 @@ baseline: { mode: VERIFY, path: ".shamash/baseline/asm-baseline.json" }
 | Mode | What a scan does |
 | --- | --- |
 | `VERIFY` | Hides the findings listed in the file and prints how many it accepted. While the file does not exist, every finding is reported. The scan never changes the file. |
-| `NONE` | Reports every finding. `path` is not needed. |
+| `NONE` | Reports every finding. `path` is optional for scans. Set it before creating a baseline. |
 | `GENERATE` | Reports every finding, then replaces the file with them. Use `shamash baseline create` instead: it writes the file once and leaves the policy in `VERIFY`. |
 
-Day to day you need two commands:
+Choose the command that matches your intent.
 
-```bash
-shamash baseline create           # accept what exists today
-shamash baseline create --force   # accept again, replacing the file
-```
+| To | Run |
+| --- | --- |
+| Accept all current findings for the first time | `shamash baseline create` |
+| Remove resolved entries and keep new findings visible | `shamash baseline prune` |
+| Replace an existing baseline and accept all current findings | `shamash baseline create --force` |
 
-Commit the baseline file with the policy. The file holds one fingerprint per accepted finding:
+Commit the baseline file with the policy. The file holds one fingerprint per accepted finding.
 
 ```json
 {
@@ -273,11 +274,11 @@ Commit the baseline file with the policy. The file holds one fingerprint per acc
 
 How findings are recognized:
 
-- A finding is identified by its rule, its severity, its class file path and its details, such as the method count or the class that is depended on. The message text does not matter.
+- A finding is identified by its rule, its severity, its class file path, class, member and details, such as the method count or the class that is depended on. The message text does not matter.
 - When one of them changes, the finding is reported again. A class accepted with 61 methods is reported when it has 62, when it has 60 and is still over the limit, and when the limit or the severity of the rule changes.
 - A dependency that breaks a layer rule is one finding per pair of classes. An accepted class that starts to use another class of the forbidden layer is reported. One that stops using a class is not.
-- A finding about a package or about the whole dependency graph is identified by its details only, not by a file: a cycle by each dependency between two packages on it, a coupling limit by the package and its count. Adding an unrelated class does not bring it back, and a new dependency inside an accepted cycle is reported.
-- Fixed violations stay in the file until you create it again. Run `shamash baseline create --force` after a cleanup so that they cannot return unnoticed.
+- For packages, graphs and transitive role paths, the representative class can change without reopening the finding. Each dependency in a cycle has its own identity. For coupling limits, the package and its count matter. Adding a new edge to an accepted cycle can produce a new finding.
+- Fixed violations stay accepted until removed. After compiling the same modules, run [`shamash baseline prune`](cli.md#baseline-prune) to remove resolved entries. New violations remain visible.
 
 `path` ends in `.json`. A path without that ending is treated as a directory, and the file becomes `baseline.json` inside it.
 
@@ -292,7 +293,8 @@ analysis:
 
 | Key | Meaning |
 | --- | --- |
-| `granularity` | What a node of the graph is. `PACKAGE`: one node per package. `CLASS`: one node per class. `MODULE`: one node per package directly below the package that all scanned classes share. With classes in `com.acme.shop.orders.domain` and `com.acme.shop.billing.api`, the nodes are `com.acme.shop.orders` and `com.acme.shop.billing`. It is not a build module. |
+| `granularity` | What a node of the graph is. `PACKAGE`: one node per package. `CLASS`: one node per class. `MODULE` groups packages below `moduleRoot`, or below the inferred common package when the root is omitted. With classes in `com.acme.shop.orders.domain` and `com.acme.shop.billing.api`, the nodes are `com.acme.shop.orders` and `com.acme.shop.billing`. It is not a build module. |
+| `moduleRoot` | Optional for `MODULE` only. Set it to a package such as `com.acme.shop` to keep group boundaries stable when other packages appear. Packages outside that root use their first segment. Without a root, unrelated classes can change the grouping and hide cycles. |
 | `includeExternalBuckets` | `true` adds one node per package of classes that were not scanned, such as `java.util`. `false` leaves those dependencies out. |
 | `enabled` | Whether the graph is part of the analysis summary and data files. The `graph.*` rules run either way. |
 

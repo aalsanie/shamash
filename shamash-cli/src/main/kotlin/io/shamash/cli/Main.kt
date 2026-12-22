@@ -7,6 +7,8 @@
  */
 package io.shamash.cli
 
+import io.shamash.artifacts.baseline.BaselineCoordinator
+import io.shamash.artifacts.baseline.BaselineStore
 import io.shamash.artifacts.contract.FindingSeverity
 import io.shamash.artifacts.report.layout.ExportOutputLayout
 import io.shamash.asm.core.config.ProjectLayout
@@ -235,17 +237,15 @@ private class LicenseCommand : CommandBase("license", "Show license and source")
 private fun discoverConfig(
     projectRoot: Path,
     option: String = "--config",
-): Path? {
-    val candidates =
-        ProjectLayout.ASM_CONFIG_CANDIDATES
-            .map { projectRoot.resolve(it).normalize() }
-            .filter { it.isRegularFile() }
-    require(candidates.size <= 1) {
-        "More than one Shamash config was found:\n" + candidates.joinToString("\n") { "  $it" } +
-            "\nChoose one explicitly with $option <path>. Relative paths are resolved under --project."
+): Path? =
+    try {
+        ProjectLayout.discoverConfig(projectRoot)
+    } catch (e: IllegalArgumentException) {
+        throw IllegalArgumentException(
+            "${e.message}\n${CliGuidance.policyHint(option)}",
+            e,
+        )
     }
-    return candidates.singleOrNull()
-}
 
 private fun loadResourceBytes(path: String): ByteArray? = ProjectLayout::class.java.getResourceAsStream(path)?.use { it.readBytes() }
 
@@ -453,6 +453,11 @@ private class ScanCommand(
         private set
     private val project by option(ArgType.String, fullName = "project", description = "Project root").default(".")
     private val config: String? by option(ArgType.String, fullName = "config", description = "Explicit asm.yml path")
+    private val requireConfig by option(
+        ArgType.Boolean,
+        fullName = "require-config",
+        description = "Fail if no policy is found",
+    ).default(false)
     private val scopeRaw: String? by option(ArgType.String, fullName = "scope", description = "Override scan scope")
     private val followSymlinksRaw: String? by option(ArgType.String, fullName = "follow-symlinks", description = "true|false")
     private val maxClassesOverride: Int? by option(ArgType.Int, fullName = "max-classes", description = "Max classes (>0)")
@@ -510,6 +515,9 @@ private class ScanCommand(
         val maxClassBytes = positive(maxClassBytesOverride, "--max-class-bytes")
         val factsFormat = parseFactsFormatOrNull(factsFormatRaw, exportFacts)
         val projectConfig = config?.let { projectRoot.resolve(it).normalize() } ?: discoverConfig(projectRoot)
+        require(!requireConfig || projectConfig != null) {
+            "No Shamash policy found in ${projectRoot.resolve(ProjectLayout.ASM_CONFIG_DIR)}. ${CliGuidance.policyHint()}"
+        }
         require(projectConfig != null || !exportFacts) {
             "--export-facts requires a project config. Create and review one first: " + CliGuidance.projectCommand("init", projectRoot)
         }
@@ -601,14 +609,26 @@ private class ScanCommand(
                 }
             Console.println(message)
         } else {
-            Console.println("Shamash found ${findings.size} architecture issue${if (findings.size == 1) "" else "s"}")
-            Console.println()
             val limit = if (allFindings || printFindings) findings.size else 20
-            findings.take(limit).forEach { finding ->
-                val location = buildLocation(finding.filePath, finding.classFqn, finding.memberName)
-                Console.println("${finding.severity.toString().padEnd(7)} ${finding.ruleId}")
-                Console.println("        ${finding.message}")
-                if (location.isNotBlank()) Console.println("        $location")
+            val groups = FindingGuidance.groups(findings.take(limit))
+            if (groups.any { it.size > 1 }) {
+                Console.println("Shamash reported ${findings.size} findings")
+            } else {
+                Console.println("Shamash found ${findings.size} architecture issue${if (findings.size == 1) "" else "s"}")
+            }
+            Console.println()
+            val adviceShown = mutableSetOf<String>()
+            for (group in groups) {
+                val first = group.first()
+                Console.println("${first.severity.toString().padEnd(7)} ${first.ruleId}")
+                Console.println(FindingGuidance.describe(group).prependIndent("        "))
+                for (finding in group) {
+                    val location = FindingGuidance.location(finding, group.size > 1)
+                    if (location.isNotBlank()) Console.println("        $location")
+                }
+                FindingGuidance.examples(first)?.let { Console.println("        $it") }
+                val advice = FindingGuidance.advice(first)
+                if (advice != null && adviceShown.add(advice)) Console.println("        $advice")
                 Console.println()
             }
             if (findings.size > limit) {
@@ -617,10 +637,11 @@ private class ScanCommand(
             }
         }
 
-        Console.println("${res.classUnits}${if (res.truncated) "+" else ""} classes scanned")
+        val scanned = if (res.truncated) "${res.classUnits}+ classes" else quantity(res.classUnits, "class", "classes")
+        Console.println("$scanned scanned")
         Console.println(
-            "${counts[FindingSeverity.ERROR] ?: 0} errors, " +
-                "${counts[FindingSeverity.WARNING] ?: 0} warnings, ${counts[FindingSeverity.INFO] ?: 0} info",
+            "${quantity(counts[FindingSeverity.ERROR] ?: 0, "error")}, " +
+                "${quantity(counts[FindingSeverity.WARNING] ?: 0, "warning")}, ${counts[FindingSeverity.INFO] ?: 0} info",
         )
         if (accepted > 0) {
             Console.println("$accepted finding${if (accepted == 1) "" else "s"} accepted by the baseline")
@@ -693,33 +714,42 @@ private class ScanCommand(
     }
 }
 
+private fun quantity(
+    count: Int,
+    singular: String,
+    plural: String = "${singular}s",
+): String = "$count ${if (count == 1) singular else plural}"
+
 private class BaselineCommand(
     private val applyBaselineConfig: (BaselineConfigEditPlan) -> Unit,
     private val restoreBaselineFile: (Path, ByteArray?) -> Unit,
 ) : CommandBase("baseline", "Manage accepted architecture debt") {
-    private val action by argument(ArgType.String, description = "Action (supported: create)")
+    private val action by argument(ArgType.String, description = "Action (create or prune)")
     private val project by option(ArgType.String, fullName = "project", description = "Project root").default(".")
     private val config: String? by option(ArgType.String, fullName = "config", description = "Explicit asm.yml path")
     private val registryId: String? by option(ArgType.String, fullName = "registry", description = "Advanced rule registry id")
     private val force by option(ArgType.Boolean, fullName = "force", description = "Replace an existing baseline").default(false)
 
     override fun run(): ExitCode {
-        if (action.trim().lowercase() != "create") {
-            Console.errln("Unknown baseline action: '$action' (supported: create)")
+        val prune = action.trim().equals("prune", ignoreCase = true)
+        if (!prune && !action.trim().equals("create", ignoreCase = true)) {
+            Console.errln("Unknown baseline action: '$action' (supported: create, prune)")
             return ExitCode.CONFIG_ERROR
         }
         val projectRoot = Paths.get(project).normalize().absolute()
         val configPath = config?.let { projectRoot.resolve(it).normalize() } ?: discoverConfig(projectRoot)
         if (configPath == null || !configPath.isRegularFile()) {
             Console.errln("No Shamash config found: " + (configPath ?: projectRoot.resolve(ProjectLayout.ASM_CONFIG_DIR)))
-            Console.errln("Use --config <path>, or create a config: " + CliGuidance.projectCommand("init", projectRoot))
+            Console.errln(CliGuidance.policyHint())
             return ExitCode.CONFIG_ERROR
         }
         val registry = RegistryProviders.resolve(registryId) ?: return ExitCode.CONFIG_ERROR
         val selectedEngine = ShamashAsmEngine(registry = registry, toolName = "Shamash", toolVersion = CliMeta.version)
+        val originalPolicy: String
         val validation =
             try {
-                Files.newBufferedReader(configPath, StandardCharsets.UTF_8).use { selectedEngine.validateConfig(it) }
+                originalPolicy = Files.readString(configPath)
+                selectedEngine.validateConfig(originalPolicy.reader())
             } catch (t: Throwable) {
                 Console.errln("Failed to read config: ${t.message ?: t::class.java.simpleName}")
                 return ExitCode.CONFIG_ERROR
@@ -729,19 +759,38 @@ private class BaselineCommand(
             validation.errors.forEach { Console.errln("- ${it.severity.name} ${it.path}: ${it.message}") }
             return ExitCode.CONFIG_ERROR
         }
+        require(cfg.baseline.path.isNotBlank()) {
+            "Set baseline.path to .shamash/baseline/asm-baseline.json before running baseline $action."
+        }
+        require(!prune || cfg.baseline.mode == BaselineMode.VERIFY) { "Pruning requires baseline.mode: VERIFY." }
+        require(!prune || !force) { "Remove --force. Pruning only removes entries that no longer match." }
         val configEdit =
             try {
-                BaselineConfigEditPlan.prepare(configPath, cfg.baseline.mode)
+                val plan = BaselineConfigEditPlan.prepare(configPath, cfg.baseline.mode)
+                plan.updated?.let { text ->
+                    val proposed = selectedEngine.validateConfig(text.reader())
+                    val expected = cfg.copy(baseline = cfg.baseline.copy(mode = BaselineMode.VERIFY))
+                    require(proposed.ok && proposed.config == expected) { "Could not safely change only baseline.mode." }
+                }
+                plan
             } catch (t: Throwable) {
                 Console.errln(t.message ?: "Unable to prepare baseline configuration update")
                 Console.errln(
                     "Set baseline.mode to VERIFY in $configPath, then retry: " +
-                        CliGuidance.projectCommand("baseline create", projectRoot, configPath, registryId),
+                        CliGuidance.projectCommand("baseline $action", projectRoot, configPath, registryId),
                 )
                 return ExitCode.CONFIG_ERROR
             }
         val baselinePath = resolveBaselinePath(projectRoot, cfg.baseline.path)
-        if (baselinePath.exists() && !force) {
+        require(baselinePath != configPath) { "Choose a baseline.path separate from the policy file." }
+        val reportDir = projectRoot.resolve(cfg.export.outputDir.trim()).normalize()
+        require(
+            !cfg.export.enabled || baselinePath.parent != reportDir ||
+                baselinePath.fileName.toString() !in ExportOutputLayout.MANAGED_REPORT_FILE_NAMES,
+        ) {
+            "Choose a baseline.path separate from the generated reports."
+        }
+        if (!prune && baselinePath.exists() && !force) {
             Console.errln("Baseline already exists: $baselinePath")
             Console.errln("Review new findings with " + CliGuidance.projectCommand("scan", projectRoot, configPath, registryId))
             Console.errln("Use --force only if you intend to replace the accepted baseline with the current findings.")
@@ -755,11 +804,27 @@ private class BaselineCommand(
                 return ExitCode.RUNTIME_ERROR
             }
 
+        val store = BaselineStore()
+        val accepted =
+            if (prune) {
+                val existing =
+                    try {
+                        store.loadFile(baselinePath)
+                    } catch (e: Exception) {
+                        Console.errln("Cannot prune $baselinePath. ${e.message}")
+                        Console.errln("Restore a valid baseline from version control, then retry pruning.")
+                        return ExitCode.RUNTIME_ERROR
+                    }
+                requireNotNull(existing) { "No baseline at $baselinePath. Run baseline create first." }.fingerprints
+            } else {
+                emptySet()
+            }
+        // Scan without publishing. Decide what to keep only after a complete analysis.
         val runner = ShamashAsmScanRunner(selectedEngine)
         val res =
             runner.run(
                 ScanOptions(projectBasePath = projectRoot, configPath = configPath),
-                RunOverrides(runner = RunnerOverrides(baselineMode = BaselineMode.GENERATE, exportEnabled = false)),
+                RunOverrides(runner = RunnerOverrides(baselineMode = BaselineMode.NONE, exportEnabled = false)),
             )
         if (res.configErrors.isNotEmpty()) {
             res.configErrors.forEach { Console.errln("- ${it.severity.name} ${it.path}: ${it.message}") }
@@ -771,27 +836,45 @@ private class BaselineCommand(
         }
         if (res.classUnits == 0) {
             Console.errln(noBytecode(projectRoot))
-            Console.errln("Then retry: " + CliGuidance.projectCommand("baseline create", projectRoot, configPath, registryId))
+            Console.errln("Then retry: " + CliGuidance.projectCommand("baseline $action", projectRoot, configPath, registryId))
             return ExitCode.CONFIG_ERROR
         }
         val engine = res.engine ?: return ExitCode.RUNTIME_ERROR.also { Console.errln("Engine did not run.") }
         if (engine.errors.isNotEmpty()) {
             engine.errors.forEach { Console.errln("- ${it.message}") }
+            Console.errln("Baseline update skipped because the engine reported errors.")
             return ExitCode.RUNTIME_ERROR
         }
         if (!res.isSuccess) {
-            Console.errln("Baseline creation failed: analysis was incomplete.")
+            Console.errln("Baseline update skipped because analysis was incomplete.")
             return ExitCode.RUNTIME_ERROR
         }
-        if (!baselinePath.isRegularFile()) {
-            Console.errln("Baseline generation completed but no baseline file was written at: $baselinePath")
+        val current = BaselineCoordinator().computeFingerprints(projectRoot, engine.findings)
+        val retained = if (prune) accepted.intersect(current) else current
+        val bytes = store.serialize(retained).toByteArray(StandardCharsets.UTF_8)
+        try {
+            check(Files.readString(configPath) == originalPolicy) { "Policy changed during analysis. Review it and retry." }
+            val onDisk = if (baselinePath.exists()) Files.readAllBytes(baselinePath) else null
+            check(previousBaseline.contentEquals(onDisk)) { "Baseline changed during analysis. Review it and retry." }
+            Files.createDirectories(baselinePath.parent)
+            restoreBaseline(baselinePath, bytes)
+        } catch (t: Exception) {
+            Console.errln("Baseline generation failed: ${t.message}")
             return ExitCode.RUNTIME_ERROR
+        }
+        if (prune) {
+            Console.println("Resolved entries removed: ${accepted.size - retained.size}")
+            Console.println("Remaining accepted entries: ${retained.size}")
+            Console.println("Findings outside the baseline: ${current.size - retained.size}")
+            Console.println("Run " + CliGuidance.projectCommand("scan", projectRoot, configPath, registryId) + " to check the policy.")
+            return ExitCode.OK
         }
         try {
             applyBaselineConfig(configEdit)
         } catch (t: Throwable) {
             Console.errln("Failed to switch baseline config to VERIFY: ${t.message ?: t::class.java.simpleName}")
             try {
+                check(bytes.contentEquals(Files.readAllBytes(baselinePath))) { "Baseline changed after publication. Review $baselinePath." }
                 restoreBaselineFile(baselinePath, previousBaseline)
             } catch (restore: Throwable) {
                 Console.errln("Baseline restoration also failed: ${restore.message ?: restore::class.java.simpleName}")
@@ -799,18 +882,18 @@ private class BaselineCommand(
             return ExitCode.RUNTIME_ERROR
         }
         val counts = engine.findings.groupingBy { it.severity }.eachCount()
-        Console.println("Analyzed ${res.classUnits} classes.")
+        Console.println("Analyzed ${quantity(res.classUnits, "class", "classes")}.")
         Console.println()
         Console.println("Existing architecture debt:")
-        Console.println("  ${counts[FindingSeverity.ERROR] ?: 0} errors")
-        Console.println("  ${counts[FindingSeverity.WARNING] ?: 0} warnings")
+        Console.println("  ${quantity(counts[FindingSeverity.ERROR] ?: 0, "error")}")
+        Console.println("  ${quantity(counts[FindingSeverity.WARNING] ?: 0, "warning")}")
         Console.println("  ${counts[FindingSeverity.INFO] ?: 0} info")
         Console.println()
         Console.println("Baseline created:")
         Console.println("  $baselinePath")
         Console.println()
         Console.println("Config baseline mode: VERIFY")
-        Console.println("Future scans will report only new violations relative to this baseline.")
+        Console.println("Future scans will report findings that do not match this baseline.")
         Console.println("Commit the config and baseline together.")
         return ExitCode.OK
     }
@@ -824,6 +907,7 @@ internal fun restoreBaseline(
         Files.deleteIfExists(path)
         return
     }
+    require(!Files.isSymbolicLink(path)) { "Choose a baseline file that is not a symbolic link: $path" }
     val tmp = Files.createTempFile(path.parent, ".${path.fileName}.", ".tmp")
     try {
         Files.write(tmp, previous)
@@ -846,7 +930,7 @@ private fun resolveBaselinePath(
     return if (p.toString().endsWith(".json")) p else p.resolve("baseline.json").normalize()
 }
 
-private fun buildLocation(
+internal fun buildLocation(
     filePath: String,
     classFqn: String?,
     memberName: String?,

@@ -80,7 +80,7 @@ td{font-size:13px;}
           <td class="mono">api.forbiddenInternalNamePatterns</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class</td>
           <td class="mono">com.acme.api.GeneratedProxy</td>
-          <td class="mono">05fa363a9bfc86395f9e39b0d04c6387e3ba53735714f772516f11eecfa6f54d</td>
+          <td class="mono">e1133c6c4c2521530235207829f80b51e60c814ef96377ed95403fb14453c11b</td>
           <td>Forbidden internal name pattern matched public API type: &#39;com/acme/api/GeneratedProxy&#39; (matched: .*GeneratedProxy.*)</td>
         </tr>
         <tr>
@@ -96,7 +96,7 @@ td{font-size:13px;}
           <td class="mono">arch.allowedPackages.api</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class</td>
           <td class="mono">com.acme.api.PublicApi1</td>
-          <td class="mono">e7275ece8e9b1505b2c38e3377db7485e3316fc834f2cd962bf1eb4dfbd76967</td>
+          <td class="mono">f271d53dbc4e1739c194de0e85923249b242ab6dbcb72f94e1cd28b30a5d4c7e</td>
           <td>Package &#39;com.acme.api&#39; is not allowed for class &#39;com.acme.api.PublicApi1&#39;.</td>
         </tr>
         <tr>
@@ -112,7 +112,7 @@ td{font-size:13px;}
           <td class="mono">api.forbiddenAnnotationUsage</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">11116f386328ed507dbb7f6e7e5b9e05d1c55419da5b4410e152d8e10fb7901d</td>
+          <td class="mono">9e19276c86d0601cd2ff20433ae4f5d0979ab9e89c914ad9e8da82157fa2d678</td>
           <td>Forbidden annotation &#39;com.acme.annotations.InternalApi&#39; used on class &#39;com.acme.core.CoreService&#39; (matched: ^com\.acme\.annotations\.InternalApi$)</td>
         </tr>
         <tr>
@@ -120,7 +120,7 @@ td{font-size:13px;}
           <td class="mono">arch.allowedRoleDependencies.core</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">a74fb301f2f1ff612655f863c92592ab836a0e4422593b8c101e7b1070485d85</td>
+          <td class="mono">e88b08290c5c2bf5962a70dc8c2068f869f6576c30f9041c0fc828aab57c7652</td>
           <td>Disallowed role dependency observed: &#39;core&#39; -&gt; &#39;annotations&#39; (not in allow list). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.</td>
         </tr>
         <tr>
@@ -128,7 +128,7 @@ td{font-size:13px;}
           <td class="mono">arch.allowedRoleDependencies.core</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">b3534990395c3ee857a38c0d8bee2490a276915fbc0d30101b4cd628a46c2b51</td>
+          <td class="mono">9f9fbbe29213317b5d716b534005d3db65c84b7fefaff2d208a7ab2b5a85e2bd</td>
           <td>Disallowed role dependency observed: &#39;core&#39; -&gt; &#39;infra&#39; (not in allow list). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.</td>
         </tr>
         <tr>
@@ -144,7 +144,7 @@ td{font-size:13px;}
           <td class="mono">metrics.maxFieldsPerClass</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">402d80558305ae69c3a6a0cecc4f21fb03dba6a4abddae0f8b7c206394a99027</td>
+          <td class="mono">1aa3f8a6b3b115f9bbde552a97b7ec9a45e112b23eac6558484b581dcac37430</td>
           <td>Field count (4) exceeds max (0) for class &#39;com.acme.core.CoreService&#39;.</td>
         </tr>
         <tr>
@@ -152,7 +152,7 @@ td{font-size:13px;}
           <td class="mono">metrics.maxMethodsPerClass</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">51eada2e35bdc55d4b1e764039794de17f1142364b2f6c1fccdc9550d0ed5cde</td>
+          <td class="mono">32f42dd13b4e25812e4852b1044a217e6aef7ed867bacd5a312160a115b7b015</td>
           <td>Method count (7) exceeds max (0) for class &#39;com.acme.core.CoreService&#39;.</td>
         </tr>
         <tr>
@@ -168,7 +168,7 @@ td{font-size:13px;}
           <td class="mono">origin.allowOnlyRoot</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">5a4521b549cc95fe57d56cd6946ca7170a2f06dca57ed62ec730cdd17e9bb616</td>
+          <td class="mono">64784190dd0d2869e0af1417b330ed1c1dd9c0cb178e5157cf8f2826cb7bb208</td>
           <td>Class &#39;com.acme.core.CoreService&#39; has bytecode origin outside allowed roots: build/libs/pit-violation.jar</td>
         </tr>
         <tr>
@@ -176,7 +176,7 @@ td{font-size:13px;}
           <td class="mono">origin.forbiddenJarDependencies</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">490b8ff44e9d02f57b9478b63d975041c6b92d647fdfe4b38c56c1cb12af51a3</td>
+          <td class="mono">3f0f5c99a71bb5df51687528cb593bc2159706211550d82da52aef0ac9eb9a0a</td>
           <td>Forbidden origin dependency detected: &#39;pit-violation.jar&#39; -&gt; &#39;pit-violation.jar&#39; (matched forbid.from=&#39;.*build/libs/.*\.jar$&#39;, forbid.to=&#39;.*build/libs/.*\.jar$&#39;). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.</td>
         </tr>
         <tr>
@@ -184,7 +184,7 @@ td{font-size:13px;}
           <td class="mono">origin.forbiddenJarDependencies</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/core/CoreService.class</td>
           <td class="mono">com.acme.core.CoreService</td>
-          <td class="mono">dbf01fbd3d5f79906a36c1764b3f3007bbf43a1062ca5eb13ce4613f87df4d9c</td>
+          <td class="mono">94962a10f447ccec93bc723f55e2d4cff4d6220e7ed641de4813fe815d14e5c8</td>
           <td>Forbidden origin dependency detected: &#39;pit-violation.jar&#39; -&gt; &#39;pit-violation.jar&#39; (matched forbid.from=&#39;.*build/libs/.*\.jar$&#39;, forbid.to=&#39;.*build/libs/.*\.jar$&#39;). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.</td>
         </tr>
         <tr>
@@ -192,7 +192,7 @@ td{font-size:13px;}
           <td class="mono">arch.forbiddenPackages.forbidden</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class</td>
           <td class="mono">com.acme.forbidden.BadPlace</td>
-          <td class="mono">9c278da6e024da45757ec745ea8687427e434e84a696613550ff2feaa4e08ec9</td>
+          <td class="mono">2792c5412d6ed664b3cfb6caa2ff7e88fc4534909375920bd0015c9dbd2bd17b</td>
           <td>Package &#39;com.acme.forbidden&#39; is forbidden for class &#39;com.acme.forbidden.BadPlace&#39; (matched: ^com\.acme\.forbidden(\..*)?$).</td>
         </tr>
         <tr>
@@ -200,7 +200,7 @@ td{font-size:13px;}
           <td class="mono">arch.forbiddenRoleDependencies.infra</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">56613ae7fad891de269faf38891b0f2dd69ee6e67abad08d6078427b6a3f0350</td>
+          <td class="mono">6061e5b84970f0f473d54323b6074b4de4e3744cb00a5d3b300417a3422f44a7</td>
           <td>Forbidden role dependency observed: &#39;infra&#39; -&gt; &#39;api&#39;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.</td>
         </tr>
         <tr>
@@ -208,7 +208,7 @@ td{font-size:13px;}
           <td class="mono">arch.forbiddenRoleDependencies.infra</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">98e5883b8f57f6870e3575120634340b7416064ea960f208d97ca53842dfb94c</td>
+          <td class="mono">1b33dd1f0f48207be883f801ecb900fcf3608983f429c49fdb36699c3bd6e20b</td>
           <td>Forbidden role dependency observed: &#39;infra&#39; -&gt; &#39;api&#39;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.</td>
         </tr>
         <tr>
@@ -216,7 +216,7 @@ td{font-size:13px;}
           <td class="mono">arch.forbiddenRoleDependencies.infra</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">ff557299d49512bf2d52b0833dc70126617de2fea8229ce87de7ceb6b46504db</td>
+          <td class="mono">99d38fbdc102848dd9ca86645fcf7405c37ec1a28ee323b13666a6b27f080b0e</td>
           <td>Forbidden role dependency observed: &#39;infra&#39; -&gt; &#39;api&#39;. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.</td>
         </tr>
         <tr>
@@ -240,7 +240,7 @@ td{font-size:13px;}
           <td class="mono">origin.forbiddenJarDependencies</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">3452ac35cb6c917c049b4f3425988beeb8482982f73e2433b48237743cd4bdc6</td>
+          <td class="mono">e86065dd50f02b3920533b60ec8c346498e746c7b6d13dd157e8f169636b6065</td>
           <td>Forbidden origin dependency detected: &#39;pit-violation.jar&#39; -&gt; &#39;pit-violation.jar&#39; (matched forbid.from=&#39;.*build/libs/.*\.jar$&#39;, forbid.to=&#39;.*build/libs/.*\.jar$&#39;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.</td>
         </tr>
         <tr>
@@ -248,7 +248,7 @@ td{font-size:13px;}
           <td class="mono">origin.forbiddenJarDependencies</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">965f133fbf1a3646767a003c62118834ef1098450090925d9a06c679ce9245d1</td>
+          <td class="mono">fac03532ecce34ab8565e1d40382dbccc56770d2096a9049b8541e81c33590f9</td>
           <td>Forbidden origin dependency detected: &#39;pit-violation.jar&#39; -&gt; &#39;pit-violation.jar&#39; (matched forbid.from=&#39;.*build/libs/.*\.jar$&#39;, forbid.to=&#39;.*build/libs/.*\.jar$&#39;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.</td>
         </tr>
         <tr>
@@ -256,7 +256,7 @@ td{font-size:13px;}
           <td class="mono">origin.forbiddenJarDependencies</td>
           <td class="mono">build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class</td>
           <td class="mono">com.acme.infra.InfraRepo</td>
-          <td class="mono">98eebada93556f1b541a4aac51000deb868adca658683c08b47f8a898f69e717</td>
+          <td class="mono">bf214781720af37517677947283c2ba25d2a2a68106e1c29037616a405c65a09</td>
           <td>Forbidden origin dependency detected: &#39;pit-violation.jar&#39; -&gt; &#39;pit-violation.jar&#39; (matched forbid.from=&#39;.*build/libs/.*\.jar$&#39;, forbid.to=&#39;.*build/libs/.*\.jar$&#39;). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.</td>
         </tr>
       </tbody>

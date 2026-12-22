@@ -10,11 +10,15 @@
 
 # Shamash
 
-**Enforce architecture rules in Java and Kotlin projects. Baseline your existing code, then block new violations.**
+**Shamash enforces architecture rules in Java and Kotlin projects.**
 
-Shamash checks your compiled classes against rules you keep in one YAML file: which layers may depend on which, no cycles between packages, limits on coupling and public API. One command accepts the violations a codebase already has, so the build fails only on new ones. It runs from the command line, Gradle, Maven and GitHub Actions, and there are no architecture tests to write.
+Define which layers can depend on each other, prevent dependency cycles, limit coupling and control your public API. Keep the rules in YAML and check compiled classes from the CLI, Gradle, Maven or GitHub Actions.
 
-## First scan
+On an existing project, record the violations you accept in a baseline. Share your own Java or Kotlin rules across projects with a [custom registry](./REGISTRY_GUIDE.md).
+
+## Quick start
+
+Already using Gradle or Maven? [Add the build plugin](./docs/build-plugins.md) and skip the CLI installation.
 
 Install the CLI with Homebrew on macOS or Linux. For Windows or a ZIP, see [Install the CLI](./QUICK_START.md).
 
@@ -33,21 +37,20 @@ shamash scan
 Shamash - discovery scan
 Report-only mode. No project files were changed.
 
-Shamash found 2 architecture issues
+Shamash reported 2 findings
 
 ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
-        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
-
-ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
-        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
 
 4 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-The cycle has two dependencies, and each is reported at the class that creates it. Removing either one breaks the cycle.
+The two findings describe one cycle. Each points to a class that creates a dependency. Removing either dependency breaks this cycle.
 
 Without a policy file, `scan` only reports. It writes nothing to your project and exits with code `0`.
 
@@ -62,7 +65,7 @@ shamash scan
 
 ## Adopt it on existing code
 
-A codebase that has grown for years rarely passes on the first day. Accept the findings it has now, and the check fails only on new ones.
+Create a baseline only when you’re ready to accept **all** current findings. A changed measurement can count as a new finding, even if it improves but still exceeds the limit.
 
 ```sh
 shamash baseline create
@@ -80,7 +83,7 @@ Baseline created:
   /work/orders/.shamash/baseline/asm-baseline.json
 
 Config baseline mode: VERIFY
-Future scans will report only new violations relative to this baseline.
+Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
@@ -90,7 +93,7 @@ Commit the config and baseline together.
 | `.shamash/baseline/asm-baseline.json` | Yes. It lists the accepted findings. |
 | `.shamash/out/` | No. It holds the reports of the last scan. Add it to `.gitignore`. |
 
-After you fix accepted violations, or add a rule and want to accept what it finds today, write the baseline again with `shamash baseline create --force`.
+After a cleanup, run `shamash baseline prune` to remove resolved entries. New violations stay visible. Use `shamash baseline create --force` only when you intend to accept **all** current findings.
 
 ## Add a rule of your own
 
@@ -121,9 +124,10 @@ Shamash found 1 architecture issue
 ERROR   arch.forbiddenRoleDependencies
         Forbidden role dependency observed: 'domain' -> 'storage'. orders.domain.OrderPolicy depends on orders.storage.JdbcOrders.
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
 4 classes scanned
-1 errors, 0 warnings, 0 info
+1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
 ```
 
@@ -133,18 +137,21 @@ The cycle in the baseline stays accepted. The new finding fails the check until 
 
 ## Run it on every build
 
-**Gradle.** Add the plugin to a JVM module.
+Choose one build tool. Skip `shamashInit` or `shamash:init` if your project already has a policy.
+
+**Gradle** — Keep your Java or Kotlin/JVM plugin and make Maven Central available for dependencies.
 
 ```kotlin
 plugins {
+    java
     id("io.github.aalsanie.shamash") version "1.0.0"
 }
+repositories { mavenCentral() }
 ```
 
 ```sh
-./gradlew shamashInit       # once: writes shamash/configs/asm.yml
-./gradlew shamashBaseline   # optional: accepts the findings you have now
-./gradlew check             # runs the architecture check with your other checks
+./gradlew shamashInit
+./gradlew check
 ```
 
 **Maven.** Add the plugin to the module's `<build><plugins>`.
@@ -161,15 +168,18 @@ plugins {
 ```
 
 ```sh
-./mvnw shamash:init               # once: writes shamash/configs/asm.yml
-./mvnw compile shamash:baseline   # optional: accepts the findings you have now
-./mvnw verify                     # runs the architecture check
+./mvnw shamash:init
+./mvnw verify
 ```
+
+After reviewing the results, you can accept all current findings with `./gradlew shamashBaseline` or `./mvnw compile shamash:baseline`.
 
 **GitHub Actions.** Add this step after the step that compiles your project. The job summary shows the findings and the command to reproduce them.
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
+  with:
+    config: shamash/configs/asm.yml
 ```
 
 [Build plugin setup](./docs/build-plugins.md) · [CLI and GitHub Action reference](./docs/cli.md)

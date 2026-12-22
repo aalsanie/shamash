@@ -21,19 +21,21 @@ public abstract class ShamashArguments implements CommandLineArgumentProvider {
     @Input public abstract Property<Boolean> getReplace();
 
     @Override public Iterable<String> asArguments() {
-        var file = getConfigFile().get().getAsFile();
-        String path = file.getAbsolutePath();
+        var file = getConfigFile().getAsFile().getOrNull();
         String command = getCommand().get();
         if (command.equals("init")) {
-            return List.of("init", "--path", path);
+            return file == null ? List.of("init") : List.of("init", "--path", file.getAbsolutePath());
         }
-        if (!file.exists()) {
-            throw new GradleException("Missing Shamash policy at " + path
+        if (file != null && !file.exists()) {
+            throw new GradleException("Missing Shamash policy at " + file.getAbsolutePath()
                     + ". Run the shamashInit Gradle task to create it, or set shamash.configFile to your existing policy.");
         }
-        List<String> args = new ArrayList<>(command.equals("baseline")
-                ? List.of("baseline", "create", "--config", path)
-                : List.of("scan", "--config", path, "--fail-on", getFailOn().get()));
+        List<String> args = new ArrayList<>(command.equals("baseline") ? List.of("baseline", "create") : List.of("scan"));
+        if (file != null) args.addAll(List.of("--config", file.getAbsolutePath()));
+        if (command.equals("scan")) {
+            if (file == null) args.add("--require-config");
+            args.addAll(List.of("--fail-on", getFailOn().get()));
+        }
         if (command.equals("baseline") && getReplace().get()) {
             args.add("--force");
         }

@@ -38,20 +38,24 @@ class MaxFanOutRule : Rule {
                 rule = rule,
             )
 
-        return RuleUtil.nodeLimitFindings(
-            facts = facts,
-            rule = rule,
-            scope = scope,
-            granularity = params.granularity,
-            metric = "Fan-out",
-            counts = RuleUtil.fanOut(g),
-            max = params.max,
-            details =
-                mapOf(
-                    "granularity" to params.granularity.name.lowercase(),
-                    "includeExternal" to params.includeExternal.toString(),
-                ),
-        )
+        return RuleUtil
+            .nodeLimitFindings(
+                facts = facts,
+                rule = rule,
+                scope = scope,
+                granularity = params.granularity,
+                metric = "Fan-out",
+                counts = RuleUtil.fanOut(g),
+                max = params.max,
+                details =
+                    mapOf(
+                        "granularity" to params.granularity.name.lowercase(),
+                        "includeExternal" to params.includeExternal.toString(),
+                    ),
+            ).map { finding ->
+                val dependencies = g.successors(finding.data.getValue("node")).sorted().take(5)
+                finding.copy(data = finding.data + ("examples" to dependencies.joinToString(", ")))
+            }
     }
 
     private data class ReadParams(

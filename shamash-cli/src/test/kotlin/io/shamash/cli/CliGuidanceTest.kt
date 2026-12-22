@@ -34,6 +34,16 @@ class CliGuidanceTest {
     }
 
     @Test
+    fun `policy guidance uses the calling build tool`() {
+        assertTrue(CliGuidance.policyHint(tool = "gradle").contains("shamashInit"))
+        assertTrue(CliGuidance.policyHint("--config", "gradle").contains("shamash.configFile"))
+        assertTrue(CliGuidance.policyHint(tool = "maven").contains("mvn shamash:init"))
+        assertTrue(CliGuidance.policyHint("--config", "maven").contains("-Dshamash.configFile"))
+        assertTrue(CliGuidance.policyHint(tool = null).contains("shamash init"))
+        assertTrue(CliGuidance.policyHint("--path", null).contains("--path <path>"))
+    }
+
+    @Test
     fun `parser failures name the unexpected argument and keep other messages`() {
         assertEquals(
             "Unexpected argument: 'extra value'",
@@ -218,6 +228,59 @@ class CliGuidanceTest {
             messages::add,
         )
         assertTrue(messages.any { it.contains("Scan exit code remains 4") })
+    }
+
+    @Test
+    fun cyclesShareGuidanceButKeepEachLocation(
+        @TempDir root: Path,
+    ) {
+        fun edge(
+            from: String,
+            to: String,
+        ) = Finding(
+            "graph.noCycles",
+            "Cycle from $from",
+            "$from.class",
+            FindingSeverity.ERROR,
+            data = mapOf("from" to from, "to" to to),
+        )
+        val pair = listOf(edge("orders", "billing"), edge("billing", "orders"))
+        val chain = listOf(edge("a", "b"), edge("c", "a"), edge("b", "c"))
+        val other = edge("orders", "others").copy(ruleId = "graph.noCycles.other")
+        val groups = FindingGuidance.groups(pair + chain + other)
+        assertEquals(listOf(2, 3, 1), groups.map { it.size })
+        assertTrue(FindingGuidance.describe(groups.first()).contains("1 dependency cycle"))
+        assertTrue(FindingGuidance.describe(groups[1]).contains("3 related"))
+        assertEquals(other.message, FindingGuidance.describe(groups.last()))
+        assertTrue(FindingGuidance.describe(chain.take(2)).contains("related"))
+        assertTrue(FindingGuidance.describe(listOf(chain[0], chain[2])).contains("related"))
+        val engine = EngineResult(EngineRunSummary("project", root, "Shamash", "test", 0, 1), pair + chain, emptyList())
+        val scan = ScanResult(ScanOptions(root), configPath = root.resolve("asm.yml"), engine = engine)
+        val summary = GitHubScanFeedback.render(listOf("scan"), 4, scan, null, "ERROR")
+        assertTrue(summary.contains("1 dependency cycle"))
+        assertTrue(summary.contains("billing.class"))
+        assertTrue(summary.contains("orders.class"))
+        assertEquals(1, "Trace the return path".toRegex().findAll(summary).count())
+    }
+
+    @Test
+    fun builtInAdviceRecognizesScopedRulesAndOptionalEvidence() {
+        for (rule in listOf(
+            "metrics.maxFanOut",
+            "metrics.maxMethodsPerClass",
+            "metrics.maxFieldsPerClass",
+            "api.maxPublicTypes",
+            "api.forbiddenAnnotationUsage",
+            "arch.allowedRoleDependencies",
+            "arch.forbiddenRoleDependencies",
+        )) {
+            val item = Finding("$rule.domain", "m", "f", FindingSeverity.ERROR)
+            assertTrue(FindingGuidance.advice(item) != null)
+            assertEquals(null, FindingGuidance.examples(item))
+            val sample = item.copy(data = mapOf("examples" to "com.example"))
+            val visible = rule == "metrics.maxFanOut" || rule == "api.maxPublicTypes"
+            assertEquals(visible, FindingGuidance.examples(sample)?.contains("com.example") == true)
+        }
     }
 
     @Test

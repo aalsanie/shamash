@@ -41,12 +41,13 @@ class NoCyclesRule : Rule {
                 includeExternalBuckets = includeExternal,
                 scope = scope,
                 rule = rule,
+                moduleRoot = config.analysis.graphs.moduleRoot,
             )
 
         val dependencies = RuleUtil.cyclicDependencies(g, MAX_PRINTED_NODES)
         if (dependencies.isEmpty()) return emptyList()
 
-        val owners = RuleUtil.edgeOwners(facts, granularity, scope, rule)
+        val owners = RuleUtil.edgeOwners(facts, granularity, scope, rule, config.analysis.graphs.moduleRoot)
         val level = granularity.name.lowercase()
 
         return dependencies.map { dependency ->

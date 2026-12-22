@@ -159,7 +159,7 @@ internal object RuleUtil {
     /**
      * Edges originate at included project nodes; scope filters apply to the source class.
      * External targets are dropped or grouped under `__external__` buckets.
-     * A MODULE node is the package directly below the package that all scanned classes share, not a build-system module.
+     * A MODULE node is a package below the configured root or the inferred common package.
      */
     fun buildDependencyGraph(
         facts: FactIndex,
@@ -167,6 +167,7 @@ internal object RuleUtil {
         includeExternalBuckets: Boolean,
         scope: CompiledScope? = null,
         rule: RuleDef? = null,
+        moduleRoot: String? = null,
     ): DirectedGraph {
         val filterSources = scope != null || rule != null
         val effectiveScope = scope ?: compileScope(rule?.scope)
@@ -180,7 +181,7 @@ internal object RuleUtil {
             }
         val selectedClassNames =
             if (filterSources) selectedClasses.mapTo(HashSet(selectedClasses.size)) { it.fqName } else null
-        val nodeIds = NodeIds(granularity, facts)
+        val nodeIds = NodeIds(granularity, facts, moduleRoot)
 
         val includedProjectNodes = LinkedHashSet<String>()
         for (c in selectedClasses) {
@@ -243,8 +244,9 @@ internal object RuleUtil {
         granularity: Granularity,
         scope: CompiledScope,
         rule: RuleDef,
+        moduleRoot: String? = null,
     ): Map<Pair<String, String>, ClassFact> {
-        val nodeIds = NodeIds(granularity, facts)
+        val nodeIds = NodeIds(granularity, facts, moduleRoot)
         val sources = facts.classes.filter { ownerAllowed(it, rule, scope, facts.classToRole) }.associateBy { it.fqName }
         val owners = HashMap<Pair<String, String>, ClassFact>()
         for (e in facts.edges) {
@@ -379,8 +381,9 @@ internal object RuleUtil {
     private class NodeIds(
         private val granularity: Granularity,
         facts: FactIndex,
+        moduleRoot: String? = null,
     ) {
-        private val sharedPackage = if (granularity == Granularity.MODULE) sharedPackageOf(facts.classes) else ""
+        private val sharedPackage = if (granularity == Granularity.MODULE) moduleRoot ?: sharedPackageOf(facts.classes) else ""
 
         fun of(t: TypeRef): String =
             when (granularity) {

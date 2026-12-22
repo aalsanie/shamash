@@ -213,6 +213,20 @@ class PluginDiscoveryVerificationTest(unittest.TestCase):
                 plugin_tests.verify(self.source, self.results)
 
 
+class MavenDescriptorTest(unittest.TestCase):
+    def test_shipped_maven_goals_are_complete_and_unique(self):
+        path = Path(__file__).resolve().parents[2] / "shamash-maven-plugin/src/main/resources/META-INF/maven/plugin.xml"
+        descriptor = path.read_text(encoding="utf-8").replace("@VERSION@", "1.0.0")
+        publications.verify_maven_descriptor(descriptor, "1.0.0")
+        for goal in ("init", "check", "baseline"):
+            tag = f"<goal>{goal}</goal>"
+            for changed in ("", tag + tag, "<goal>unexpected</goal>"):
+                with self.subTest(goal=goal, changed=changed), self.assertRaisesRegex(ValueError, "Expected Maven goals"):
+                    publications.verify_maven_descriptor(descriptor.replace(tag, changed), "1.0.0")
+        with self.assertRaisesRegex(ValueError, "descriptor version"):
+            publications.verify_maven_descriptor(descriptor, "2.0.0")
+
+
 class PublicationLicensingTest(unittest.TestCase):
     def test_source_url_uses_exact_commit_and_fallback(self):
         commit = "a" * 40

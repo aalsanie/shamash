@@ -122,11 +122,14 @@ data class AnalysisConfig(
     val scoring: ScoringConfig,
 )
 
-data class GraphsConfig(
-    val enabled: Boolean,
-    val granularity: Granularity,
-    val includeExternalBuckets: Boolean,
-)
+data class GraphsConfig
+    @JvmOverloads
+    constructor(
+        val enabled: Boolean,
+        val granularity: Granularity,
+        val includeExternalBuckets: Boolean,
+        val moduleRoot: String? = null,
+    )
 
 data class HotspotsConfig(
     val enabled: Boolean,

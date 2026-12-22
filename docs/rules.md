@@ -89,7 +89,7 @@ ERROR   arch.forbiddenRoleDependencies
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
 ```
 
-Do not limit a transitive rule with `roles`. A rule limited to some roles only sees the dependencies that start in those roles, so it finds no path through the others.
+For a transitive check, `roles` and `scope.includeRoles` select where the path starts. With `roles: [api]`, Shamash still follows `api -> domain -> storage`. Excluding `domain` with `scope.excludeRoles` removes that step from the graph. Package and file filters also restrict which classes can form a path.
 
 Complete policy: [01_arch_forbidden_role_dependencies.yml](asm/schema/v1/examples/01_arch_forbidden_role_dependencies.yml)
 
@@ -200,16 +200,17 @@ Fails when packages depend on each other in a circle.
     severity: ERROR
 ```
 
-No parameters. One finding per dependency that is part of a cycle, shown at the first class by name that creates that dependency. The message shows the shortest cycle that starts with it:
+No parameters. Each dependency in a cycle is a separate finding at the first class by name that creates it. Reports show a shortest cycle starting with that dependency when Shamash can trace one. The CLI and the GitHub summary group related findings so you can follow the dependencies in one place.
 
 ```text
-ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.domain -> orders.storage -> orders.domain
-        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+Shamash reported 2 findings
 
 ERROR   graph.noCycles
-        Cycle detected at granularity 'package': orders.storage -> orders.domain -> orders.storage
-        build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
 ```
 
 Removing either dependency breaks this cycle. A cycle of more than 12 packages shows the first 12 and ends with the package it started from and its length: `-> ... -> orders.domain (14 nodes)`. In a cyclic group of several thousand nodes the cycles are not traced, and the message shows the dependency only: `orders.domain -> orders.storage -> ... -> orders.domain`.
@@ -370,12 +371,14 @@ Fails when a package depends on more than `max` other packages.
 | `max` | yes | Largest number of packages one package may depend on. |
 | `includeExternal` | no | `true` also counts packages that were not scanned, such as `java.util`. Default `false`. |
 
-The rule always works per package, whatever `analysis.graphs.granularity` says. One finding per package over the limit, shown at the first class of that package by name:
+The rule checks packages independently of `analysis.graphs.granularity`. Each package over the limit gets one finding at its first class by name. The CLI lists up to five dependencies to help you investigate.
 
 ```text
 ERROR   metrics.maxFanOut
         Fan-out (1) exceeds max (0) for package 'com.acme.core'.
         build/libs/pit-violation.jar!/com/acme/core/CoreService.class :: com.acme.core.CoreService
+        Dependencies include com.acme.infra.
+        Review which dependencies belong together and which responsibilities could move.
 ```
 
 Complete policy: [10_metrics_max_fan_out.yml](asm/schema/v1/examples/10_metrics_max_fan_out.yml)

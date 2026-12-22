@@ -21,7 +21,7 @@ repositories { mavenCentral() }
 
 Run `shamashInit` once and commit `shamash/configs/asm.yml`. To compile and run just the architecture check, use `./gradlew shamashCheck`. If you manage repositories in `settings.gradle.kts`, put `mavenCentral()` there.
 
-The plugin is published to the Gradle Plugin Portal and to Maven Central. If your build resolves plugins from its own list of repositories, or Gradle cannot find the plugin, name both in `settings.gradle.kts`:
+If Gradle cannot resolve the plugin, add Maven Central to `pluginManagement` at the start of `settings.gradle.kts`. Keep the Plugin Portal for your other plugins.
 
 ```kotlin
 pluginManagement {
@@ -56,27 +56,22 @@ Run `shamash:init` once and commit `shamash/configs/asm.yml`. To compile and run
 
 ## Accept existing violations
 
-On a codebase that already has violations, record them once. The check then fails only on new ones.
+Run the check first. Creating or replacing a baseline accepts **all** current findings, including any new violations. These commands run only when you request them.
 
-```sh
-./gradlew shamashBaseline          # Gradle
-./mvnw compile shamash:baseline    # Maven
-```
+| Build tool | Create once | Replace an existing baseline |
+| --- | --- | --- |
+| Gradle | `./gradlew shamashBaseline` | `./gradlew shamashBaseline --replace` |
+| Maven | `./mvnw compile shamash:baseline` | `./mvnw compile shamash:baseline -Dshamash.replaceBaseline=true` |
 
-Commit `shamash/configs/asm.yml` and `.shamash/baseline/asm-baseline.json` together, and add `.shamash/out/` to `.gitignore`. Neither command is part of `check` or `verify`, and neither replaces an existing baseline unless you ask for it:
+Commit `shamash/configs/asm.yml` and `.shamash/baseline/asm-baseline.json` together. Add `.shamash/out/` to `.gitignore`.
 
-```sh
-./gradlew shamashBaseline --replace                               # Gradle
-./mvnw compile shamash:baseline -Dshamash.replaceBaseline=true    # Maven
-```
-
-Replacing accepts everything the check reports at that moment, including violations added since the last baseline. Run the check first and read what you are about to accept.
+Subsequent checks report new findings and changed measurements that still exceed a limit. To remove resolved entries while keeping new violations visible, run [`shamash baseline prune`](cli.md#baseline-prune) from the compiled module with the same policy and registry.
 
 [Built-in rules](./rules.md) · [Policy file reference](./configuration.md)
 
 ## Choose a policy or a team registry
 
-Both plugins read `shamash/configs/asm.yml` in the module and fail the build on `ERROR` findings by default. Set `WARNING` or `INFO` to include lower severities. Use `NONE` while reviewing a new rule to report findings without failing on their severity. An invalid policy or incomplete check still fails.
+Both plugins look for `asm.yml` or `asm.yaml` in the module’s `shamash/configs` directory. If both exist, select one with `configFile`. A missing policy stops the check. The default failure threshold is `ERROR`. Set `WARNING` or `INFO` to include lower severities. Use `NONE` while reviewing a new rule to report findings without failing on their severity. An invalid policy or incomplete check still fails.
 
 | Setting | Gradle, inside `shamash { … }` | Maven, inside the plugin’s `<configuration>` |
 | --- | --- | --- |

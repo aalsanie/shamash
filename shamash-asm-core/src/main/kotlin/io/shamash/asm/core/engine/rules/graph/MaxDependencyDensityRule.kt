@@ -37,6 +37,7 @@ class MaxDependencyDensityRule : Rule {
                 includeExternalBuckets = includeExternal,
                 scope = scope,
                 rule = rule,
+                moduleRoot = config.analysis.graphs.moduleRoot,
             )
 
         val density = RuleUtil.dependencyDensity(g)

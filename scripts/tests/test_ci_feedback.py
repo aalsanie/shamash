@@ -42,7 +42,7 @@ class ActionScanTest(unittest.TestCase):
             command = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"] if windows else [shell]
             env = dict(os.environ, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=summary.as_posix(), GITHUB_OUTPUT=output.as_posix(),
                        SCAN_ARGS=args_file.as_posix(), SHAMASH_BIN=launcher.as_posix(), SHAMASH_PROJECT="project with spaces",
-                       SHAMASH_CONFIG="policy/team rules.yml", SHAMASH_ALL_FINDINGS="true", SHAMASH_FAIL_ON="WARNING", SHAMASH_VERBOSE="true")
+                       SHAMASH_CONFIG="policy/team rules.yml", SHAMASH_ALLOW_DISCOVERY="false", SHAMASH_ALL_FINDINGS="true", SHAMASH_FAIL_ON="WARNING", SHAMASH_VERBOSE="true")
             for code, rich, expected in ((0, "", "discovery"), (2, "", "build"), (3, "", "incomplete"),
                                          (4, "", "threshold"), (4, "1", "Detailed finding"), (19, "", "failed step")):
                 with self.subTest(code=code, rich=rich, shell=shell):
@@ -59,6 +59,11 @@ class ActionScanTest(unittest.TestCase):
                     self.assertEqual(["scan", "--project", env["SHAMASH_PROJECT"], "--fail-on", "WARNING", "--config",
                                       env["SHAMASH_CONFIG"], "--all-findings", "--verbose"],
                                      args_file.read_text(encoding="utf-8-sig").splitlines())
+            for allow, expected in (("false", True), ("true", False)):
+                run = subprocess.run(command + [action.as_posix()], env=dict(env, SHAMASH_ALLOW_DISCOVERY=allow,
+                                     SHAMASH_CONFIG="", SCAN_CODE="0", RICH=""), capture_output=True, text=True, timeout=30)
+                self.assertEqual(0, run.returncode, run.stderr)
+                self.assertEqual(expected, "--require-config" in args_file.read_text(encoding="utf-8-sig").splitlines())
             args_file.unlink()
             invalid = subprocess.run(command + [action.as_posix()], env=dict(env, SHAMASH_VERBOSE="maybe"),
                                      capture_output=True, text=True, timeout=30)
