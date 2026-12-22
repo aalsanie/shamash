@@ -1,4 +1,4 @@
-<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="140"></p>
+<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="96"></p>
 
 <p align="center">
   <a href="https://github.com/aalsanie/shamash/releases"><img src="https://img.shields.io/github/v/release/aalsanie/shamash?label=release" alt="Release"></a>
@@ -10,28 +10,28 @@
 
 # Shamash
 
-**Shamash aplica reglas de arquitectura en proyectos Java y Kotlin.**
-
-Define qué capas pueden depender de otras, evita ciclos, limita el acoplamiento y controla la API pública. Guarda las reglas en YAML y comprueba las clases compiladas desde la CLI, Gradle, Maven o GitHub Actions.
-
-En un proyecto existente, registra las infracciones que aceptas en una línea base. Comparte tus reglas de Java o Kotlin entre proyectos con un [registro personalizado](../REGISTRY_GUIDE.md).
+Shamash comprueba el cumplimiento de las [reglas de arquitectura](./rules.md) en proyectos Java y Kotlin. Por ejemplo, puedes prohibir que `orders.domain` dependa de `orders.storage`. Una [línea base](#infracciones-existentes) permite aceptar las infracciones actuales y hacer que la compilación falle si aparecen otras nuevas.
 
 ## Inicio rápido
 
-¿Ya usas Gradle o Maven? [Añade el complemento](./build-plugins.md) y omite la instalación de la CLI.
+Los [complementos de Gradle y Maven](#compilación-e-integración-continua) funcionan sin instalar la CLI por separado.
 
-Instala la CLI con Homebrew en macOS o Linux. Para Windows o un ZIP, consulta [Instalar la CLI](./QUICK_START.es.md).
+En macOS o Linux, instala la CLI con Homebrew. [Instalación en Windows y desde un ZIP](./QUICK_START.es.md)
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-Compila tu proyecto y analízalo desde la raíz del proyecto. Con Maven, compila con `./mvnw compile`.
+Shamash lee las clases compiladas. Desde la raíz del proyecto, ejecuta `./gradlew classes` o `./mvnw compile` y luego inicia la comprobación.
 
 ```sh
-./gradlew classes
 shamash scan
 ```
+
+Sin un archivo de política, Shamash informa de ciclos entre paquetes, clases grandes y paquetes con muchas dependencias. En este modo, si el análisis se completa, no escribe archivos y devuelve `0`.
+
+<details>
+<summary>Ejemplo de salida · Un ciclo, dos hallazgos</summary>
 
 ```text
 Shamash - discovery scan
@@ -46,33 +46,38 @@ ERROR   graph.noCycles
         orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
         Trace the return path. Look for a dependency you can remove or invert.
 
-4 classes scanned
+2 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-Los dos hallazgos describen un ciclo. Cada uno señala la clase que crea la dependencia. Eliminar cualquiera de las dos dependencias rompe el ciclo.
+`OrderPolicy` usa `JdbcOrders` y, a su vez, `JdbcOrders` usa `OrderPolicy`. Cada dirección cuenta como un hallazgo. Eliminar cualquiera de las dos dependencias rompe el ciclo.
 
-Sin un archivo de política, `scan` solo informa. No escribe nada en tu proyecto y termina con el código `0`.
+</details>
 
 ## Hacer cumplir las reglas
+
+La política inicial prohíbe los ciclos entre paquetes. `shamash init` la crea en `shamash/configs/asm.yml`. Omite este paso si ya tienes una política.
 
 ```sh
 shamash init
 shamash scan
 ```
 
-`init` escribe la política `shamash/configs/asm.yml` con una regla: ningún ciclo entre paquetes. Con una política, `scan` termina con el código `4` cuando un hallazgo alcanza el umbral de fallo. El umbral es `ERROR`, salvo que pases `--fail-on`.
+Con esta política, un ciclo entre paquetes hace que la comprobación termine con el código `4`. El umbral de fallo predeterminado es `ERROR`. Puedes cambiarlo con [`--fail-on`](./cli.md#options).
 
-## Adoptarlo en código existente
+## Infracciones existentes
 
-Crea la línea base solo si quieres aceptar **todos** los hallazgos actuales. Un hallazgo aceptado por encima de un límite, como una clase con demasiados métodos, solo vuelve a aparecer si su valor aumenta.
+Revisa los hallazgos antes de crear la línea base. Al crearla, aceptas **todos los hallazgos actuales**.
 
 ```sh
 shamash baseline create
 ```
 
+<details>
+<summary>Ejemplo de salida · Crear una línea base y repetir la comprobación</summary>
+
 ```text
-Analyzed 4 classes.
+Analyzed 2 classes.
 
 Existing architecture debt:
   2 errors
@@ -87,17 +92,33 @@ Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
-| Ruta | ¿Se guarda en el repositorio? |
-| --- | --- |
-| `shamash/configs/asm.yml` | Sí. Es tu política. |
-| `.shamash/baseline/asm-baseline.json` | Sí. Enumera los hallazgos aceptados. |
-| `.shamash/out/` | No. Contiene los informes del último análisis. Añádela a `.gitignore`. |
+```sh
+shamash scan
+```
 
-Tras corregir infracciones, ejecuta `shamash baseline prune` para retirar las resueltas. Las nuevas seguirán visibles. Usa `shamash baseline create --force` solo para aceptar **todos** los hallazgos actuales.
+```text
+No new findings from the rules evaluated against the scanned classes.
+2 classes scanned
+0 errors, 0 warnings, 0 info
+2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check complete: the configured --fail-on ERROR threshold was not reached.
+```
 
-## Añadir una regla propia
+</details>
 
-Supón que el dominio no debe depender del código de almacenamiento. En `shamash/configs/asm.yml`, sustituye `roles: {}` por las dos capas:
+Incluye `.shamash/baseline/asm-baseline.json` y la política en el mismo commit. Añade `.shamash/out/` a `.gitignore` para excluir los informes generados.
+
+Tras corregir infracciones, vuelve a compilar y ejecuta [`shamash baseline prune`](./cli.md#baseline-prune). Elimina las entradas resueltas sin aceptar otras nuevas.
+
+## Dependencias entre paquetes
+
+Para evitar que la capa de dominio dependa del almacenamiento, asigna **roles** a los paquetes y prohíbe `domain → storage`. [Política YAML completa](./asm/domain-boundary.yml)
+
+<details>
+<summary>Ejemplo de regla y salida · OrderPolicy depende de JdbcOrders</summary>
+
+En la política inicial, sustituye `roles: {}` por estos roles. Se aplican a paquetes como `orders.domain` y `orders.storage`.
 
 ```yaml
 roles:
@@ -105,7 +126,7 @@ roles:
   storage: { priority: 10, match: { packageContainsSegment: storage } }
 ```
 
-Después, añade la regla a la lista `rules`:
+Añade esta entrada al final de la lista `rules`.
 
 ```yaml
   - type: arch
@@ -116,7 +137,7 @@ Después, añade la regla a la lista `rules`:
     params: { direction: direct, forbidden: { domain: [storage] } }
 ```
 
-Ejecuta `shamash scan` de nuevo:
+Vuelve a ejecutar `shamash scan`. Aunque la línea base acepte el ciclo anterior, la nueva regla detecta la dependencia directa.
 
 ```text
 Shamash found 1 architecture issue
@@ -126,35 +147,44 @@ ERROR   arch.forbiddenRoleDependencies
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
         Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
-4 classes scanned
+2 classes scanned
 1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check failed (exit 4): findings reached --fail-on ERROR.
+Review the findings, make the intended changes, then rerun: shamash scan
 ```
 
-El ciclo de la línea base sigue aceptado. El nuevo hallazgo hace fallar la comprobación hasta que elimines la dependencia o lo aceptes en la línea base.
+</details>
 
-[Todas las reglas integradas](./rules.md) · [Referencia del archivo de política](./configuration.md)
+## Compilación e integración continua
 
-## Ejecutarlo en cada compilación
+Guarda la política en el repositorio para que la CLI, los complementos y la acción de GitHub usen las mismas reglas. Los complementos requieren JDK 17 o posterior. [Proyectos con varios módulos](./build-plugins.md#multi-module-projects)
 
-Elige la herramienta de tu proyecto. Si ya tienes una política, omite `shamashInit` o `shamash:init`.
+<details>
+<summary>Gradle · ./gradlew check</summary>
 
-**Gradle** — Conserva el complemento de Java o Kotlin/JVM y usa Maven Central para las dependencias.
+Añade esta línea al bloque `plugins` del archivo `build.gradle.kts` del módulo. Conserva el complemento de Java o Kotlin/JVM e incluye `mavenCentral()` en los repositorios de dependencias.
 
 ```kotlin
-plugins {
-    java
-    id("io.github.aalsanie.shamash") version "1.0.0"
-}
-repositories { mavenCentral() }
+id("io.github.aalsanie.shamash") version "1.0.0"
 ```
+
+Omite el primer comando si el módulo ya tiene una política.
 
 ```sh
 ./gradlew shamashInit
 ./gradlew check
 ```
 
-**Maven.** Añade el complemento a `<build><plugins>` del módulo.
+Para aceptar todos los hallazgos actuales después de revisarlos, ejecuta `./gradlew shamashBaseline`.
+
+</details>
+
+<details>
+<summary>Maven · ./mvnw verify</summary>
+
+Añade el complemento dentro de `<build><plugins>` en el archivo `pom.xml` del módulo.
 
 ```xml
 <plugin>
@@ -167,14 +197,21 @@ repositories { mavenCentral() }
 </plugin>
 ```
 
+Omite el primer comando si el módulo ya tiene una política.
+
 ```sh
 ./mvnw shamash:init
 ./mvnw verify
 ```
 
-Después de revisar los resultados, puedes aceptar todos los hallazgos actuales con `./gradlew shamashBaseline` o `./mvnw compile shamash:baseline`.
+Para aceptar todos los hallazgos actuales después de revisarlos, ejecuta `./mvnw compile shamash:baseline`.
 
-**GitHub Actions.** Añade este paso después del paso que compila tu proyecto. El resumen del trabajo muestra los hallazgos y el comando para reproducirlos.
+</details>
+
+<details>
+<summary>GitHub Actions · Comprobar un proyecto compilado</summary>
+
+Añade este paso después de compilar. La [acción](./cli.md#github-actions) requiere una política de forma predeterminada y muestra los hallazgos en el resumen del trabajo.
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
@@ -182,22 +219,23 @@ Después de revisar los resultados, puedes aceptar todos los hallazgos actuales 
     config: shamash/configs/asm.yml
 ```
 
-[Configuración de los complementos de Gradle y Maven](./build-plugins.md) · [Referencia de la CLI y de la GitHub Action](./cli.md)
+</details>
 
-## Ir más allá
+## Referencia
 
-| Para | Lee |
+| Tarea | Guía |
 | --- | --- |
-| Elegir entre las 18 reglas integradas: capas, paquetes, ciclos, acoplamiento, API pública, origen de los JAR | [Reglas](./rules.md) |
-| Definir roles, excepciones e informes en el archivo de política | [Archivo de política](./configuration.md) |
-| Consultar un comando, una opción o un código de salida | [CLI](./cli.md) |
-| Escribir una regla en Java o Kotlin y compartirla entre repositorios | [Reglas propias](./REGISTRY_GUIDE.es.md) |
-| Ejecutar comprobaciones desde tu propio código JVM con `shamash-asm-core` | [API para JVM](./asm/README.md#use-the-jvm-api) |
-| Ver hallazgos en un proyecto que incumple las reglas a propósito | [Proyecto de ejemplo](./asm/pit-violation/README.md) · [Informes de ejemplo](./reports_samples/reports/asm/) |
+| Comprobar capas, acoplamiento, API públicas y dependencias entre JAR | [18 reglas integradas](./rules.md) |
+| Configurar roles, excepciones y líneas base | [Archivo de política](./configuration.md) |
+| Escribir una regla en Java o Kotlin y compartirla entre proyectos | [Reglas propias y registros](./REGISTRY_GUIDE.es.md) |
+| Rastrear dependencias y exportar a HTML, JSON, SARIF o XML | [Dependencias entre clases](./cli.md#facts) · [Informes](./configuration.md#export) |
+| Consultar comandos, opciones y códigos de salida | [CLI](./cli.md) |
+| Ejecutar comprobaciones desde una aplicación JVM | [API para JVM](./asm/README.md#use-the-jvm-api) |
+| Ver las reglas aplicadas a un proyecto Java | [Proyecto de ejemplo](./asm/pit-violation/README.md) · [Informes de ejemplo](./reports_samples/reports/asm/) |
 
-## Complemento de IntelliJ IDEA
+## IntelliJ IDEA
 
-El complemento explora las dependencias de tu código fuente antes de compilar. Instala Shamash desde **Settings → Plugins**, abre **Tools → Shamash** en un proyecto JVM importado y selecciona **Analyze project**. **Explore** muestra las dependencias entre paquetes. En **Findings**, selecciona un ciclo, elige una referencia y pulsa **Open source**. [Complemento de IntelliJ](https://plugins.jetbrains.com/plugin/29504-shamash) · [Usar el complemento V1](./intellij-migration.md)
+El [complemento de IntelliJ](https://plugins.jetbrains.com/plugin/29504-shamash) analiza el código fuente sin compilar. Abre **Tools → Shamash** y selecciona **Analyze project**. En **Explore** puedes ver las dependencias entre paquetes. En **Findings**, selecciona un ciclo y una referencia y pulsa **Open source**. [Guía del complemento](./intellij-migration.md)
 
 ---
 

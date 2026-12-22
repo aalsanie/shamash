@@ -50,4 +50,4 @@ shamash scan
 
 在 PowerShell 中，使用 `.\gradlew.bat classes` 或 `.\mvnw.cmd compile` 编译。
 
-没有策略文件时，扫描只报告结果。下一步：[强制执行规则并为已有代码建立基线](./README.zh-CN.md#强制执行) · [全部命令](./cli.md)。
+没有策略文件时，扫描只报告结果。[强制执行规则](./README.zh-CN.md#强制执行) · [接受已有违规项](./README.zh-CN.md#已有违规项) · [全部命令](./cli.md)

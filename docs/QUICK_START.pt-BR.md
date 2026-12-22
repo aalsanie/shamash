@@ -50,4 +50,4 @@ shamash scan
 
 No PowerShell, compile com `.\gradlew.bat classes` ou `.\mvnw.cmd compile`.
 
-Sem um arquivo de política, a análise apenas relata o que encontra. A seguir: [aplicar as regras e criar uma linha de base do código existente](./README.pt-BR.md#aplicar-as-regras) · [todos os comandos](./cli.md).
+Sem um arquivo de política, a análise apenas informa o que encontrou. [Aplicar as regras](./README.pt-BR.md#aplicar-as-regras) · [Aceitar violações existentes](./README.pt-BR.md#violações-existentes) · [Todos os comandos](./cli.md)

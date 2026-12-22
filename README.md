@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/shamash_logo.png" alt="Shamash" width="140"></p>
+<p align="center"><img src="assets/shamash_logo.png" alt="Shamash" width="96"></p>
 
 <p align="center">
   <a href="https://github.com/aalsanie/shamash/releases"><img src="https://img.shields.io/github/v/release/aalsanie/shamash?label=release" alt="Release"></a>
@@ -10,28 +10,28 @@
 
 # Shamash
 
-**Shamash enforces architecture rules in Java and Kotlin projects.**
-
-Define which layers can depend on each other, prevent dependency cycles, limit coupling and control your public API. Keep the rules in YAML and check compiled classes from the CLI, Gradle, Maven or GitHub Actions.
-
-On an existing project, record the violations you accept in a baseline. Share your own Java or Kotlin rules across projects with a [custom registry](./REGISTRY_GUIDE.md).
+Shamash checks [architecture rules](./docs/rules.md) in Java and Kotlin projects. For example, you can forbid `orders.domain` from depending on `orders.storage`. A [baseline](#existing-violations) lets you accept existing violations and fail the build on new ones.
 
 ## Quick start
 
-Already using Gradle or Maven? [Add the build plugin](./docs/build-plugins.md) and skip the CLI installation.
+The [Gradle and Maven plugins](#build-and-ci) run without a separate CLI installation.
 
-Install the CLI with Homebrew on macOS or Linux. For Windows or a ZIP, see [Install the CLI](./QUICK_START.md).
+To use the CLI, install it with Homebrew on macOS or Linux. [Windows and ZIP installation](./QUICK_START.md)
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-Compile your project, then scan it from the project root. With Maven, compile with `./mvnw compile`.
+Shamash reads compiled classes. From the project root, compile with `./gradlew classes` or `./mvnw compile`. Then run the check.
 
 ```sh
-./gradlew classes
 shamash scan
 ```
+
+Without a policy file, Shamash reports package cycles, large classes and packages with many dependencies. In this mode, a completed scan writes no files and exits with `0`.
+
+<details>
+<summary>Example output · One cycle, two findings</summary>
 
 ```text
 Shamash - discovery scan
@@ -46,33 +46,38 @@ ERROR   graph.noCycles
         orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
         Trace the return path. Look for a dependency you can remove or invert.
 
-4 classes scanned
+2 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-The two findings describe one cycle. Each points to a class that creates a dependency. Removing either dependency breaks this cycle.
+`OrderPolicy` uses `JdbcOrders`, which in turn uses `OrderPolicy`. Each direction counts as one finding. Removing either dependency breaks the cycle.
 
-Without a policy file, `scan` only reports. It writes nothing to your project and exits with code `0`.
+</details>
 
-## Enforce it
+## Enforce rules
+
+The starter policy forbids cycles between packages. `shamash init` creates it in `shamash/configs/asm.yml`. Skip this step if you already have a policy.
 
 ```sh
 shamash init
 shamash scan
 ```
 
-`init` writes the policy `shamash/configs/asm.yml` with one rule: no cycles between packages. With a policy, `scan` exits with code `4` when a finding reaches the failure threshold. The threshold is `ERROR` unless you pass `--fail-on`.
+A package cycle now fails the check with exit code `4`. The default failure threshold is `ERROR`. Change it with [`--fail-on`](./docs/cli.md#options).
 
-## Adopt it on existing code
+## Existing violations
 
-Create a baseline only when you’re ready to accept **all** current findings. A finding accepted over a limit, such as a class with too many methods, is reported again only when its number grows.
+Review the findings first. Creating a baseline accepts **all current findings**.
 
 ```sh
 shamash baseline create
 ```
 
+<details>
+<summary>Example output · Create a baseline and run the check again</summary>
+
 ```text
-Analyzed 4 classes.
+Analyzed 2 classes.
 
 Existing architecture debt:
   2 errors
@@ -87,17 +92,33 @@ Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
-| Path | Commit it? |
-| --- | --- |
-| `shamash/configs/asm.yml` | Yes. It is your policy. |
-| `.shamash/baseline/asm-baseline.json` | Yes. It lists the accepted findings. |
-| `.shamash/out/` | No. It holds the reports of the last scan. Add it to `.gitignore`. |
+```sh
+shamash scan
+```
 
-After a cleanup, run `shamash baseline prune` to remove resolved entries. New violations stay visible. Use `shamash baseline create --force` only when you intend to accept **all** current findings.
+```text
+No new findings from the rules evaluated against the scanned classes.
+2 classes scanned
+0 errors, 0 warnings, 0 info
+2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check complete: the configured --fail-on ERROR threshold was not reached.
+```
 
-## Add a rule of your own
+</details>
 
-Suppose the domain must not depend on storage code. In `shamash/configs/asm.yml`, replace `roles: {}` with the two layers:
+Commit `.shamash/baseline/asm-baseline.json` with the policy. Add `.shamash/out/` to `.gitignore` to exclude generated reports.
+
+After fixing violations, recompile and run [`shamash baseline prune`](./docs/cli.md#baseline-prune). It removes resolved entries without accepting new ones.
+
+## Package boundaries
+
+To keep storage code out of the domain layer, assign packages to **roles** and forbid `domain → storage`. [Complete YAML policy](./docs/asm/domain-boundary.yml)
+
+<details>
+<summary>Example rule and output · OrderPolicy depends on JdbcOrders</summary>
+
+In the starter policy, replace `roles: {}` with the following roles. These match packages such as `orders.domain` and `orders.storage`.
 
 ```yaml
 roles:
@@ -105,7 +126,7 @@ roles:
   storage: { priority: 10, match: { packageContainsSegment: storage } }
 ```
 
-Then add the rule to the `rules` list:
+Append this entry to the existing `rules` list.
 
 ```yaml
   - type: arch
@@ -116,7 +137,7 @@ Then add the rule to the `rules` list:
     params: { direction: direct, forbidden: { domain: [storage] } }
 ```
 
-Run `shamash scan` again:
+Run `shamash scan` again. Even if the baseline accepts the cycle above, the new rule still catches the direct dependency.
 
 ```text
 Shamash found 1 architecture issue
@@ -126,35 +147,44 @@ ERROR   arch.forbiddenRoleDependencies
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
         Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
-4 classes scanned
+2 classes scanned
 1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check failed (exit 4): findings reached --fail-on ERROR.
+Review the findings, make the intended changes, then rerun: shamash scan
 ```
 
-The cycle in the baseline stays accepted. The new finding fails the check until you remove the dependency or accept it in the baseline.
+</details>
 
-[All built-in rules](./docs/rules.md) · [Policy file reference](./docs/configuration.md)
+## Build and CI
 
-## Run it on every build
+Commit the policy so the CLI, build plugins and GitHub Action use the same rules. The plugins require JDK 17 or later. [Multi-module setup](./docs/build-plugins.md#multi-module-projects)
 
-Choose one build tool. Skip `shamashInit` or `shamash:init` if your project already has a policy.
+<details>
+<summary>Gradle · ./gradlew check</summary>
 
-**Gradle** — Keep your Java or Kotlin/JVM plugin and make Maven Central available for dependencies.
+Add this line to the module’s `plugins` block in `build.gradle.kts`. Keep your Java or Kotlin/JVM plugin and include `mavenCentral()` in your dependency repositories.
 
 ```kotlin
-plugins {
-    java
-    id("io.github.aalsanie.shamash") version "1.0.0"
-}
-repositories { mavenCentral() }
+id("io.github.aalsanie.shamash") version "1.0.0"
 ```
+
+Skip the first command if the module already has a policy.
 
 ```sh
 ./gradlew shamashInit
 ./gradlew check
 ```
 
-**Maven.** Add the plugin to the module's `<build><plugins>`.
+To accept all current findings after review, run `./gradlew shamashBaseline`.
+
+</details>
+
+<details>
+<summary>Maven · ./mvnw verify</summary>
+
+Add the plugin inside `<build><plugins>` in the module’s `pom.xml`.
 
 ```xml
 <plugin>
@@ -167,14 +197,21 @@ repositories { mavenCentral() }
 </plugin>
 ```
 
+Skip the first command if the module already has a policy.
+
 ```sh
 ./mvnw shamash:init
 ./mvnw verify
 ```
 
-After reviewing the results, you can accept all current findings with `./gradlew shamashBaseline` or `./mvnw compile shamash:baseline`.
+To accept all current findings after review, run `./mvnw compile shamash:baseline`.
 
-**GitHub Actions.** Add this step after the step that compiles your project. The job summary shows the findings and the command to reproduce them.
+</details>
+
+<details>
+<summary>GitHub Actions · Check a compiled project</summary>
+
+Add this step after compilation. The [Action](./docs/cli.md#github-actions) requires a policy by default and shows the findings in the job summary.
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
@@ -182,22 +219,23 @@ After reviewing the results, you can accept all current findings with `./gradlew
     config: shamash/configs/asm.yml
 ```
 
-[Build plugin setup](./docs/build-plugins.md) · [CLI and GitHub Action reference](./docs/cli.md)
+</details>
 
-## Go further
+## Reference
 
-| To | Read |
+| Task | Guide |
 | --- | --- |
-| Pick from the 18 built-in rules: layers, packages, cycles, coupling, public API, JAR origins | [Rules](./docs/rules.md) |
-| Define roles, exceptions and reports in the policy file | [Policy file](./docs/configuration.md) |
-| Look up a command, an option or an exit code | [CLI](./docs/cli.md) |
-| Write a rule in Java or Kotlin and share it across repositories | [Custom rules](./REGISTRY_GUIDE.md) |
-| Run checks from your own JVM code with `shamash-asm-core` | [JVM API](./docs/asm/README.md#use-the-jvm-api) |
-| See findings on a project that breaks the rules on purpose | [Sample project](./docs/asm/pit-violation/README.md) · [Sample reports](./docs/reports_samples/reports/asm/) |
+| Check layers, coupling, public APIs and JAR dependencies | [18 built-in rules](./docs/rules.md) |
+| Configure roles, exceptions and baselines | [Policy file](./docs/configuration.md) |
+| Write a Java or Kotlin rule and share it across projects | [Custom rules and registries](./REGISTRY_GUIDE.md) |
+| Trace dependencies and export HTML, JSON, SARIF or XML | [Class dependencies](./docs/cli.md#facts) · [Reports](./docs/configuration.md#export) |
+| Look up commands, options and exit codes | [CLI](./docs/cli.md) |
+| Run checks from a JVM application | [JVM API](./docs/asm/README.md#use-the-jvm-api) |
+| See the rules applied to a Java project | [Sample project](./docs/asm/pit-violation/README.md) · [Sample reports](./docs/reports_samples/reports/asm/) |
 
-## IntelliJ IDEA plugin
+## IntelliJ IDEA
 
-The plugin explores dependencies in your source code before you compile. Install Shamash from **Settings → Plugins**, open **Tools → Shamash** in an imported JVM project and select **Analyze project**. **Explore** shows package dependencies. In **Findings**, select a cycle, choose a reference and click **Open source**. [IntelliJ plugin](https://plugins.jetbrains.com/plugin/29504-shamash) · [Using the V1 plugin](./docs/intellij-migration.md)
+The [IntelliJ plugin](https://plugins.jetbrains.com/plugin/29504-shamash) works on source code without a build. Open **Tools → Shamash** and select **Analyze project**. Use **Explore** to see package dependencies. In **Findings**, select a cycle and a reference, then choose **Open source**. [Plugin guide](./docs/intellij-migration.md)
 
 ---
 
