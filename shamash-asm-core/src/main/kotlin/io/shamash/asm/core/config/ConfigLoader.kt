@@ -213,6 +213,7 @@ object ConfigLoader {
             enabled = enabled,
             granularity = granularity,
             includeExternalBuckets = includeExternalBuckets,
+            moduleRoot = map.optString("moduleRoot", "analysis.graphs.moduleRoot"),
         )
     }
 

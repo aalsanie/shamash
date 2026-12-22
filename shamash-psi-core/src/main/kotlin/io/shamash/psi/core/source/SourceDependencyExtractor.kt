@@ -43,6 +43,7 @@ import org.jetbrains.kotlin.psi.KtOperationReferenceExpression
 import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtSuperTypeListEntry
 import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtTypeReference
@@ -333,6 +334,13 @@ class SourceDependencyExtractor(
         }
 
     private fun isLexicalLocalReference(reference: KtNameReferenceExpression): Boolean {
+        val call = reference.parent as? KtCallExpression
+        val expression = if (call?.calleeExpression === reference) call else reference
+        val qualified = expression.parent as? KtQualifiedExpression
+        // A selector such as peer.missing() cannot refer to a parameter named missing.
+        // Only an unqualified value reference may use the lexical fallback when PSI
+        // cannot resolve the local binding.
+        if (qualified?.selectorExpression === expression) return false
         val name = reference.getReferencedName()
         var scope: PsiElement? = reference.parent
         while (scope != null && scope !is PsiFile) {

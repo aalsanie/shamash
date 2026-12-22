@@ -4,18 +4,17 @@
     <vendor email="a.aalsanie@outlook.com">A.Alsanie</vendor>
 
     <description><![CDATA[
-        <b>Understand source dependencies in Java and Kotlin projects.</b>
+        Explore source dependencies across packages in Java and Kotlin projects. Open <b>Tools → Shamash</b>
+        and select <b>Analyze project</b>. You can start before building the project.
         <br/><br/>
-        Shamash helps investigate package dependency cycles, explore relationships between
-        source declarations, and navigate to supporting references. Start with Analyze project;
-        it does not require a Shamash configuration, application build, or report export.
+        <b>Explore</b> shows which packages depend on each other. In <b>Findings</b>, select
+        a cycle and use <b>Open source</b> on a reference to see where the dependency comes from.
         <br/><br/>
-        Source relationships are advisory; existing project architecture policies are not evaluated
-        by the IDE experience. For build-time enforcement, reports, baselines and custom rules,
-        visit <a href="https://github.com/aalsanie/shamash">Shamash on GitHub</a>.
+        For team rules not evaluated in the IDE, run Shamash in Gradle, Maven or CI.
+        See <a href="https://github.com/aalsanie/shamash">Shamash on GitHub</a>
+        for build setup, baselines and reports.
         <br/><br/>
-        Plugin source is Apache-2.0; core dependencies are AGPL-3.0-only.
-        See bundled licenses and source metadata.
+        The plugin source uses Apache-2.0 and the bundled core libraries use AGPL-3.0-only.
     ]]></description>
 
     <depends>com.intellij.modules.java</depends>
@@ -66,6 +65,8 @@
       <h3>Source-first experience</h3>
       <ul>
         <li>One Shamash tool window with Findings and Explore for Java/Kotlin source dependencies.</li>
+        <li>When an analysis is partial, failed or unavailable, Details shows the diagnostics and the next step.</li>
+        <li>Unresolved Kotlin member references mark the analysis as partial.</li>
         <li>Existing configurations, reports and baselines remain available to the standalone CLI.</li>
         <li>Retired plugin-only configuration, registry, export and automatic-fix actions.</li>
       </ul>

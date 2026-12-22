@@ -1,69 +1,29 @@
 # Contributing to Shamash
 
-Thank you for your interest in contributing to **Shamash**.  
-Contributions are welcome, whether they are bug reports, documentation improvements, inspections, dashboard enhancements, or architectural suggestions.
+For a bug report, include the Shamash version, operating system, smallest reproducing project or command, expected result and actual output. For a plugin issue, include the IntelliJ edition and build from **Help → About**. Use [GitHub Issues](https://github.com/aalsanie/shamash/issues) for ordinary bugs and the [security policy](SECURITY.md) for a private report.
 
-This document explains how to contribute in a way that keeps the project clean, stable, and maintainable.
+## Work on a change
 
----
+Use JDK 17 and the Gradle wrapper. On Windows, replace `./gradlew` with `.\gradlew.bat`.
 
-## Ways to Contribute
+| Task | Command |
+| --- | --- |
+| Run the CLI with local changes | `./gradlew :shamash-cli:run --args="scan --help"` |
+| Open the plugin in a Community IDE sandbox | `./gradlew :shamash-intellij-plugin:runIde` |
+| Format Kotlin | `./gradlew spotlessApply` |
+| Check formatting and run JVM tests | `./gradlew spotlessCheck test` |
+| Check fixture discovery after JVM tests | `python scripts/verify-plugin-tests.py` |
+| Test CI, installation and verification scripts | `python -m unittest discover -s scripts/tests` |
+| Build the Windows package with its bundled runtime | `.\gradlew.bat :shamash-cli:windowsDistZip` (64-bit Windows only) |
+| Publish the build plugins for local testing | `./gradlew publishBuildToolsToTestRepository` |
+| Exercise Gradle, Maven and a team rule against those publications | `python scripts/verify-build-plugins.py` (requires Maven and JDK 17+) |
 
-You can contribute by:
+In a pull request, describe the user-visible change and the checks you ran. If CI fails, open the **Required checks** job summary for the affected job and its next step.
 
-- Reporting bugs or regressions
-- Improving documentation or examples
-- Adding or refining inspections
-- Improving ASM/PSI analysis or dashboard visualization
-- Optimizing performance or memory usage
-- Suggesting architectural improvements
+## Test a local build
 
----
-
-## Reporting Issues
-
-When reporting a bug, please include:
-
-- IntelliJ IDEA version
-- Shamash plugin version
-- Shamash CLI version
-- Operating system
-- Steps to reproduce
-- Expected vs actual behavior
-- Relevant logs or screenshots (if applicable)
-
-Use GitHub Issues for all bug reports and feature requests.
-
----
-
-## Development Setup
-
-### Build
-```shell
-gradlew clean build
-```
-
-### Test
-```shell
-gradlew clean test
-```
-
-### CLI
-```shell
-gradlew :shamash-cli:run
-```
-
-### Running the plugin locally
-
-```bash
-gradlew clean runIde
-```
-
-### Format
-```shell
-gradlew.bat spotlessApply
-```
+Build the CLI with `./gradlew :shamash-cli:installDist` and run `shamash-cli/build/install/shamash/bin/shamash version`. On Windows, use `shamash.bat`. To try the build plugins, run `./gradlew publishBuildToolsToTestRepository` and `python scripts/verify-build-plugins.py`. This exercises both plugins in separate consumer projects. Maintainers can find the release jobs in the [release workflow](.github/workflows/release.yml).
 
 ## Licensing contributions
 
-Contributions to core modules and the CLI are submitted for inclusion under AGPL-3.0-only; IntelliJ plugin contributions remain Apache-2.0. You must have permission to contribute and retain any applicable third-party copyright and license notices. Submitting code does not transfer copyright ownership.
+Contributions to core modules and the CLI are submitted under AGPL-3.0-only. IntelliJ plugin contributions remain Apache-2.0. Contributors retain their copyright and must have permission to contribute and preserve applicable third-party notices.

@@ -70,6 +70,55 @@ class ShamashAsmScanRunnerIntegrationTest {
     }
 
     @Test
+    fun moduleRootsAreValidatedAndInferenceIsVisible() {
+        fun load(settings: String) =
+            ConfigValidation.loadAndValidateV1(minimalConfigYaml().replace("granularity: PACKAGE", settings).reader())
+        val fixed = load("granularity: MODULE\n    moduleRoot: com.acme")
+        assertTrue(fixed.ok, fixed.errors.toString())
+        assertEquals(
+            "com.acme",
+            fixed.config
+                ?.analysis
+                ?.graphs
+                ?.moduleRoot,
+        )
+        val inferred = load("granularity: MODULE")
+        assertTrue(inferred.ok)
+        assertTrue(inferred.errors.any { it.message.contains("inferred") })
+        assertFalse(load("granularity: MODULE\n    moduleRoot: a..b").ok)
+        assertFalse(load("granularity: PACKAGE\n    moduleRoot: com.acme").ok)
+    }
+
+    @Test
+    fun ambiguousPoliciesRequireAnExplicitChoice() {
+        val project = Files.createTempDirectory("ambiguous-policies")
+        try {
+            val dir = Files.createDirectories(project.resolve("shamash/configs"))
+            val yaml = Files.writeString(dir.resolve("asm.yaml"), minimalConfigYaml())
+            val runner = ShamashAsmScanRunner()
+            assertEquals(yaml, runner.run(ScanOptions(projectBasePath = project)).configPath)
+            Files.writeString(dir.resolve("asm.yml"), "invalid")
+            val rejected = runner.run(ScanOptions(projectBasePath = project))
+            assertEquals(
+                "CONFIG_DISCOVERY",
+                rejected.scanErrors
+                    .single()
+                    .phase.name,
+            )
+            assertTrue(
+                rejected.scanErrors
+                    .single()
+                    .message
+                    .contains("ScanOptions.configPath"),
+            )
+            assertNull(rejected.engine)
+            assertEquals(yaml, runner.run(ScanOptions(projectBasePath = project, configPath = yaml)).configPath)
+        } finally {
+            project.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `runner uses built in discovery for configless Maven bytecode`() {
         val compiler = ToolProvider.getSystemJavaCompiler()
         Assume.assumeNotNull(compiler)

@@ -1,121 +1,53 @@
 [English](../QUICK_START.md) · [Español](./QUICK_START.es.md) · [简体中文](./QUICK_START.zh-CN.md) · [Português (Brasil)](./QUICK_START.pt-BR.md) · [Русский](./QUICK_START.ru.md)
 
-# Shamash 快速入门
+# 安装 Shamash CLI
 
-## 1. 构建 JVM 项目
+| 你的系统 | 安装方式 | Java |
+| --- | --- | --- |
+| macOS 或 Linux | [Homebrew](#在-macos-或-linux-上使用-homebrew) | 由 Homebrew 提供 |
+| Windows | [自带运行时的 ZIP](#windows) | 不需要 |
+| 任何系统 | [Java ZIP](#任何已安装-java-的系统) | Java 17 或更高版本 |
 
-```bash
-./gradlew classes
-# or
-./mvnw package
+使用 Gradle 或 Maven 构建？可以跳过 CLI：[构建插件](./build-plugins.md)会在构建中运行同样的检查。
+
+## 在 macOS 或 Linux 上使用 Homebrew
+
+```sh
+brew install aalsanie/tap/shamash
+shamash version
 ```
 
-## 2. 无需配置即可扫描
+Homebrew 会提供 Java。以后要升级，运行 `brew update` 和 `brew upgrade shamash`。
 
-```bash
+## Windows
+
+1. 从 [Shamash 发布页](https://github.com/aalsanie/shamash/releases) 下载 `shamash-cli-1.0.0-windows-x64.zip`。
+2. 将它解压到一个单独的文件夹，例如 `C:\Tools\shamash`。
+3. 将该文件夹添加到用户的 `PATH`。
+4. 打开新终端，运行 `shamash version`。1.0.0 版的输出是 `shamash-cli 1.0.0`。
+
+这个安装包适用于 64 位 Windows，并包含它所需的 Java 运行时。它运行内置规则；要加载[自己的规则](./REGISTRY_GUIDE.zh-CN.md)，请使用 Java ZIP 或构建插件。
+
+## 任何已安装 Java 的系统
+
+1. 安装 Java 17 或更高版本。
+2. 从 [Shamash 发布页](https://github.com/aalsanie/shamash/releases) 下载 `shamash-cli-1.0.0.zip`。
+3. 解压后，将其中的 `bin` 目录添加到用户的 `PATH`。
+4. 打开新终端，运行 `shamash version`。
+
+## 校验下载的文件
+
+将 ZIP 的 SHA-256 与同一版本 `SHA256SUMS.txt` 中的对应条目进行比较。
+
+## 快速开始
+
+在项目根目录编译并扫描：
+
+```sh
+./gradlew classes    # Maven：./mvnw compile
 shamash scan
 ```
 
-首次扫描使用内置的仅报告模式，不会修改项目文件，发现架构问题也不会导致进程失败。
+在 PowerShell 中，使用 `.\gradlew.bat classes` 或 `.\mvnw.cmd compile` 编译。
 
-## 3. 启用规则检查
-
-```bash
-shamash init
-shamash validate
-```
-
-如需使用 Spring 专用的角色和边界默认规则：
-
-```bash
-shamash init --preset spring
-```
-
-如需完整参考配置：
-
-```bash
-shamash init --preset reference
-```
-
-## 4. 为现有项目建立一次性基线
-
-```bash
-shamash baseline create
-```
-
-将生成的配置和基线提交到版本控制，然后运行：
-
-```bash
-shamash scan
-```
-
-即可根据所配置的阈值与基线策略识别新增违规。
-
-## 5. 持续集成
-
-```yaml
-- run: ./gradlew classes
-- uses: aalsanie/shamash@v0.92.0
-  with:
-    config: shamash/configs/asm.yml
-    fail-on: ERROR
-```
-
-此 Action 会下载 `shamash-cli-0.92.0.zip`，使用 `SHA256SUMS.txt` 验证其完整性，并透传扫描的退出码。
-
-## 常用命令行选项
-
-```bash
-shamash scan --all-findings
-shamash scan --verbose
-shamash scan --print-analysis-summary
-shamash scan --fail-on WARNING
-shamash scan --fail-on NONE
-```
-
-为兼容 0.x 版本，仍支持 `--print-findings`，但当前默认会输出发现的问题，无需额外指定。
-
-## IntelliJ
-
-安装插件后打开：
-
-```text
-Tools → Shamash
-```
-
-在 **Tools → Shamash** 中 打开 **Findings** 或 **Explore**，点击 **Analyze project** 分析 Java/Kotlin 生产源码依赖。插件不执行已编译代码的架构策略检查，也不提供自动修复；策略校验、报告和基线请使用 CLI。
-
-## 校验和验证
-
-每个发布版本都提供统一的校验和文件：
-
-```text
-SHA256SUMS.txt
-```
-
-Linux：
-
-```bash
-grep 'shamash-cli-0.92.0.zip' SHA256SUMS.txt | sha256sum -c -
-```
-
-macOS：
-
-```bash
-EXPECTED=$(awk '/shamash-cli-0.92.0.zip/ {print $1}' SHA256SUMS.txt)
-ACTUAL=$(shasum -a 256 shamash-cli-0.92.0.zip | awk '{print $1}')
-test "$EXPECTED" = "$ACTUAL"
-```
-
-Windows PowerShell：
-
-```powershell
-$line = Get-Content .\SHA256SUMS.txt |
-  Where-Object { $_ -match '\s+shamash-cli-0\.92\.0\.zip$' } |
-  Select-Object -First 1
-if (-not $line) { throw "Checksum entry not found" }
-$expected = ($line -split '\s+')[0].ToLowerInvariant()
-$actual = (Get-FileHash .\shamash-cli-0.92.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($expected -ne $actual) { throw "Checksum mismatch" }
-"Checksum OK"
-```
+没有策略文件时，扫描只报告结果。下一步：[强制执行规则并为已有代码建立基线](./README.zh-CN.md#强制执行) · [全部命令](./cli.md)。

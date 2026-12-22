@@ -1,115 +1,206 @@
-<p align="center">
-  <a href="../README.md">English</a> •
-  <a href="./README.es.md">Español</a> •
-  <a href="./README.zh-CN.md">简体中文</a> •
-  <a href="./README.pt-BR.md">Português (Brasil)</a> •
-  <a href="./README.ru.md">Русский</a>
-</p>
+<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="140"></p>
 
 <p align="center">
-  <img src="../assets/shamash_logo.png" alt="Shamash" width="180"/>
+  <a href="https://github.com/aalsanie/shamash/releases"><img src="https://img.shields.io/github/v/release/aalsanie/shamash?label=release" alt="Release"></a>
+  <a href="https://github.com/aalsanie/shamash/actions/workflows/ci.yml"><img src="https://github.com/aalsanie/shamash/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" alt="License: AGPL-3.0-only"></a>
 </p>
+
+[English](../README.md) · [Español](./README.es.md) · [简体中文](./README.zh-CN.md) · [Português (Brasil)](./README.pt-BR.md) · [Русский](./README.ru.md)
 
 # Shamash
 
-**无需编写架构测试，即可检查 Java 和 Kotlin 项目的架构。**
+**Shamash 在 Java 和 Kotlin 项目中检查架构规则。**
 
-在 IntelliJ 中探索 Java/Kotlin 源码依赖和包循环。使用 CLI 或 CI 对已编译代码执行可配置的架构策略检查。
+定义各层之间允许的依赖关系，避免循环依赖，限制耦合度并控制公共 API 的范围。将规则保存在 YAML 文件中，通过 CLI、Gradle、Maven 或 GitHub Actions 检查编译后的类。
 
-[![Release](https://img.shields.io/github/v/release/aalsanie/shamash?label=release)](https://github.com/aalsanie/shamash/releases)
-![CI](https://github.com/aalsanie/shamash/actions/workflows/ci.yml/badge.svg)
-[![许可证](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](../LICENSE)
+对于现有项目，可以用基线记录已接受的违规项。通过[自定义注册表](../REGISTRY_GUIDE.md)，可以在多个项目中复用用 Java 或 Kotlin 编写的规则。
 
-## 首次扫描
+## 快速开始
 
-需要 **Java 17 或更高版本**和已编译的类文件。从[发布页面下载命令行工具及校验和文件](https://github.com/aalsanie/shamash/releases/latest)，验证压缩包后，将其 `bin` 目录加入 `PATH`（Unix 使用 `shamash`，Windows 使用 `shamash.bat`）。
+已在使用 Gradle 或 Maven？[添加构建插件](./build-plugins.md)即可，无需安装 CLI。
 
-```bash
-./gradlew classes  # or ./mvnw package
+在 macOS 或 Linux 上，使用 Homebrew 安装 CLI。Windows 用户或需要 ZIP 安装包的用户，请参阅[安装 CLI](./QUICK_START.zh-CN.md)。
+
+```sh
+brew install aalsanie/tap/shamash
+```
+
+先编译项目，再在项目根目录运行扫描。Maven 项目使用 `./mvnw compile` 编译。
+
+```sh
+./gradlew classes
 shamash scan
 ```
 
-未提供配置时，扫描会显示发现的问题，但不会写入项目文件，也不会仅因架构违规而返回失败状态。
+```text
+Shamash - discovery scan
+Report-only mode. No project files were changed.
 
-## 启用规则检查
+Shamash reported 2 findings
 
-```bash
-shamash init
-shamash validate
-shamash scan --fail-on ERROR
+ERROR   graph.noCycles
+        1 dependency cycle (2 findings)
+        orders.domain -> orders.storage -> orders.domain
+        orders.domain -> orders.storage  build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
+        Trace the return path. Look for a dependency you can remove or invert.
+
+4 classes scanned
+2 errors, 0 warnings, 0 info
 ```
 
-`init` 会创建包含依赖环检测规则的 `shamash/configs/asm.yml`。使用 `shamash init --preset spring` 生成 Spring 默认规则，或使用 `--preset reference` 获取完整示例。
+这两条结果描述的是同一个循环。每条结果都指出了引入依赖的类。移除其中任意一条依赖即可打破循环。
 
-对于现有项目，运行 `shamash baseline create` 将当前问题纳入基线。将更新后的配置和 `.shamash/baseline/asm-baseline.json` 提交到版本控制；后续扫描将报告新增违规。
+没有策略文件时，`scan` 只报告结果。它不会向项目写入任何内容，并以退出码 `0` 结束。
 
-## GitHub Actions
+## 强制执行
+
+```sh
+shamash init
+shamash scan
+```
+
+`init` 会写入策略文件 `shamash/configs/asm.yml`，其中只有一条规则：包之间不能有循环依赖。有了策略之后，只要有问题达到失败阈值，`scan` 就以退出码 `4` 结束。除非传入 `--fail-on`，否则阈值为 `ERROR`。
+
+## 在已有代码中引入
+
+只有在准备接受**所有**当前问题时才创建基线。已接受的超限问题（例如方法过多的类）只有在数值增大时才会再次报告。
+
+```sh
+shamash baseline create
+```
+
+```text
+Analyzed 4 classes.
+
+Existing architecture debt:
+  2 errors
+  0 warnings
+  0 info
+
+Baseline created:
+  /work/orders/.shamash/baseline/asm-baseline.json
+
+Config baseline mode: VERIFY
+Future scans will report findings that do not match this baseline.
+Commit the config and baseline together.
+```
+
+| 路径 | 是否提交？ |
+| --- | --- |
+| `shamash/configs/asm.yml` | 是。这是你的策略。 |
+| `.shamash/baseline/asm-baseline.json` | 是。它列出已接受的问题。 |
+| `.shamash/out/` | 否。它保存最近一次扫描的报告。请将它加入 `.gitignore`。 |
+
+修复后运行 `shamash baseline prune`，从基线中移除已解决的问题。新违规项仍会显示。只有在确实要接受**所有**当前问题时才使用 `shamash baseline create --force`。
+
+## 添加自己的规则
+
+假设领域层不能依赖存储层的代码。在 `shamash/configs/asm.yml` 中，将 `roles: {}` 替换为这两个层：
 
 ```yaml
-name: Architecture
-
-on: [pull_request, push]
-
-jobs:
-  architecture:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: ./gradlew classes
-      - uses: aalsanie/shamash@v0.92.0
-        with:
-          config: shamash/configs/asm.yml
-          fail-on: ERROR
+roles:
+  domain: { priority: 20, match: { packageContainsSegment: domain } }
+  storage: { priority: 10, match: { packageContainsSegment: storage } }
 ```
 
-Maven 项目请将构建步骤替换为 `./mvnw package`。此 Action 会在扫描前验证下载的命令行工具的校验和。
+然后将规则加入 `rules` 列表：
 
-**退出码：** `0` 扫描完成且未达到失败阈值；`2` 配置或输入错误；`3` 扫描失败或不完整；`4` 发现的问题达到或超过失败阈值。
+```yaml
+  - type: arch
+    name: forbiddenRoleDependencies
+    roles: null
+    enabled: true
+    severity: ERROR
+    params: { direction: direct, forbidden: { domain: [storage] } }
+```
 
-## IntelliJ
+再次运行 `shamash scan`：
 
-从 [JetBrains Marketplace 安装插件](https://plugins.jetbrains.com/plugin/29504-shamash)，然后打开 **Tools → Shamash**。选择 **Findings** 或 **Explore**，点击 **Analyze project**。插件不执行项目 YAML 策略，也不提供自动修复；架构策略、报告和基线请使用 CLI。
+```text
+Shamash found 1 architecture issue
 
-## 库集成
+ERROR   arch.forbiddenRoleDependencies
+        Forbidden role dependency observed: 'domain' -> 'storage'. orders.domain.OrderPolicy depends on orders.storage.JdbcOrders.
+        build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
+        Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
-已发布至 Maven Central，要求 Java 17 或更高版本。
+4 classes scanned
+1 error, 0 warnings, 0 info
+2 findings accepted by the baseline
+```
 
-**Gradle**
+基线中的循环依赖仍然是已接受的。新的问题会让检查失败，直到你移除这条依赖，或在基线中接受它。
+
+[全部内置规则](./rules.md) · [策略文件参考](./configuration.md)
+
+## 在每次构建中运行
+
+选择项目使用的构建工具。如果已有策略文件，请跳过 `shamashInit` 或 `shamash:init`。
+
+**Gradle** — 保留 Java 或 Kotlin/JVM 插件，并将 Maven Central 加入依赖仓库。
+
 ```kotlin
-dependencies {
-    implementation("io.github.aalsanie:shamash-asm-core:0.92.0")
+plugins {
+    java
+    id("io.github.aalsanie.shamash") version "1.0.0"
 }
+repositories { mavenCentral() }
 ```
 
-**Maven**
+```sh
+./gradlew shamashInit
+./gradlew check
+```
+
+**Maven**：将插件添加到模块的 `<build><plugins>` 中。
+
 ```xml
-<dependency>
-    <groupId>io.github.aalsanie</groupId>
-    <artifactId>shamash-asm-core</artifactId>
-    <version>0.92.0</version>
-</dependency>
+<plugin>
+  <groupId>io.github.aalsanie</groupId>
+  <artifactId>shamash-maven-plugin</artifactId>
+  <version>1.0.0</version>
+  <executions>
+    <execution><goals><goal>check</goal></goals></execution>
+  </executions>
+</plugin>
 ```
 
-```kotlin
-import io.shamash.asm.core.scan.ScanOptions
-import io.shamash.asm.core.scan.ShamashAsmScanRunner
-import java.nio.file.Path
-
-val result = ShamashAsmScanRunner().run(ScanOptions(projectBasePath = Path.of(".")))
-check(result.isSuccess) { result.toString() }
-val findings = requireNotNull(result.engine).findings
+```sh
+./mvnw shamash:init
+./mvnw verify
 ```
 
-`isSuccess` 表示扫描已成功完成，并不表示不存在架构违规。
+查看结果后，如需接受当前的所有问题，请运行 `./gradlew shamashBaseline` 或 `./mvnw compile shamash:baseline`。
 
-## 进阶功能
+**GitHub Actions**：在编译项目的步骤之后添加以下步骤。任务摘要会显示发现的问题以及复现它们的命令。
 
-可配置 API 与注解限制、JAR 来源规则、依赖度量和依赖图检查。支持导出 JSON、SARIF、HTML、XML 报告，以及查看事实数据、热点与架构评分；还可扩展自定义规则注册表。
+```yaml
+- uses: aalsanie/shamash@v1.0.0
+  with:
+    config: shamash/configs/asm.yml
+```
 
-[命令行选项与校验和](./QUICK_START.zh-CN.md) · [配置示例](../docs/asm/schema/) · [自定义规则注册表](./REGISTRY_GUIDE.zh-CN.md) · [性能基准测试](../benchmarks/)
+[构建插件配置](./build-plugins.md) · [CLI 和 GitHub Action 参考](./cli.md)
 
-[更新日志](../CHANGELOG.md) · [安全政策](../SECURITY.md) · [参与贡献](../CONTRIBUTING.md) · [License](../LICENSE)
+## 进一步了解
+
+| 目标 | 阅读 |
+| --- | --- |
+| 从 18 条内置规则中选择：分层、包、循环依赖、耦合、公开 API、JAR 来源 | [规则](./rules.md) |
+| 在策略文件中定义角色、例外和报告 | [策略文件](./configuration.md) |
+| 查询命令、选项或退出码 | [CLI](./cli.md) |
+| 用 Java 或 Kotlin 编写规则，并在多个仓库之间共享 | [自定义规则](./REGISTRY_GUIDE.zh-CN.md) |
+| 通过 `shamash-asm-core` 在自己的 JVM 代码中运行检查 | [JVM API](./asm/README.md#use-the-jvm-api) |
+| 查看一个故意违反规则的项目中的问题 | [示例项目](./asm/pit-violation/README.md) · [示例报告](./reports_samples/reports/asm/) |
+
+## IntelliJ IDEA 插件
+
+这个插件可以在编译之前查看源码中的依赖关系。在 **Settings → Plugins** 中安装 Shamash，在已导入的 JVM 项目中打开 **Tools → Shamash**，然后选择 **Analyze project**。**Explore** 显示包之间的依赖。在 **Findings** 中选中一个循环依赖，选择一条引用，再点击 **Open source**。[IntelliJ 插件](https://plugins.jetbrains.com/plugin/29504-shamash) · [使用 V1 插件](./intellij-migration.md)
+
+---
+
+核心库、CLI 和构建插件使用 AGPL-3.0-only 许可证。IntelliJ 插件的源码使用 Apache-2.0 许可证，并捆绑了 AGPL 许可的核心库。[许可证](../LICENSE) · [插件许可证](../shamash-intellij-plugin/LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md)。
+
+[更新记录](../CHANGELOG.md) · [参与贡献](../CONTRIBUTING.md) · [安全](../SECURITY.md)

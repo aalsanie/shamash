@@ -2,13 +2,18 @@ version: 1
 
 project:
   bytecode:
-    roots:
-      - build/classes
+    roots: ["."]
     outputsGlobs:
-      include: ["**/*.class"]
-      exclude: []
+      include:
+        - "**/build/classes/**"
+        - "**/build/tmp/kotlin-classes/**"
+        - "**/target/classes/**"
+        - "**/out/production/**"
+      exclude:
+        - "**/build/classes/*/test/**"
+        - "**/target/generated-sources/**"
     jarGlobs:
-      include: ["**/*.jar"]
+      include: []
       exclude: []
   scan:
     scope: PROJECT_ONLY

@@ -286,7 +286,7 @@ class BaselineStoreTest {
         val loaded = store.load(dir)
         requireNotNull(loaded)
 
-        assertEquals(1, loaded.version)
+        assertEquals(2, loaded.version)
         assertEquals(fps, loaded.fingerprints)
     }
 
@@ -328,12 +328,33 @@ class BaselineStoreTest {
 
         Files.writeString(
             path,
-            "{\n  \"version\": 2,\n  \"fingerprints\": []\n}\n",
+            "{\n  \"version\": 3,\n  \"fingerprints\": []\n}\n",
             StandardCharsets.UTF_8,
         )
 
         val ex = assertFailsWith<IllegalStateException> { store.load(dir) }
-        assert(ex.message!!.contains("Unsupported baseline version"))
+        assertEquals("Unsupported baseline version 3 in $path (supported: 2).", ex.message)
+        assertFalse(ex is OutdatedBaselineException)
+    }
+
+    @Test
+    fun load_reportsABaselineOfAnEarlierFormatAsOutdated() {
+        val store = BaselineStore()
+        val dir = Files.createTempDirectory("shamash-baseline-outdated")
+        val path = store.baselinePath(dir)
+        for (version in listOf(1, 0, -1)) {
+            val earlier = "{\"version\":$version,\"fingerprints\":[\"${"a".repeat(64)}\"]}"
+            Files.writeString(path, earlier, StandardCharsets.UTF_8)
+
+            val ex = assertFailsWith<OutdatedBaselineException> { store.load(dir) }
+
+            assertEquals(
+                "Baseline $path was written by an earlier Shamash version, so its entries no longer match. " +
+                    "Review the current findings, then replace the baseline.",
+                ex.message,
+            )
+            assertEquals(earlier, Files.readString(path))
+        }
     }
 
     @Test
@@ -346,7 +367,7 @@ class BaselineStoreTest {
         Files.writeString(path, "{\n  \"fingerprints\": []\n}\n", StandardCharsets.UTF_8)
         assertFailsWith<IllegalStateException> { store.load(dir) }
 
-        Files.writeString(path, "{\n  \"version\": 1\n}\n", StandardCharsets.UTF_8)
+        Files.writeString(path, "{\n  \"version\": 2\n}\n", StandardCharsets.UTF_8)
         assertFailsWith<IllegalStateException> { store.load(dir) }
     }
 
@@ -355,46 +376,74 @@ class BaselineStoreTest {
         val store = BaselineStore()
         val dir = Files.createTempDirectory("shamash-baseline-invalid")
         val fingerprint = "a".repeat(64)
-        val valid = "{\"version\":1,\"fingerprints\":[\"$fingerprint\"]}"
+        val valid = "{\"version\":2,\"fingerprints\":[\"$fingerprint\"]}"
 
         val invalid =
             listOf(
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\" \"$fingerprint\"]}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\",]}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\"}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\"]}garbage",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\" \"$fingerprint\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\",]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\"}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\"]}garbage",
                 "$valid $valid",
-                "{\"version\":1,\"version\":1,\"fingerprints\":[]}",
-                "{\"version\":1,\"fingerprints\":[],\"fingerprints\":[]}",
-                "{\"version\":1,\"fingerprints\":[],\"extra\":0}",
-                "{\"version\":1,\"fingerprints\":null}",
-                "{\"version\":1,\"fingerprints\":\"$fingerprint\"}",
-                "{\"version\":1,\"fingerprints\":[123]}",
-                "{\"version\":1.0,\"fingerprints\":[]}",
+                "{\"version\":2,\"version\":2,\"fingerprints\":[]}",
+                "{\"version\":2,\"fingerprints\":[],\"fingerprints\":[]}",
+                "{\"version\":2,\"fingerprints\":[],\"extra\":0}",
+                "{\"version\":2,\"fingerprints\":null}",
+                "{\"version\":2,\"fingerprints\":\"$fingerprint\"}",
+                "{\"version\":2,\"fingerprints\":[123]}",
+                "{\"version\":2.0,\"fingerprints\":[]}",
                 "{\"version\":true,\"fingerprints\":[]}",
                 "{\"version\":2147483648,\"fingerprints\":[]}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\",\"$fingerprint\"]}",
-                "{\"version\":1,\"fingerprints\":[\"bad\"]}",
-                "{\"version\":1,\"fingerprints\":[\"${"A".repeat(64)}\"]}",
-                "{\"version\":1,\"fingerprints\":[\"\\uZZZZ\"]}",
-                "{\"version\":1,\"fingerprints\":[\"\\q\"]}",
-                "{\"version\":1,\"fingerprints\":[\"unterminated]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\",\"$fingerprint\"]}",
+                "{\"version\":2,\"fingerprints\":[\"bad\"]}",
+                "{\"version\":2,\"fingerprints\":[\"${"A".repeat(64)}\"]}",
+                "{\"version\":2,\"fingerprints\":[\"\\uZZZZ\"]}",
+                "{\"version\":2,\"fingerprints\":[\"\\q\"]}",
+                "{\"version\":2,\"fingerprints\":[\"unterminated]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:many\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:-1\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:061\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:61:62\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:61\",\"$fingerprint:62\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\",\"$fingerprint:62\"]}",
             )
         for (json in invalid) {
             Files.writeString(store.baselinePath(dir), json, StandardCharsets.UTF_8)
-            assertFailsWith<IllegalStateException>("Expected invalid baseline: $json") { store.load(dir) }
+            val failure = assertFailsWith<IllegalStateException>("Expected invalid baseline: $json") { store.load(dir) }
+            assertTrue(failure.message!!.startsWith("Invalid baseline JSON: "), "$json: ${failure.message}")
         }
     }
+
+    @Test
+    fun entriesOfLimitRulesKeepTheirAcceptedValue() {
+        val store = BaselineStore()
+        val dir = Files.createTempDirectory("shamash-baseline-values")
+        val plain = "a".repeat(64)
+        val entries = setOf(plain, "${"b".repeat(64)}:61", "${"c".repeat(64)}:0.4166666666666667", "${"d".repeat(64)}:1.0E-4")
+
+        store.write(dir, entries)
+
+        assertEquals(entries, store.load(dir)?.fingerprints)
+        val lower = "${"e".repeat(64)}:5"
+        val higher = "${"e".repeat(64)}:7"
+        assertEquals(setOf(plain, higher), store.loadFile(writeTo(dir, store.serialize(linkedSetOf(lower, plain, higher))))?.fingerprints)
+    }
+
+    private fun writeTo(
+        dir: java.nio.file.Path,
+        json: String,
+    ): java.nio.file.Path = Files.writeString(dir.resolve("normalized.json"), json, StandardCharsets.UTF_8)
 
     @Test
     fun serialize_isDeterministicAndRejectsInvalidFingerprints() {
         val store = BaselineStore()
         val first = "f".repeat(64)
         val second = "0".repeat(64)
-        val expected = "{\n  \"version\": 1,\n  \"fingerprints\": [\n    \"$second\",\n    \"$first\"\n  ]\n}\n"
-        assertEquals(expected, store.serialize(linkedSetOf(first, second)))
-        assertEquals("{\n  \"version\": 1,\n  \"fingerprints\": []\n}\n", store.serialize(emptySet()))
-        for (invalid in listOf("", "x", "A".repeat(64), "z".repeat(64), "a".repeat(63))) {
+        val expected = "{\n  \"version\": 2,\n  \"fingerprints\": [\n    \"$second:61\",\n    \"$first\"\n  ]\n}\n"
+        assertEquals(expected, store.serialize(linkedSetOf(first, "$second:61")))
+        assertEquals("{\n  \"version\": 2,\n  \"fingerprints\": []\n}\n", store.serialize(emptySet()))
+        for (invalid in listOf("", "x", "A".repeat(64), "z".repeat(64), "a".repeat(63), "$first:", "$first:x", "$first:-1")) {
             assertFailsWith<IllegalArgumentException> { store.serialize(setOf(invalid)) }
         }
     }
@@ -407,7 +456,7 @@ class BaselineStoreTest {
         assertNull(store.loadFile(custom))
 
         val fingerprint = "a".repeat(64)
-        Files.writeString(custom, "{\"version\":1,\"fingerprints\":[\"\\u0061${"a".repeat(63)}\"]}")
+        Files.writeString(custom, "{\"version\":2,\"fingerprints\":[\"\\u0061${"a".repeat(63)}\"]}")
         assertEquals(setOf(fingerprint), store.loadFile(custom)!!.fingerprints)
     }
 

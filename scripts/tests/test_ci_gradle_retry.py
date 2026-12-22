@@ -37,6 +37,25 @@ class CiGradleRetryTest(unittest.TestCase):
         "kotlin-compiler-embeddable-2.2.21.jar'. Received status code 504 from server"
     )
 
+    UNRESOLVED_PLUGIN = (
+        "org.gradle.api.plugins.UnknownPluginException: Plugin [id: 'org.gradle.toolchains.foojay-resolver-convention', "
+        "version: '1.0.0'] was not found in any of the following sources:\n"
+        "\n"
+        "- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)\n"
+        "- Included Builds (No included builds contain this plugin)\n"
+        "- Plugin Repositories (could not resolve plugin artifact 'org.gradle.toolchains.foojay-resolver-convention:"
+        "org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:1.0.0')\n"
+        "  Searched in the following repositories:\n"
+        "    MavenRepo\n"
+        "    Gradle Central Plugin Repository\n"
+    )
+    PLUGIN_WITHOUT_VERSION = (
+        "Plugin [id: 'com.example.missing'] was not found in any of the following sources:\n"
+        "\n"
+        "- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)\n"
+        "- Plugin Repositories (plugin dependency must include a version number for this source)\n"
+    )
+
     def test_gradle_wrapper_and_kotlin_release_504_are_retryable(self):
         self.assertTrue(retry.retryable_artifact_failure(self.WRAPPER_504))
         self.assertTrue(retry.retryable_artifact_failure(self.KOTLIN_504))
@@ -49,10 +68,33 @@ class CiGradleRetryTest(unittest.TestCase):
             "HTTP response code: 503 for URL: https://downloads.gradle.org/distributions/gradle-8.14.5-bin.zip"
         ))
 
+    def test_portal_status_retries_require_a_transient_http_status(self):
+        url = "https://plugins.gradle.org/m2/org/gradle/toolchains/foojay/marker.pom"
+        self.assertTrue(retry.retryable_artifact_failure(f"Could not GET '{url}'. Received status code 503"))
+        self.assertFalse(retry.retryable_artifact_failure(f"Could not GET '{url}'. Received status code 404"))
+
+    def test_unresolved_plugin_marker_is_retried_and_recovers(self):
+        procs = [FakeProcess(1, self.UNRESOLVED_PLUGIN), FakeProcess(0, "BUILD SUCCESSFUL\n")]
+        with patch.object(retry.subprocess, "Popen", side_effect=procs) as popen, patch.object(retry.time, "sleep") as sleep, patch("builtins.print") as output:
+            self.assertEqual(0, retry.run(["./gradlew", "integrationTest"]))
+        self.assertEqual(2, popen.call_count)
+        sleep.assert_called_once_with(5)
+        self.assertFalse(any("tests have not run" in str(call.args[0]) for call in output.call_args_list))
+
+    def test_unresolved_plugin_marker_fails_with_guidance_after_every_attempt(self):
+        procs = [FakeProcess(1, self.UNRESOLVED_PLUGIN) for _ in range(4)]
+        with patch.object(retry.subprocess, "Popen", side_effect=procs) as popen, patch.object(retry.time, "sleep") as sleep, patch("builtins.print") as output:
+            self.assertEqual(1, retry.run(["./gradlew", "integrationTest"]))
+        self.assertEqual(4, popen.call_count)
+        self.assertEqual([5, 15, 30], [x.args[0] for x in sleep.call_args_list])
+        self.assertIn("tests have not run", output.call_args.args[0])
+
     def test_compiler_or_test_failures_never_retry(self):
         for log in (
             "e: Unresolved reference: Thing\nCompilation error",
             "42 tests completed, 2 failed\n" + self.KOTLIN_504,
+            "42 tests completed, 2 failed\n" + self.UNRESOLVED_PLUGIN,
+            self.PLUGIN_WITHOUT_VERSION,
             "Execution failed for task ':foo:spotlessKotlinCheck'",
             "HTTP response code: 500 for URL: https://github.com/gradle/gradle-distributions/releases/download/x",
             "HTTP response code: 504 for URL: https://example.com/file",

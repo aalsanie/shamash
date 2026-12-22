@@ -68,4 +68,29 @@ class BaselineFindingPreprocessorTest {
 
         assertEquals(listOf(kept), out)
     }
+
+    @Test
+    fun process_suppressesALimitFindingUntilItsValueRises() {
+        val projectBase = Files.createTempDirectory("shamash-pre")
+        val accepted =
+            Finding(
+                ruleId = "metrics.maxMethodsPerClass",
+                message = "m",
+                filePath = projectBase.resolve("classes/A.class").toString(),
+                severity = FindingSeverity.ERROR,
+                classFqn = "A",
+                data = mapOf("count" to "61", "max" to "20"),
+            )
+        val pre = BaselineFindingPreprocessor(BaselineCoordinator().computeFingerprints(projectBase, listOf(accepted)))
+
+        fun withCount(
+            count: Int,
+            max: Int = 20,
+        ) = accepted.copy(data = mapOf("count" to count.toString(), "max" to max.toString()))
+
+        assertEquals(emptyList(), pre.process(projectBase, listOf(accepted, withCount(60), withCount(21, max = 10))))
+        val grown = withCount(62)
+        val other = accepted.copy(classFqn = "B", filePath = projectBase.resolve("classes/B.class").toString())
+        assertEquals(listOf(grown, other), pre.process(projectBase, listOf(grown, withCount(61, max = 30), other)))
+    }
 }

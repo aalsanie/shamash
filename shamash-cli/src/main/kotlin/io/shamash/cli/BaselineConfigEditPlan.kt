@@ -16,12 +16,14 @@ import java.nio.file.StandardCopyOption
 internal data class BaselineConfigEditPlan(
     val path: Path,
     val updated: String?,
+    private val original: String? = null,
 ) {
     fun apply() {
         val content = updated ?: return
         val tmp = Files.createTempFile(path.parent, ".${path.fileName}.", ".tmp")
         try {
             Files.writeString(tmp, content, StandardCharsets.UTF_8)
+            check(Files.readString(path) == original) { "Policy changed during analysis. Review it and retry." }
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             Files.deleteIfExists(tmp)
@@ -29,6 +31,12 @@ internal data class BaselineConfigEditPlan(
     }
 
     companion object {
+        private const val CANNOT_SWITCH = "Cannot switch baseline.mode to VERIFY automatically:"
+        private val TOP_LEVEL_BASELINE = Regex("^baseline\\s*:")
+        private val BLOCK_MODE_KEY = Regex("^\\s+mode\\s*:")
+        private val BLOCK_MODE = Regex("^(\\s*)mode\\s*:\\s*[^#\\r]*?(\\s*(#.*)?)$")
+        private val INLINE_MODE = Regex("([{,]\\s*(?:mode|\"mode\"|'mode')\\s*:\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s,}]+)")
+
         fun prepare(
             path: Path,
             currentMode: BaselineMode,
@@ -37,38 +45,50 @@ internal data class BaselineConfigEditPlan(
 
             val text = Files.readString(path, StandardCharsets.UTF_8)
             val lines = text.splitToSequence("\n").toMutableList()
-            val baselineIndex =
-                lines.indexOfFirst {
-                    it.trim() == "baseline:" && it.takeWhile(Char::isWhitespace).isEmpty()
-                }
-            require(baselineIndex >= 0) {
-                "Cannot switch baseline.mode to VERIFY automatically: top-level baseline block not found."
+            val baselineIndex = lines.indexOfFirst(TOP_LEVEL_BASELINE::containsMatchIn)
+            require(baselineIndex >= 0) { "$CANNOT_SWITCH top-level baseline block not found." }
+
+            val inline = lines[baselineIndex].substringAfter(':').trim()
+            if (inline.isEmpty() || inline.startsWith("#")) {
+                switchBlockMode(path, lines, baselineIndex)
+            } else {
+                switchInlineMode(lines, baselineIndex)
             }
 
+            val newline = if (text.endsWith("\n")) "\n" else ""
+            val updated = lines.joinToString("\n").trimEnd('\n') + newline
+            return BaselineConfigEditPlan(path, updated, text)
+        }
+
+        private fun switchBlockMode(
+            path: Path,
+            lines: MutableList<String>,
+            baselineIndex: Int,
+        ) {
             var modeIndex = -1
             for (i in baselineIndex + 1 until lines.size) {
                 val line = lines[i]
                 if (line.isNotBlank() && !line.first().isWhitespace() && !line.trimStart().startsWith("#")) break
-                if (Regex("^\\s+mode\\s*:").containsMatchIn(line)) {
+                if (BLOCK_MODE_KEY.containsMatchIn(line)) {
                     modeIndex = i
                     break
                 }
             }
-            require(modeIndex >= 0) {
-                "Cannot switch baseline.mode to VERIFY automatically: block-style baseline.mode not found."
-            }
+            require(modeIndex >= 0) { "$CANNOT_SWITCH block-style baseline.mode not found." }
 
-            val line = lines[modeIndex]
-            val match =
-                Regex("^(\\s*)mode\\s*:\\s*[^#\\r]*?(\\s*(#.*)?)$").matchEntire(line)
-                    ?: error("Cannot safely update baseline.mode in $path")
-            val indent = match.groupValues[1]
-            val suffix = match.groupValues[2]
-            lines[modeIndex] = "${indent}mode: VERIFY$suffix"
+            val match = BLOCK_MODE.matchEntire(lines[modeIndex]) ?: error("Cannot safely update baseline.mode in $path")
+            lines[modeIndex] = "${match.groupValues[1]}mode: VERIFY${match.groupValues[2]}"
+        }
 
-            val newline = if (text.endsWith("\n")) "\n" else ""
-            val updated = lines.joinToString("\n").trimEnd('\n') + newline
-            return BaselineConfigEditPlan(path, updated)
+        // Exactly one match is required: a second one is text that only looks like the key.
+        private fun switchInlineMode(
+            lines: MutableList<String>,
+            baselineIndex: Int,
+        ) {
+            val line = lines[baselineIndex]
+            val match = INLINE_MODE.findAll(line).singleOrNull()
+            require(match != null) { "$CANNOT_SWITCH baseline.mode not found on the baseline line." }
+            lines[baselineIndex] = line.replaceRange(match.range, match.groupValues[1] + "VERIFY")
         }
     }
 }

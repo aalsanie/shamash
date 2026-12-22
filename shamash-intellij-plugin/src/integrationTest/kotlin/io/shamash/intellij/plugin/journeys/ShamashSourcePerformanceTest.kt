@@ -30,7 +30,6 @@ import com.intellij.ide.starter.ci.CIServer
 import com.intellij.ide.starter.ci.NoCIServer
 import com.intellij.ide.starter.di.di
 import com.intellij.ide.starter.driver.engine.runIdeWithDriver
-import com.intellij.ide.starter.ide.IdeProductProvider
 import com.intellij.ide.starter.models.TestCase
 import com.intellij.ide.starter.plugins.PluginConfigurator
 import com.intellij.ide.starter.project.LocalProjectInfo
@@ -88,7 +87,7 @@ class ShamashSourcePerformanceTest {
                 .newContext(
                     testName = "shamash-perf-$classCount-${version.replace('.', '-')}",
                     TestCase(
-                        if (version == "2024.2.1" || version == "2025.2") IdeProductProvider.IC else IdeProductProvider.IU,
+                        journeyProduct(),
                         LocalProjectInfo(project),
                     ).withVersion(version),
                 ).apply {

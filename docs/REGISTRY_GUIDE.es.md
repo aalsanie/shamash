@@ -1,93 +1,70 @@
 [English](../REGISTRY_GUIDE.md) · [Español](./REGISTRY_GUIDE.es.md) · [简体中文](./REGISTRY_GUIDE.zh-CN.md) · [Português (Brasil)](./REGISTRY_GUIDE.pt-BR.md) · [Русский](./REGISTRY_GUIDE.ru.md)
 
-# Guía de registros de reglas
+# Compartir una regla de arquitectura propia
 
-Se incluye el registro de reglas ASM integrado `default`. Seleccionar un registro es opcional; si no se indica ninguno, se utiliza el integrado.
+Supón que tu equipo mantiene los puntos de entrada de línea de comandos fuera de las clases de dominio. Una regla basada en nombres de paquete no puede saber si una clase tiene un método `main`. Una regla propia puede leer los hechos de la clase compilada y su rol asignado, y explicar después la infracción en los mismos informes que las reglas integradas.
 
-Un registro define qué reglas ASM están disponibles y cómo se ejecutan. Es independiente de `shamash/configs/asm.yml`, que selecciona y configura las reglas de cada proyecto.
+La política del proyecto define los roles y habilita las reglas. Un **registro** proporciona las implementaciones de las reglas y las comprobaciones de sus parámetros. La CLI usa el registro integrado `default`, que contiene las [18 reglas integradas](./rules.md), salvo que selecciones otro.
 
-## Dependencia
+## Compilar el ejemplo
 
-Los proveedores de registros se compilan contra `shamash-asm-core`, publicado en Maven Central.
+Desde la copia local del repositorio de Shamash, usa JDK 17+ y Maven. El ejemplo se compila contra `shamash-asm-core` con el ámbito `provided`. Un proyecto de proveedor con Gradle usaría `compileOnly`. Haz que la versión del núcleo del proveedor coincida con la del entorno de ejecución que uses.
 
-Gradle:
-
-```kotlin
-dependencies {
-    compileOnly("io.github.aalsanie:shamash-asm-core:0.92.0")
-}
+```sh
+mvn -f examples/team-rules/pom.xml install
 ```
 
-Maven:
+Esto genera `examples/team-rules/target/team-rules-1.0.0.jar` e instala `example.shamash:team-rules:1.0.0` en tu repositorio local de Maven.
 
-```xml
-<dependency>
-    <groupId>io.github.aalsanie</groupId>
-    <artifactId>shamash-asm-core</artifactId>
-    <version>0.92.0</version>
-    <scope>provided</scope>
-</dependency>
+| Parte | Qué hace |
+| --- | --- |
+| `RuleSpec` | Exige un `params.role` que exista en la política. Un error tipográfico se notifica durante la validación. |
+| `Rule` | Lee `FactIndex`, busca en el rol seleccionado las clases con un método main y devuelve hallazgos que identifican la clase y la severidad. |
+| `AsmRuleRegistryProvider` | Da al registro el nombre `team` y añade la regla y su especificación a `DefaultRuleRegistry.create(…)`, conservando las reglas integradas. Una entrada de `ServiceLoader` de Java indica la clase del proveedor. |
+
+[Implementación completa en Java](../examples/team-rules/src/main/java/example/shamash/TeamRegistry.java) · [Registro del proveedor](../examples/team-rules/src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider) · [Proyecto Maven](../examples/team-rules/pom.xml).
+
+## Habilitar la regla
+
+Parte de la política completa de dominio y almacenamiento. Añade este elemento a su lista `rules` existente. Aquí `params.role` se refiere al rol `domain` que la política asigna por paquete. [Política de dominio](./asm/domain-boundary.yml).
+
+```yaml
+  - type: team
+    name: noEntryPoints
+    roles: null
+    enabled: true
+    severity: ERROR
+    params: { role: domain }
 ```
 
-Utiliza la versión correspondiente a tu proveedor. La CLI de Shamash proporciona `shamash-asm-core` durante la ejecución; no incluyas otra copia dentro del JAR del proveedor.
+Una clase como `orders.domain.OrderPolicy` con un `public static void main(String[] args)` de Java activará `team.noEntryPoints`. Mueve el punto de entrada de la aplicación al código de arranque del módulo, recompila y repite la comprobación.
 
-## Proveedores de registros para la CLI
+## Cargar el proveedor
 
-La CLI descubre los registros externos mediante `ServiceLoader` de Java.
+**Gradle o Maven.** Añade el proveedor a `shamashRules` en Gradle o a las `<dependencies>` del complemento de Maven y, después, selecciona el registro `team`. Los desarrolladores y la CI ya pueden ejecutar la misma comprobación con el comando de compilación habitual. [Ejemplos para los complementos de Gradle y Maven](./build-plugins.md#choose-a-policy-or-a-team-registry).
 
-Implementa:
+**CLI independiente.** Usa el ZIP para Java o la instalación de Homebrew; el paquete de Windows con su propio entorno de ejecución solo ejecuta las reglas integradas. Asigna a `SHAMASH_HOME` el directorio que contiene `lib` y a `TEAM_RULES` el JAR del proveedor. Con Homebrew usa `SHAMASH_HOME="$(brew --prefix shamash)/libexec"`. Ejecuta los comandos desde tu proyecto compilado, con la política guardada como `architecture/policy.yml`. Añade al mismo classpath cualquier otro JAR que necesite tu regla.
 
-```kotlin
-package com.acme.shamash
-
-import io.shamash.asm.core.engine.rules.DefaultRuleRegistry
-import io.shamash.asm.core.engine.rules.RuleRegistry
-import io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
-
-class AcmeRuleRegistryProvider : AsmRuleRegistryProvider {
-    override val id: String = "acme"
-    override val displayName: String = "Acme Rules"
-
-    override fun create(): RuleRegistry = DefaultRuleRegistry.create()
-}
+```sh
+SHAMASH_HOME=/absolute/path/to/shamash-1.0.0
+TEAM_RULES=/absolute/path/to/team-rules-1.0.0.jar
+team_shamash() { java -cp "$SHAMASH_HOME/lib/*:$TEAM_RULES" io.shamash.cli.MainKt "$@"; }
+team_shamash registry list
+team_shamash validate --config architecture/policy.yml --registry team
+team_shamash scan --config architecture/policy.yml --registry team
 ```
 
-Registra el proveedor en:
+PowerShell usa un punto y coma entre las entradas del classpath. Con las rutas definidas, usa los mismos subcomandos.
 
-```text
-src/main/resources/META-INF/services/io.shamash.asm.core.engine.rules.spi.AsmRuleRegistryProvider
+```powershell
+$shamashHome = 'C:\tools\shamash-1.0.0'
+$teamRules = 'C:\tools\team-rules-1.0.0.jar'
+function Invoke-TeamShamash { java -cp "$shamashHome/lib/*;$teamRules" io.shamash.cli.MainKt @args }
+Invoke-TeamShamash registry list
+Invoke-TeamShamash validate --config architecture/policy.yml --registry team
+Invoke-TeamShamash scan --config architecture/policy.yml --registry team
 ```
 
-con el nombre completo de la clase del proveedor:
+Si `registry list` solo muestra `default`, comprueba que el JAR está en el classpath de esta invocación y que contiene la entrada que registra el proveedor. Si la validación rechaza `params.role`, elige un rol declarado en `roles`. Al actualizar Shamash, vuelve a compilar y a probar el proveedor.
 
-```text
-com.acme.shamash.AcmeRuleRegistryProvider
-```
-
-El JAR del proveedor debe estar en el classpath de ejecución de la CLI. Si utilizas la distribución empaquetada, colócalo en su directorio `lib` antes de ejecutar la herramienta.
-
-Muestra los registros disponibles:
-
-```bash
-shamash registry list
-```
-
-Selecciona uno para un análisis:
-
-```bash
-shamash scan --registry acme
-```
-
-Un identificador de registro desconocido produce un error de configuración y muestra los identificadores disponibles.
-
-## Integración de registros de IntelliJ (retirada)
-
-El complemento de IntelliJ, centrado ahora en el código fuente, ya no ejecuta registros ASM personalizados ni ofrece el punto de extensión `io.shamash.asmRuleRegistryProvider`. Elimina esa declaración de otros complementos. La CLI sigue descubriendo proveedores mediante `ServiceLoader`; la API ASM publicada permanece disponible.
-
-## Compatibilidad
-
-Los proveedores de registros dependen de la compatibilidad binaria con la API de registros de reglas utilizada al compilarlos.
-
-Compila contra una versión explícita de `shamash-asm-core` y ejecuta el proveedor con una versión compatible. Si una actualización modifica la API de registros, recompila el proveedor y vuelve a probarlo.
-
-`ServiceLoader` permite descubrir proveedores durante la ejecución de la CLI; Maven Central suministra la API necesaria para compilarlos.
+Para usar el registro de ejemplo desde Kotlin, construye `ShamashAsmScanRunner(ShamashAsmEngine(registry = TeamRegistry().create()))` y ejecútalo con la política de tu proyecto. [Usar la API para JVM](./asm/README.md#use-the-jvm-api).

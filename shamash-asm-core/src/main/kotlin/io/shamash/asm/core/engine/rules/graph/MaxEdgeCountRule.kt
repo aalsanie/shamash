@@ -36,6 +36,7 @@ class MaxEdgeCountRule : Rule {
                 includeExternalBuckets = includeExternal,
                 scope = scope,
                 rule = rule,
+                moduleRoot = config.analysis.graphs.moduleRoot,
             )
 
         val count = g.edgeCount
@@ -61,7 +62,6 @@ class MaxEdgeCountRule : Rule {
                     buildMap {
                         put("max", max.toString())
                         put("count", count.toString())
-                        put("nodes", g.nodes.size.toString())
                         put("granularity", granularity.name.lowercase())
                         put("includeExternal", includeExternal.toString())
                     },

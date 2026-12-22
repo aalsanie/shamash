@@ -4,11 +4,17 @@ project:
   bytecode:
     roots: ["."]
     outputsGlobs:
-      include: ["**/build/classes/**", "**/out/production/**"]
-      exclude: ["**/.gradle/**", "**/build/tmp/**"]
+      include:
+        - "**/build/classes/**"
+        - "**/build/tmp/kotlin-classes/**"
+        - "**/target/classes/**"
+        - "**/out/production/**"
+      exclude:
+        - "**/build/classes/*/test/**"
+        - "**/target/generated-sources/**"
     jarGlobs:
-      include: ["**/*.jar"]
-      exclude: ["**/build/**"]
+      include: []
+      exclude: []
   scan:
     scope: PROJECT_ONLY
     followSymlinks: false

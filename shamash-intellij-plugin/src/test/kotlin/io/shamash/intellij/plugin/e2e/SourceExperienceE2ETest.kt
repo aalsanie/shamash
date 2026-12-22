@@ -259,6 +259,7 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                         resultRelation = ResultRelation.PREVIOUS,
                     ),
                 )
+                assertFalse(panel.review.isVisible)
                 assertEquals("Analysis cancelled", panel.status.text)
                 panel.render(
                     IdeAnalysisState(
@@ -266,7 +267,40 @@ class SourceExperienceE2ETest : ShamashPluginE2eTestBase() {
                         attemptCoverage = AnalysisCoverage(eligibleFiles = 0, reason = "NO_SOURCE"),
                     ),
                 )
+                assertTrue(panel.review.isVisible)
+                assertTrue(panel.detailsContent.text.contains("Project Structure"))
                 assertEquals("No supported production source found", panel.status.text)
+            } finally {
+                Disposer.dispose(panel)
+            }
+        }
+    }
+
+    fun testContextualDetailsAndHelpOpenTheCurrentRecoveryAtTheTop() {
+        runInEdtAndWait {
+            var opened: javax.swing.JPopupMenu? = null
+            var anchor: JButton? = null
+            val panel =
+                ShamashSourcePanel(project) { menu, button ->
+                    opened = menu
+                    anchor = button
+                }
+            try {
+                panel.render(IdeAnalysisState(phase = AnalysisPhase.UNAVAILABLE, attemptCoverage = AnalysisCoverage(reason = "NO_SOURCE")))
+                panel.detailsContent.caretPosition = panel.detailsContent.document.length
+                panel.review.doClick()
+                assertSame(panel.review, anchor)
+                assertSame(panel.detailsPopup, opened)
+                assertEquals(0, panel.detailsContent.caretPosition)
+                assertTrue(panel.detailsContent.text.contains("Project Structure"))
+                panel.help.doClick()
+                assertSame(panel.helpMenu, opened)
+                panel.helpMenu.components
+                    .filterIsInstance<JMenuItem>()
+                    .first { it.text == "Analysis scope and diagnostics" }
+                    .doClick()
+                assertSame(panel.help, anchor)
+                assertSame(panel.detailsPopup, opened)
             } finally {
                 Disposer.dispose(panel)
             }

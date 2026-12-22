@@ -239,7 +239,279 @@ class MainTest {
     }
 
     @Test
-    fun `baseline create switches generated reference config to verify automatically`(
+    fun `scan reports how many findings the baseline accepted`(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "demo.First", "package demo; public class First { void a() {} void b() {} }")
+        compileJava(tmp, "demo.Second", "package demo; public class Second { void a() {} void b() {} }")
+        writeConfig(tmp, discoveryLikeConfig(maxMethods = 1))
+        val line = "accepted by the baseline"
+
+        val unbaselined = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")
+        assertEquals(0, unbaselined.exitCode, diagnostics(unbaselined))
+        assertTrue(unbaselined.stdout.contains("Shamash found 2 architecture issues"), diagnostics(unbaselined))
+        assertFalse(unbaselined.stdout.contains(line), diagnostics(unbaselined))
+
+        val created = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(0, created.exitCode, diagnostics(created))
+        val accepted = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+        assertTrue(accepted.stdout.contains("No new findings from the rules evaluated against the scanned classes."), diagnostics(accepted))
+        assertTrue(accepted.stdout.contains("0 errors, 0 warnings, 0 info"), diagnostics(accepted))
+        assertTrue(accepted.stdout.lines().contains("2 findings accepted by the baseline"), diagnostics(accepted))
+
+        compileJava(tmp, "demo.Third", "package demo; public class Third { void a() {} void b() {} }")
+        val added = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(4, added.exitCode, diagnostics(added))
+        assertTrue(added.stdout.contains("Shamash found 1 architecture issue"), diagnostics(added))
+        assertTrue(added.stdout.contains("demo.Third"), diagnostics(added))
+        assertFalse(added.stdout.contains("demo.First"), diagnostics(added))
+        assertTrue(added.stdout.lines().contains("2 findings accepted by the baseline"), diagnostics(added))
+
+        Files.delete(tmp.resolve("build/classes/java/main/demo/Second.class"))
+        Files.delete(tmp.resolve("build/classes/java/main/demo/Third.class"))
+        val remaining = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(0, remaining.exitCode, diagnostics(remaining))
+        assertTrue(remaining.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(remaining))
+    }
+
+    @Test
+    fun `human output groups cycle edges and keeps the enforcement count`(
+        @TempDir tmp: Path,
+    ) {
+        val output = Files.createDirectories(tmp.resolve("target/classes"))
+        val a = Files.writeString(tmp.resolve("A.java"), "package orders; public class A { billing.B b; }")
+        val b = Files.writeString(tmp.resolve("B.java"), "package billing; public class B { orders.A a; }")
+        val compiler = requireNotNull(javax.tools.ToolProvider.getSystemJavaCompiler())
+        assertEquals(0, compiler.run(null, null, null, "-d", output.toString(), a.toString(), b.toString()))
+        val args = arrayOf("--project", tmp.toString())
+        assertEquals(0, runCli("init", *args).exitCode)
+        val scan = runCli("scan", *args)
+        assertEquals(4, scan.exitCode, diagnostics(scan))
+        for (line in listOf("1 dependency cycle (2 findings)", "2 errors", "orders.A", "billing.B", "Trace the return path")) {
+            assertTrue(scan.stdout.contains(line), diagnostics(scan))
+        }
+    }
+
+    @Test
+    fun `annotation baselines distinguish member names descriptors and field names`(
+        @TempDir tmp: Path,
+    ) {
+        val policy =
+            discoveryLikeConfig(1)
+                .replace("type: metrics, name: maxMethodsPerClass", "type: api, name: forbiddenAnnotationUsage")
+                .replace("maxMethods: 1", "forbid: ['^java[.]lang[.]Deprecated$']")
+        writeConfig(tmp, policy)
+
+        fun compile(extra: String) =
+            compileJava(
+                tmp,
+                "demo.Service",
+                "package demo; public class Service { @Deprecated void oldApi() {} @Deprecated int one; $extra }",
+            )
+        compile("")
+        val create = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(0, create.exitCode, diagnostics(create))
+        compile("@Deprecated void newApi() {} @Deprecated void oldApi(int value) {} @Deprecated int two;")
+        val scan = runCli("scan", "--project", tmp.toString(), "--fail-on", "WARNING")
+        assertEquals(4, scan.exitCode, diagnostics(scan))
+        assertTrue(scan.stdout.contains("3 warnings"), diagnostics(scan))
+        assertTrue(scan.stdout.contains("2 findings accepted"), diagnostics(scan))
+        for (member in listOf("newApi", "oldApi", "two")) assertTrue(scan.stdout.contains(member), diagnostics(scan))
+    }
+
+    @Test
+    fun `invalid baseline transitions leave both files untouched`(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "demo.Service", "package demo; public class Service {}")
+        val policy = tmp.resolve("shamash/configs/asm.yml")
+        val base = discoveryLikeConfig(1)
+        for (block in listOf(
+            "baseline: { mode: NONE }",
+            "baseline: { path: debt.json, # old {mode: NONE}\n  mode: NONE }",
+            "baseline: { mode: NONE, path: .shamash/out/asm/shamash-report.json }",
+        )) {
+            val yaml =
+                base.substringBefore("baseline:") + block + "\nexport:" +
+                    base.substringAfter("export:").replace("enabled: false", "enabled: true")
+            writeConfig(tmp, yaml)
+            assertEquals(0, runCli("validate", "--project", tmp.toString()).exitCode, yaml)
+            val result = runCli("baseline", "create", "--project", tmp.toString())
+            assertEquals(2, result.exitCode, diagnostics(result))
+            assertEquals(yaml, policy.readText())
+            assertFalse(tmp.resolve("baseline.json").exists())
+            assertFalse(tmp.resolve("debt.json").exists())
+            assertFalse(tmp.resolve(".shamash").exists())
+        }
+    }
+
+    @Test
+    fun `prune only removes resolved entries and refuses incomplete scans`(
+        @TempDir tmp: Path,
+    ) {
+        val args = arrayOf("--project", tmp.toString())
+
+        fun prune(vararg flags: String) = runCli("baseline", "prune", *args, *flags)
+
+        fun compile(name: String) = compileJava(tmp, "demo.$name", "package demo; public class $name { void a() {} void b() {} }")
+        writeConfig(tmp, discoveryLikeConfig(1))
+        assertEquals(2, prune().exitCode)
+        writeConfig(tmp, discoveryLikeConfig(1).replace("mode: NONE", "mode: VERIFY"))
+        assertEquals(2, prune().exitCode)
+        assertEquals(2, prune("--force").exitCode)
+        compile("Old")
+        compile("Kept")
+        assertEquals(0, runCli("baseline", "create", *args).exitCode)
+        val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
+        val before = baseline.readText()
+        val classes = tmp.resolve("build/classes/java/main/demo")
+        Files.delete(classes.resolve("Old.class"))
+        compile("New")
+        val broken = Files.write(classes.resolve("Broken.class"), byteArrayOf(1, 2))
+        assertEquals(3, prune().exitCode)
+        assertEquals(before, baseline.readText())
+        Files.delete(broken)
+        val result = prune()
+        assertEquals(0, result.exitCode, diagnostics(result))
+        assertTrue(result.stdout.contains("Resolved entries removed: 1"), diagnostics(result))
+        assertTrue(result.stdout.contains("Findings outside the baseline: 1"), diagnostics(result))
+        compile("Old")
+        val scan = runCli("scan", *args, "--fail-on", "WARNING")
+        assertEquals(4, scan.exitCode)
+        assertTrue(scan.stdout.contains("demo.Old") && scan.stdout.contains("demo.New"), diagnostics(scan))
+        assertTrue(scan.stdout.contains("1 finding accepted"), diagnostics(scan))
+        Files.writeString(baseline, "malformed")
+        val invalid = prune()
+        assertEquals(3, invalid.exitCode)
+        assertTrue(invalid.stderr.contains("Restore a valid baseline"), diagnostics(invalid))
+        assertEquals("malformed", baseline.readText())
+        Files.writeString(baseline, before)
+        Files.delete(classes.resolve("Old.class"))
+        Files.delete(classes.resolve("New.class"))
+        Files.delete(classes.resolve("Kept.class"))
+        val empty = prune()
+        assertEquals(2, empty.exitCode, diagnostics(empty))
+        assertTrue(empty.stderr.contains("Then retry: shamash baseline prune"), diagnostics(empty))
+        assertEquals(before, baseline.readText())
+    }
+
+    @Test
+    fun `baseline of an earlier version stops scan and prune and names the way to replace it`(
+        @TempDir tmp: Path,
+    ) {
+        val args = arrayOf("--project", tmp.toString())
+        compileJava(tmp, "demo.Service", "package demo; public class Service { void a() {} void b() {} }")
+        writeConfig(tmp, discoveryLikeConfig(1))
+        assertEquals(0, runCli("baseline", "create", *args).exitCode)
+        val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
+        val earlier = "{\"version\":1,\"fingerprints\":[\"${"a".repeat(64)}\"]}"
+        Files.writeString(baseline, earlier)
+        val reason = "was written by an earlier Shamash version, so its entries no longer match. Review the current findings"
+        val replace = "To accept the current findings in its place, run shamash baseline create --force --project"
+
+        val scan = runCli("scan", *args, "--fail-on", "WARNING")
+        assertEquals(3, scan.exitCode, diagnostics(scan))
+        assertTrue(scan.stderr.contains("Engine error: Baseline handling failed: Baseline "), diagnostics(scan))
+        assertTrue(scan.stderr.contains(reason), diagnostics(scan))
+        assertTrue(scan.stderr.contains(replace), diagnostics(scan))
+        assertTrue(scan.stdout.contains("demo.Service"), diagnostics(scan))
+        assertFalse(scan.stdout.contains("accepted by the baseline"), diagnostics(scan))
+
+        val prune = runCli("baseline", "prune", *args)
+        assertEquals(3, prune.exitCode, diagnostics(prune))
+        assertTrue(prune.stderr.contains("Cannot prune "), diagnostics(prune))
+        assertTrue(prune.stderr.contains(reason), diagnostics(prune))
+        assertTrue(prune.stderr.contains(replace), diagnostics(prune))
+        assertFalse(prune.stderr.contains("Restore a valid baseline"), diagnostics(prune))
+        assertEquals(earlier, baseline.readText())
+
+        val refused = runCli("baseline", "create", *args)
+        assertEquals(2, refused.exitCode, diagnostics(refused))
+        assertEquals(earlier, baseline.readText())
+        val replaced = runCli("baseline", "create", *args, "--force")
+        assertEquals(0, replaced.exitCode, diagnostics(replaced))
+        assertTrue(baseline.readText().contains("\"version\": 2"), baseline.readText())
+        val accepted = runCli("scan", *args, "--fail-on", "WARNING")
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+        assertTrue(accepted.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(accepted))
+        assertFalse(accepted.stderr.contains("Baseline handling failed"), diagnostics(accepted))
+    }
+
+    @Test
+    fun `accepted limit finding passes while it improves and fails when it grows`(
+        @TempDir tmp: Path,
+    ) {
+        val args = arrayOf("--project", tmp.toString())
+
+        fun compile(methods: Int) =
+            compileJava(
+                tmp,
+                "demo.Service",
+                "package demo; public class Service { " + (1..methods).joinToString(" ") { "void m$it() {}" } + " }",
+            )
+
+        fun scan() = runCli("scan", *args, "--fail-on", "WARNING")
+
+        fun prune() = runCli("baseline", "prune", *args)
+        writeConfig(tmp, discoveryLikeConfig(1))
+        compile(4)
+        assertEquals(0, runCli("baseline", "create", *args).exitCode)
+        val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
+
+        fun acceptedValue() =
+            Regex("\"[0-9a-f]{64}:(\\d+)\"")
+                .findAll(baseline.readText())
+                .single()
+                .groupValues[1]
+                .toInt()
+        val accepted = acceptedValue()
+
+        compile(3)
+        val improved = scan()
+        assertEquals(0, improved.exitCode, diagnostics(improved))
+        assertTrue(improved.stdout.lines().contains("1 finding accepted by the baseline"), diagnostics(improved))
+        assertEquals(accepted, acceptedValue())
+
+        compile(5)
+        val grown = scan()
+        assertEquals(4, grown.exitCode, diagnostics(grown))
+        assertTrue(grown.stdout.contains("demo.Service"), diagnostics(grown))
+        assertFalse(grown.stdout.contains("accepted by the baseline"), diagnostics(grown))
+        val whileWorse = prune()
+        assertEquals(0, whileWorse.exitCode, diagnostics(whileWorse))
+        for (line in listOf(
+            "Resolved entries removed: 0",
+            "Accepted values lowered: 0",
+            "Remaining accepted entries: 1",
+            "Findings outside the baseline: 1",
+        )) {
+            assertTrue(whileWorse.stdout.lines().contains(line), diagnostics(whileWorse))
+        }
+        assertEquals(accepted, acceptedValue())
+
+        compile(3)
+        val pruned = prune()
+        assertEquals(0, pruned.exitCode, diagnostics(pruned))
+        for (line in listOf(
+            "Resolved entries removed: 0",
+            "Accepted values lowered: 1",
+            "Remaining accepted entries: 1",
+            "Findings outside the baseline: 0",
+        )) {
+            assertTrue(pruned.stdout.lines().contains(line), diagnostics(pruned))
+        }
+        assertEquals(accepted - 1, acceptedValue())
+        assertEquals(0, scan().exitCode)
+
+        compile(4)
+        val returned = scan()
+        assertEquals(4, returned.exitCode, diagnostics(returned))
+        assertTrue(returned.stdout.contains("demo.Service"), diagnostics(returned))
+    }
+
+    @Test
+    fun `baseline create switches a block-style generate entry to verify`(
         @TempDir tmp: Path,
     ) {
         compileJava(tmp, "com.example.App", "package com.example; public class App {}")
@@ -247,12 +519,106 @@ class MainTest {
         assertEquals(0, init.exitCode, diagnostics(init))
 
         val config = tmp.resolve("shamash/configs/asm.yml")
-        assertTrue(config.readText().contains("mode: GENERATE"))
+        val generating = config.readText().replace("  mode: VERIFY", "  mode: GENERATE")
+        assertTrue(generating.contains("mode: GENERATE"))
+        Files.writeString(config, generating, StandardCharsets.UTF_8)
 
         val baseline = runCli("baseline", "create", "--project", tmp.toString())
         assertEquals(0, baseline.exitCode, diagnostics(baseline))
         assertTrue(config.readText().contains("mode: VERIFY"))
         assertFalse(config.readText().contains("mode: GENERATE"))
+    }
+
+    @Test
+    fun `scanning with a preset leaves the baseline to baseline create`(
+        @TempDir tmp: Path,
+    ) {
+        for (preset in listOf("starter", "spring", "reference")) {
+            val project = tmp.resolve(preset)
+            compileJava(project, "com.example.App", "package com.example; public class App {}")
+            val init = runCli("init", "--project", project.toString(), "--preset", preset)
+            assertEquals(0, init.exitCode, diagnostics(init))
+
+            val scan = runCli("scan", "--project", project.toString(), "--fail-on", "NONE")
+            assertEquals(0, scan.exitCode, diagnostics(scan))
+            val baseline = project.resolve(".shamash/baseline/asm-baseline.json")
+            assertFalse(baseline.exists(), preset)
+
+            val created = runCli("baseline", "create", "--project", project.toString())
+            assertEquals(0, created.exitCode, diagnostics(created))
+            assertTrue(baseline.exists(), preset)
+        }
+    }
+
+    @Test
+    fun `presets read production packages named test and skip the test source set`(
+        @TempDir tmp: Path,
+    ) {
+        for (preset in listOf("starter", "spring", "reference")) {
+            val project = tmp.resolve(preset)
+            compileJava(project, "com.example.App", "package com.example; public class App {}")
+            compileJava(project, "com.example.test.Probe", "package com.example.test; public class Probe {}")
+            compileJava(project, "com.example.AppTest", "package com.example; public class AppTest {}")
+            val testOutput = project.resolve("build/classes/java/test/com/example/AppTest.class")
+            Files.createDirectories(testOutput.parent)
+            Files.move(project.resolve("build/classes/java/main/com/example/AppTest.class"), testOutput)
+
+            val discovery = runCli("scan", "--project", project.toString())
+            assertEquals(0, discovery.exitCode, diagnostics(discovery))
+            assertTrue(discovery.stdout.contains("2 classes scanned"), diagnostics(discovery))
+
+            val init = runCli("init", "--project", project.toString(), "--preset", preset)
+            assertEquals(0, init.exitCode, diagnostics(init))
+            val scan = runCli("scan", "--project", project.toString(), "--fail-on", "NONE")
+            assertEquals(0, scan.exitCode, diagnostics(scan))
+            assertTrue(scan.stdout.contains("2 classes scanned"), diagnostics(scan))
+        }
+    }
+
+    @Test
+    fun `a baseline keeps accepting findings after the project moves to another directory`(
+        @TempDir tmp: Path,
+    ) {
+        val first = tmp.resolve("first")
+        compileJava(first, "com.example.App", "package com.example; public class App {}")
+        writeConfig(
+            first,
+            discoveryLikeConfig(maxMethods = 100).replace(
+                "rules:\n",
+                "rules:\n  - { type: origin, name: allowOnlyRoot, roles: null, enabled: true, severity: ERROR,\n" +
+                    "      params: { roots: [approved] } }\n",
+            ),
+        )
+        val created = runCli("baseline", "create", "--project", first.toString())
+        assertEquals(0, created.exitCode, diagnostics(created))
+        assertTrue(created.stdout.contains("1 error"), diagnostics(created))
+        val accepted = runCli("scan", "--project", first.toString())
+        assertEquals(0, accepted.exitCode, diagnostics(accepted))
+
+        val second = tmp.resolve("second")
+        assertTrue(first.toFile().copyRecursively(second.toFile()))
+        val moved = runCli("scan", "--project", second.toString())
+        assertEquals(0, moved.exitCode, diagnostics(moved))
+    }
+
+    @Test
+    fun `baseline create switches a one-line baseline entry to verify`(
+        @TempDir tmp: Path,
+    ) {
+        compileJava(tmp, "com.example.App", "package com.example; public class App {}")
+        val init = runCli("init", "--project", tmp.toString())
+        assertEquals(0, init.exitCode, diagnostics(init))
+
+        val config = tmp.resolve("shamash/configs/asm.yml")
+        val starter = config.readText()
+        val unbaselined = starter.replace("baseline: { mode: VERIFY", "baseline: { mode: NONE")
+        assertTrue(unbaselined.contains("baseline: { mode: NONE"))
+        Files.writeString(config, unbaselined, StandardCharsets.UTF_8)
+
+        val baseline = runCli("baseline", "create", "--project", tmp.toString())
+        assertEquals(0, baseline.exitCode, diagnostics(baseline))
+        assertTrue(tmp.resolve(".shamash/baseline/asm-baseline.json").exists())
+        assertEquals(starter, config.readText())
     }
 
     @Test
@@ -267,7 +633,7 @@ class MainTest {
 
         val baseline = tmp.resolve(".shamash/baseline/asm-baseline.json")
         assertTrue(Files.exists(baseline))
-        val invalid = "{\"version\":1,\"fingerprints\":[\"bad\" \"also-bad\"]}"
+        val invalid = "{\"version\":2,\"fingerprints\":[\"bad\" \"also-bad\"]}"
         Files.writeString(baseline, invalid, StandardCharsets.UTF_8)
 
         val result = runCli("scan", "--project", tmp.toString(), "--fail-on", "NONE")
@@ -376,7 +742,7 @@ class MainTest {
 
         val badScope = runCli("scan", "--scope", "BAD")
         assertEquals(2, badScope.exitCode)
-        assertTrue(badScope.stderr.contains("Unknown --scope"))
+        assertTrue(badScope.stderr.contains("Unknown --scope: 'BAD' (expected: PROJECT_ONLY|ALL_SOURCES)"), diagnostics(badScope))
 
         val badLimit = runCli("scan", "--max-classes", "0")
         assertEquals(2, badLimit.exitCode)
@@ -816,7 +1182,14 @@ class MainTest {
                 )
             assertEquals(0, result.exitCode, diagnostics(result))
             assertTrue(Files.isRegularFile(tmp.resolve(".shamash/out/asm/$name")), diagnostics(result))
+            assertTrue(
+                result.stderr.contains("--scope PROJECT_WITH_EXTERNAL_BUCKETS is deprecated and reads the same classes as PROJECT_ONLY."),
+                diagnostics(result),
+            )
         }
+        val current = runCli("scan", "--project", tmp.toString(), "--scope", "PROJECT_ONLY", "--fail-on", "NONE")
+        assertEquals(0, current.exitCode, diagnostics(current))
+        assertFalse(current.stderr.contains("deprecated"), diagnostics(current))
     }
 
     @Test
@@ -946,7 +1319,7 @@ class MainTest {
         for (args in variants) {
             val result = runCli("scan", "--project", tmp.toString(), "--config", "custom.yml", "--fail-on", "NONE", *args.toTypedArray())
             assertEquals(0, result.exitCode, diagnostics(result))
-            assertTrue(result.stdout.contains("1 classes scanned"), diagnostics(result))
+            assertTrue(result.stdout.contains("1 class scanned"), diagnostics(result))
             assertEquals(original, Files.readString(config))
             if ("--export-facts" in args) {
                 assertTrue(Files.isRegularFile(factsPath), diagnostics(result))
@@ -963,6 +1336,51 @@ class MainTest {
         discoveryLikeConfig(1)
             .replace("type: metrics, name: maxMethodsPerClass", "type: test, name: requiredParam")
             .replace("maxMethods: 1", "token: accepted")
+
+    @Test
+    fun `CI distinguishes discovery from a configured threshold failure on the same classes`(
+        @TempDir root: Path,
+    ) {
+        compileJava(root, "app.Many", "package app; public class Many { public void a() {} public void b() {} }")
+        val report = root.resolve("summary.md")
+        val env = mapOf("GITHUB_ACTIONS" to "true", "GITHUB_STEP_SUMMARY" to report.toString())
+        val args = arrayOf("scan", "--project", root.toString(), "--fail-on", "WARNING")
+        val noPolicy = CliTestProcess.runWithEnvironment(env, *args, "--require-config")
+        assertEquals(2, noPolicy.exitCode, diagnostics(noPolicy))
+        assertTrue(report.readText().contains("No Shamash policy found"))
+        Files.writeString(report, "")
+        val first = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(0, first.exitCode, diagnostics(first))
+        assertTrue(Files.readString(report).contains("Discovery only"))
+        assertFalse(Files.exists(root.resolve(".shamash")))
+        Files.writeString(report, "")
+        writeConfig(root, discoveryLikeConfig(1).replace("export: { enabled: false", "export: { enabled: true"))
+        val enforced = CliTestProcess.runWithEnvironment(env, *args, "--require-config")
+        assertEquals(4, enforced.exitCode, diagnostics(enforced))
+        assertTrue(enforced.stderr.contains("--fail-on WARNING"))
+        val summary = Files.readString(report)
+        assertTrue(summary.contains("Failure threshold: **WARNING**"))
+        assertTrue(summary.contains("app.Many"))
+        assertTrue(summary.contains("maxMethodsPerClass"))
+        assertTrue(summary.contains("Reports on the runner"))
+
+        Files.writeString(report, "")
+        Files.write(root.resolve("build/classes/java/main/Corrupt.class"), byteArrayOf(1, 2, 3))
+        val partial = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(3, partial.exitCode, diagnostics(partial))
+        assertTrue(Files.readString(report).contains("Check incomplete"))
+        assertTrue(Files.readString(report).contains("Corrupt.class"))
+
+        Files.writeString(report, "")
+        writeConfig(root, "version: 999\n")
+        val invalid = CliTestProcess.runWithEnvironment(env, *args)
+        assertEquals(2, invalid.exitCode, diagnostics(invalid))
+        assertTrue(Files.readString(report).contains("Diagnostics"))
+        Files.writeString(report, "")
+        val missing = CliTestProcess.runWithEnvironment(env, *args, "--config", "missing.yml")
+        assertEquals(2, missing.exitCode, diagnostics(missing))
+        assertTrue(Files.readString(report).contains("Failed to read/validate config"))
+    }
 
     private fun diagnostics(r: CliTestProcess.Result) = "stderr:\n${r.stderr}\nstdout:\n${r.stdout}"
 

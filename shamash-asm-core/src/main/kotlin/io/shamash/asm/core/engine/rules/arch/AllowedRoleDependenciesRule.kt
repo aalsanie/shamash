@@ -15,10 +15,10 @@ import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.Rule
 import io.shamash.asm.core.engine.rules.RuleUtil
 import io.shamash.asm.core.facts.model.ClassFact
-import io.shamash.asm.core.facts.model.DependencyEdge
 import io.shamash.asm.core.facts.query.FactIndex
 
 /**
+ * Reports each dependency of a class on a class of a role that the allow list does not permit for its own role.
  * Same-role edges are allowed; external or unclassified endpoints are ignored.
  * Role and package/path scope filters apply to the source of each edge.
  */
@@ -34,70 +34,23 @@ class AllowedRoleDependenciesRule : Rule {
         if (allowEdges.isEmpty()) return emptyList()
 
         val scope = RuleUtil.compileScope(rule.scope)
-
         val classByFqn: Map<String, ClassFact> = facts.classes.associateBy { it.fqName }
+        val allowed = allowEdges.toSet()
 
-        val roleAdj = buildObservedRoleAdjacency(facts, classByFqn, scope, rule)
-
-        val allowedAdj: Map<String, Set<String>> =
-            allowEdges
-                .groupBy({ it.first }, { it.second })
-                .mapValues { (_, tos) -> tos.toSet() }
-
-        val violations = mutableListOf<RoleEdgeViolation>()
-        for ((fromRole, tos) in roleAdj) {
-            if (!RuleUtil.roleAllowed(rule, scope, fromRole)) continue
-            for (toRole in tos.sorted()) {
-                if (fromRole == toRole) continue
-                val allowedTos = allowedAdj[fromRole].orEmpty()
-                if (toRole !in allowedTos) {
-                    violations += RoleEdgeViolation(fromRole, toRole)
-                }
-            }
-        }
-
-        if (violations.isEmpty()) return emptyList()
-
-        violations.sortWith(compareBy({ it.fromRole }, { it.toRole }))
-
-        val out = ArrayList<Finding>(violations.size)
-        for (v in violations) {
-            val examples =
-                collectExamples(
-                    facts = facts,
-                    classByFqn = classByFqn,
-                    scope = scope,
+        return RuleUtil
+            .roleDependencies(facts, rule, scope)
+            .filterKeys { it !in allowed }
+            .toSortedMap(compareBy({ it.first }, { it.second }))
+            .flatMap { (roles, dependencies) ->
+                val (fromRole, toRole) = roles
+                RuleUtil.dependencyFindings(
+                    classes = classByFqn,
                     rule = rule,
-                    fromRole = v.fromRole,
-                    toRole = v.toRole,
-                    limit = 10,
+                    violation = "Disallowed role dependency observed: '$fromRole' -> '$toRole' (not in allow list).",
+                    dependencies = dependencies,
+                    details = mapOf("fromRole" to fromRole, "toRole" to toRole),
                 )
-
-            val anchorClass = examples.firstOrNull()?.first?.let { classByFqn[it] }
-            val filePath = anchorClass?.let { RuleUtil.filePathOf(it.location) } ?: ""
-
-            out +=
-                Finding(
-                    ruleId = RuleUtil.canonicalRuleId(rule),
-                    message = "Disallowed role dependency observed: '${v.fromRole}' -> '${v.toRole}' (not in allow list).",
-                    filePath = filePath,
-                    severity = rule.severity,
-                    classFqn = anchorClass?.fqName,
-                    memberName = null,
-                    data =
-                        buildMap {
-                            put("fromRole", v.fromRole)
-                            put("toRole", v.toRole)
-                            put("allowCount", allowEdges.size.toString())
-                            if (examples.isNotEmpty()) {
-                                put("examples", examples.joinToString(",") { (a, b) -> "$a->$b" })
-                                if (examples.size >= 10) put("examplesTruncated", "true")
-                            }
-                        },
-                )
-        }
-
-        return out
+            }
     }
 
     private fun readAllowEdges(rule: RuleDef): List<Pair<String, String>>? {
@@ -124,71 +77,4 @@ class AllowedRoleDependenciesRule : Rule {
             .distinct()
             .sortedWith(compareBy({ it.first }, { it.second }))
     }
-
-    private fun buildObservedRoleAdjacency(
-        facts: FactIndex,
-        classByFqn: Map<String, ClassFact>,
-        scope: RuleUtil.CompiledScope,
-        rule: RuleDef,
-    ): Map<String, Set<String>> {
-        val adj = LinkedHashMap<String, LinkedHashSet<String>>()
-
-        val edges =
-            facts.edges.sortedWith(
-                compareBy<DependencyEdge>({ it.from.fqName }, { it.to.fqName }, { it.kind.name }, { it.detail ?: "" }),
-            )
-
-        for (e in edges) {
-            val fromFqn = e.from.fqName
-            val toFqn = e.to.fqName
-
-            val fromRole = facts.classToRole[fromFqn] ?: continue
-            val toRole = facts.classToRole[toFqn] ?: continue
-
-            val fromClass = classByFqn[fromFqn] ?: continue
-            if (!RuleUtil.ownerAllowed(fromClass, rule, scope, facts.classToRole)) continue
-
-            adj.getOrPut(fromRole) { LinkedHashSet() }.add(toRole)
-        }
-
-        return adj.mapValues { (_, v) -> v.toSet() }
-    }
-
-    private fun collectExamples(
-        facts: FactIndex,
-        classByFqn: Map<String, ClassFact>,
-        scope: RuleUtil.CompiledScope,
-        rule: RuleDef,
-        fromRole: String,
-        toRole: String,
-        limit: Int,
-    ): List<Pair<String, String>> {
-        val examples = LinkedHashSet<Pair<String, String>>()
-
-        val edges =
-            facts.edges.sortedWith(
-                compareBy<DependencyEdge>({ it.from.fqName }, { it.to.fqName }, { it.kind.name }, { it.detail ?: "" }),
-            )
-
-        for (e in edges) {
-            val a = e.from.fqName
-            val b = e.to.fqName
-
-            val ra = facts.classToRole[a] ?: continue
-            val rb = facts.classToRole[b] ?: continue
-            if (ra != fromRole || rb != toRole) continue
-
-            val fromClass = classByFqn[a] ?: continue
-            if (!RuleUtil.ownerAllowed(fromClass, rule, scope, facts.classToRole)) continue
-
-            if (examples.add(a to b) && examples.size >= limit) break
-        }
-
-        return examples.toList()
-    }
-
-    private data class RoleEdgeViolation(
-        val fromRole: String,
-        val toRole: String,
-    )
 }

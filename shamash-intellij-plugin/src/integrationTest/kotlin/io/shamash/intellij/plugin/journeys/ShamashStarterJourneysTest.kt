@@ -59,6 +59,9 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+internal fun journeyProduct() =
+    if (System.getProperty("shamash.ide.community", "true").toBooleanStrict()) IdeProductProvider.IC else IdeProductProvider.IU
+
 /**
  * Real out-of-process IDE journeys. These are deliberately separate from CodeInsightFixtureTestCase.
  * The Driver interacts with the actual registered plugin window and the Starter checks IDE errors.
@@ -114,6 +117,17 @@ class ShamashStarterJourneysTest {
                     x(xQuery { byAccessibleName("Analyze project source") }).click()
                     x(xQuery { byVisibleText("No supported production source found") })
                         .shouldBe("No-source result must be explicit, not an empty success", present)
+                    // IDE notification balloons open over this corner of the frame and would take the click.
+                    invokeAction("CloseAllNotifications")
+                    x(xQuery { byAccessibleName("Review analysis diagnostics and next steps") }).click()
+                    val recovery = x(xQuery { byAccessibleName("Analysis scope and diagnostics") })
+                    recovery.shouldBe("The recovery action must open the next step in the IDE", present)
+                    val advice =
+                        recovery.driver.withContext(OnDispatcher.EDT) {
+                            cast(recovery.component, RemoteSourceDetails::class).getText()
+                        }
+                    assertTrue(advice.contains("Project Structure"), advice)
+                    keyboard { hotKey(KeyEvent.VK_ESCAPE) }
                     x(xQuery { byAccessibleName("Help and advanced architecture enforcement") }).click()
                     x(xQuery { byVisibleText("Analysis scope and diagnostics") })
                         .shouldBe("Detailed status must remain accessible through Help", present)
@@ -292,6 +306,7 @@ class ShamashStarterJourneysTest {
             }
     }
 
+    @Tag("essential")
     @Test
     fun kotlinOnlyCycleAppearsInFindingsAndExplore() {
         val project = fixture("kotlin")
@@ -350,6 +365,7 @@ class ShamashStarterJourneysTest {
             }
     }
 
+    @Tag("essential")
     @Test
     fun anonymousJavaAndKotlinOperatorEdgesProduceIndependentCycles() {
         val project = fixture("mixed")
@@ -628,13 +644,7 @@ class ShamashStarterJourneysTest {
         .newContext(
             testName = "shamash-$test-${ideVersion().replace('.', '-')}",
             TestCase(
-                if (ideVersion() == "2024.2.1" ||
-                    ideVersion() == "2025.2"
-                ) {
-                    IdeProductProvider.IC
-                } else {
-                    IdeProductProvider.IU
-                },
+                journeyProduct(),
                 LocalProjectInfo(project),
             ).withVersion(ideVersion()),
         ).apply {

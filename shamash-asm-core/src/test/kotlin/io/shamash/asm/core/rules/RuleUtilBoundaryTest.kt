@@ -137,6 +137,65 @@ class RuleUtilBoundaryTest {
         assertNull(RuleUtil.toClassOfEdge(facts, edge(a.type, ext)))
     }
 
+    @Test
+    fun moduleGraphGroupsPackagesBelowTheSharedPackage() {
+        val app = clazz("com/acme/shop/App", "App.class")
+        val order = clazz("com/acme/shop/orders/domain/Order", "Order.class")
+        val api = clazz("com/acme/shop/orders/api/Orders", "Orders.class")
+        val invoice = clazz("com/acme/shop/billing/Invoice", "Invoice.class")
+        val unscanned = TypeRef.fromInternalName("com/acme/shop/legacy/internal/Old")
+        val library = TypeRef.fromInternalName("org/lib/util/Strings")
+        val sibling = TypeRef.fromInternalName("com/acme/shopping/Cart")
+        val facts =
+            FactIndex.empty().copy(
+                classes = listOf(app, order, api, invoice),
+                edges =
+                    listOf(
+                        edge(app.type, order.type),
+                        edge(api.type, order.type),
+                        edge(order.type, invoice.type),
+                        edge(invoice.type, unscanned),
+                        edge(invoice.type, library),
+                        edge(invoice.type, sibling),
+                    ),
+            )
+
+        val graph = RuleUtil.buildDependencyGraph(facts, Granularity.MODULE, true)
+
+        assertEquals(setOf("com.acme.shop.orders"), graph.successors("com.acme.shop"))
+        assertEquals(setOf("com.acme.shop.billing"), graph.successors("com.acme.shop.orders"))
+        assertEquals(
+            setOf("__external__:com.acme.shop.legacy", "__external__:org", "__external__:com"),
+            graph.successors("com.acme.shop.billing"),
+        )
+        assertEquals(5, graph.edgeCount)
+        val internal = RuleUtil.buildDependencyGraph(facts, Granularity.MODULE, false)
+        assertEquals(setOf("com.acme.shop", "com.acme.shop.orders", "com.acme.shop.billing"), internal.nodes)
+        assertEquals(2, internal.edgeCount)
+    }
+
+    @Test
+    fun moduleGraphUsesTheFirstSegmentWhenClassesShareNoPackage() {
+        val main = clazz("Main", "Main.class")
+        val strings = clazz("util/text/Strings", "Strings.class")
+        val numbers = clazz("util/math/Numbers", "Numbers.class")
+        val facts =
+            FactIndex.empty().copy(
+                classes = listOf(strings, main, numbers),
+                edges = listOf(edge(main.type, strings.type), edge(strings.type, numbers.type)),
+            )
+
+        val graph = RuleUtil.buildDependencyGraph(facts, Granularity.MODULE, false)
+
+        assertEquals(setOf("", "util"), graph.nodes)
+        assertEquals(setOf("util"), graph.successors(""))
+        assertEquals(1, graph.edgeCount)
+
+        val single = FactIndex.empty().copy(classes = listOf(clazz("com/acme/tool/Main", "Main.class")))
+        assertEquals(setOf("com.acme.tool"), RuleUtil.buildDependencyGraph(single, Granularity.MODULE, true).nodes)
+        assertTrue(RuleUtil.buildDependencyGraph(FactIndex.empty(), Granularity.MODULE, true).nodes.isEmpty())
+    }
+
     private fun clazz(
         name: String,
         path: String,

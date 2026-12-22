@@ -37,6 +37,7 @@ jobs:
           test "$VERSION" = "$GRADLE_VERSION" || { echo "::error::Tag $VERSION != Gradle version $GRADLE_VERSION"; exit 1; }
           test "$VERSION" = "$ACTION_VERSION" || { echo "::error::action.yml version $ACTION_VERSION != Gradle version $VERSION"; exit 1; }
           grep -Fqx "## [$VERSION]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no $VERSION release"; exit 1; }
+          python scripts/verify-distribution.py
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::Release tag is not on main"; exit 1; }
       - name: Verify required CI approver
@@ -66,6 +67,9 @@ jobs:
       - name: Validate release secrets
         shell: bash
         env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
           JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
           JETBRAINS_CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
@@ -85,6 +89,8 @@ jobs:
             JETBRAINS_PRIVATE_KEY_PASSWORD \
             MAVEN_CENTRAL_USERNAME \
             MAVEN_CENTRAL_PASSWORD \
+            GRADLE_PUBLISH_KEY \
+            GRADLE_PUBLISH_SECRET \
             MAVEN_SIGNING_KEY \
             MAVEN_SIGNING_KEY_ID \
             MAVEN_SIGNING_PASSWORD; do
@@ -93,9 +99,27 @@ jobs:
               missing=1
             fi
           done
+          if [[ -z "$HOMEBREW_TAP_TOKEN" ]]; then echo '::error::Configure HOMEBREW_TAP_TOKEN with permission to create a formula PR in aalsanie/homebrew-tap'; missing=1; fi
           test "$missing" -eq 0
           [[ "$MAVEN_SIGNING_KEY" == *"-----BEGIN PGP PRIVATE KEY BLOCK-----"* ]] || { echo "::error::MAVEN_SIGNING_KEY is not an ASCII-armored private key"; exit 1; }
           [[ "$MAVEN_SIGNING_KEY_ID" =~ ^[0-9A-Fa-f]{8}$ ]] || { echo "::error::MAVEN_SIGNING_KEY_ID must be the final eight hexadecimal characters of the primary signing-key fingerprint"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Validate Gradle Plugin Portal submission before publishing to Central
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.MAVEN_SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: sh gradlew -PshamashRequireSigning=true :shamash-gradle-plugin:publishPlugins --validate-only
 
   verify:
     needs: preflight
@@ -144,9 +168,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - run: ./gradlew --stacktrace :shamash-intellij-plugin:verifyPlugin
 
+  build-windows-cli:
+    name: Build Windows CLI package
+    needs: [verify, plugin-verifier]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Package the CLI with its bundled runtime
+        run: .\gradlew.bat --stacktrace :shamash-cli:windowsDistZip
+      - name: Smoke the package without an installed JDK
+        run: python scripts/cli-smoke-test.py "shamash-cli/build/windows/*.zip"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-cli
+          path: shamash-cli/build/windows/*.zip
+          if-no-files-found: error
+
   build-assets:
     name: Build signed release assets
-    needs: [verify, plugin-verifier]
+    needs: [verify, plugin-verifier, build-windows-cli]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -167,17 +215,24 @@ jobs:
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
           JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
         run: ./gradlew --stacktrace :shamash-intellij-plugin:signPlugin :shamash-intellij-plugin:verifyPluginSignature
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: windows-cli
+          path: windows-cli
       - name: Prepare exact release assets
         shell: bash
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir release-assets
-          CLI_ZIP=$(find shamash-cli/build/distributions -maxdepth 1 -name '*.zip' -print -quit)
-          test -n "$CLI_ZIP" || { echo "CLI ZIP not found"; exit 1; }
+          CLI_ZIP="shamash-cli/build/distributions/shamash-${VERSION}.zip"
+          test -s "$CLI_ZIP" || { echo "::error::Build :shamash-cli:distZip for $VERSION before assembling release assets"; exit 1; }
           cp "$CLI_ZIP" "release-assets/shamash-cli-${VERSION}.zip"
-          SIGNED=$(find shamash-intellij-plugin/build/distributions -maxdepth 1 -name '*-signed.zip' -print -quit)
-          test -n "$SIGNED" || { echo "Signed plugin ZIP not found"; exit 1; }
+          WINDOWS_ZIP="windows-cli/shamash-cli-${VERSION}-windows-x64.zip"
+          test -s "$WINDOWS_ZIP" || { echo "::error::The windows-cli artifact has no package for $VERSION"; exit 1; }
+          cp "$WINDOWS_ZIP" release-assets/
+          SIGNED="shamash-intellij-plugin/build/distributions/shamash-intellij-plugin-${VERSION}-signed.zip"
+          test -s "$SIGNED" || { echo "::error::Run :shamash-intellij-plugin:signPlugin for $VERSION before assembling release assets"; exit 1; }
           cp "$SIGNED" "release-assets/shamash-intellij-plugin-${VERSION}.zip"
           git archive --format=tar.gz --prefix="shamash-${VERSION}/" --output="release-assets/shamash-src-${VERSION}.tar.gz" HEAD
           (cd release-assets && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
@@ -191,7 +246,7 @@ jobs:
           if-no-files-found: error
 
   publish-maven-central:
-    name: Publish Maven Central libraries
+    name: Publish libraries and build plugins to Maven Central
     needs: build-assets
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -219,7 +274,7 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
-          ./gradlew --no-configuration-cache --stacktrace -PshamashRequireSigning=true publishLibrariesToTestRepository
+          ./gradlew --no-configuration-cache --stacktrace -PshamashRequireSigning=true publishBuildToolsToTestRepository
           export GNUPGHOME="$(mktemp -d)"
           chmod 700 "$GNUPGHOME"
           cleanup() { gpgconf --homedir "$GNUPGHOME" --kill gpg-agent >/dev/null 2>&1 || true; rm -rf "$GNUPGHOME"; }
@@ -227,7 +282,7 @@ jobs:
           printf '%s\n' "$ORG_GRADLE_PROJECT_signingInMemoryKey" | gpg --batch --import >/dev/null
           FINGERPRINT=$(gpg --batch --with-colons --list-secret-keys "$ORG_GRADLE_PROJECT_signingInMemoryKeyId" | awk -F: '$1 == "fpr" { print $10; exit }')
           test -n "$FINGERPRINT" || { echo "::error::Signing-key fingerprint not found"; exit 1; }
-          python scripts/verify-publications.py build/test-maven-repository "${GITHUB_REF_NAME#v}" --signed --signer-fingerprint "$FINGERPRINT"
+          python scripts/verify-publications.py build/test-maven-repository "${GITHUB_REF_NAME#v}" --build-tools --signed --signer-fingerprint "$FINGERPRINT"
       - name: Publish one Central deployment
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -236,6 +291,28 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.MAVEN_SIGNING_KEY_ID }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
         run: ./gradlew --no-configuration-cache --stacktrace -PshamashRequireSigning=true publishAndReleaseToMavenCentral
+
+  publish-gradle-plugin:
+    name: Release Shamash to the Gradle Plugin Portal
+    needs: publish-maven-central
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Submit the versioned Gradle plugin
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.MAVEN_SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: sh gradlew -PshamashRequireSigning=true :shamash-gradle-plugin:publishPlugins
 
   publish-github:
     name: Publish GitHub release
@@ -280,3 +357,40 @@ jobs:
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
           JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
         run: ./gradlew --stacktrace :shamash-intellij-plugin:publishPlugin
+
+  distribute-cli:
+    name: Distribute CLI with Distroplane (homebrew)
+    needs: publish-github
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the public V1 archive against its release checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          archive="shamash-cli-${version}.zip"
+          mkdir -p build/public-release shamash-cli/build/distributions
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern SHA256SUMS.txt --dir build/public-release
+          (cd build/public-release && sha256sum --check --ignore-missing SHA256SUMS.txt)
+          cp "build/public-release/$archive" "shamash-cli/build/distributions/shamash-${version}.zip"
+          python scripts/verify-distribution.py
+      - name: Submit the formula to the Homebrew tap for review
+        id: tap
+        uses: aalsanie/distroplane@58132454dc7b276d7f3d25989686f0db41869836
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        with:
+          version: 1.0.0
+          command: publish
+          config: distroplane.json
+          approve: 'true'
+          credential-mappings: tap-publish=TAP_TOKEN
+          upload-recovery: 'true'
+          recovery-artifact-name: shamash-homebrew-recovery
+      - name: Explain the Homebrew handoff
+        if: steps.tap.outputs.pending == 'true'
+        run: echo 'The formula is awaiting review in aalsanie/homebrew-tap. Merge the matching PR and test `brew install aalsanie/tap/shamash`. Keep the Homebrew recovery bundle to reconcile this run.' >> "$GITHUB_STEP_SUMMARY"

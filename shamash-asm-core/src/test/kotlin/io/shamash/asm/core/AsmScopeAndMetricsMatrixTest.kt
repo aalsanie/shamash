@@ -90,31 +90,43 @@ class AsmScopeAndMetricsMatrixTest {
         for (evaluator in listOf(MaxFanInRule(), MaxFanOutRule())) {
             val base = rule(evaluator, mapOf("max" to 0))
             for ((input, expected) in listOf("class" to "class", "module" to "module", "unknown" to "package", " " to "package")) {
-                val params = mapOf("max" to 0, "granularity" to input, "includeExternal" to "bad", "top" to "bad")
-                val finding = evaluator.evaluate(facts, base.copy(params = params), config()).single()
-                assertEquals(expected, finding.data["granularity"])
-                assertEquals("false", finding.data["includeExternal"])
-                assertEquals("2", finding.data["violators"])
+                val params = mapOf("max" to 0, "granularity" to input, "includeExternal" to "bad")
+                val findings = evaluator.evaluate(facts, base.copy(params = params), config())
+                assertEquals(if (expected == "class") listOf("a.A", "b.B") else listOf("a", "b"), findings.map { it.data["node"] })
+                assertEquals(listOf("a.A", "b.B"), findings.map { it.classFqn })
+                for (finding in findings) {
+                    assertEquals(expected, finding.data["granularity"])
+                    assertEquals("false", finding.data["includeExternal"])
+                    assertEquals("1", finding.data["count"])
+                    assertEquals("0", finding.data["max"])
+                    assertTrue(finding.message.endsWith("for $expected '${finding.data["node"]}'."), finding.message)
+                }
             }
         }
     }
 
     @Test
-    fun packageSpreadReportsBoundedExamplesAndHandlesOptionalParameters() {
+    fun packageSpreadReportsEachPackageAndHandlesOptionalParameters() {
         val facts = graph(listOf("a/A", "b/B"), listOf("a/A" to "b/B", "b/B" to "a/A"))
         val evaluator = MaxPackageSpreadRule()
         val cfg = config()
         val base = rule(evaluator, mapOf("max" to 0))
-        val finding = evaluator.evaluate(facts, base, cfg).single()
-        assertEquals("a:1,b:1", finding.data["examples"])
-        assertEquals("2", finding.data["violators"])
-        val malformed = base.copy(params = base.params + mapOf("includeSelf" to "bad", "includeExternal" to "bad", "top" to "bad"))
-        assertEquals(listOf(finding), evaluator.evaluate(facts, malformed, cfg))
-        for ((top, examples) in listOf(0 to "", 1 to "a:1")) {
-            val limited = evaluator.evaluate(facts, base.copy(params = base.params + ("top" to top)), cfg).single()
-            assertEquals(examples, limited.data["examples"])
-            assertEquals("true", limited.data["examplesTruncated"])
+        val findings = evaluator.evaluate(facts, base, cfg)
+        assertEquals(
+            listOf("Package spread (1) exceeds max (0) for package 'a'.", "Package spread (1) exceeds max (0) for package 'b'."),
+            findings.map { it.message },
+        )
+        assertEquals(listOf("a.A", "b.B"), findings.map { it.classFqn })
+        assertEquals(listOf("a/A.class", "b/B.class"), findings.map { it.filePath })
+        for (finding in findings) {
+            assertEquals(
+                mapOf("includeExternal" to "false", "includeSelf" to "false", "count" to "1", "max" to "0"),
+                finding.data - "node",
+            )
         }
+        val malformed = base.copy(params = base.params + mapOf("includeSelf" to "bad", "includeExternal" to "bad"))
+        assertEquals(findings, evaluator.evaluate(facts, malformed, cfg))
+        assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 1)), cfg).isEmpty())
         assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to 2)), cfg).isEmpty())
         assertTrue(evaluator.evaluate(facts, base.copy(params = emptyMap()), cfg).isEmpty())
         assertTrue(evaluator.evaluate(facts, base.copy(params = mapOf("max" to -1)), cfg).isEmpty())
@@ -133,7 +145,11 @@ class AsmScopeAndMetricsMatrixTest {
             for (external in listOf(false, true)) {
                 val params = mapOf("max" to 0, "includeSelf" to self, "includeExternal" to external)
                 val finding = evaluator.evaluate(facts, rule(evaluator, params), config()).single()
-                assertEquals("a:" + (1 + (if (self) 1 else 0) + (if (external) 1 else 0)), finding.data["examples"])
+                assertEquals("a", finding.data["node"])
+                assertEquals((1 + (if (self) 1 else 0) + (if (external) 1 else 0)).toString(), finding.data["count"])
+                assertEquals(self.toString(), finding.data["includeSelf"])
+                assertEquals(external.toString(), finding.data["includeExternal"])
+                assertEquals("a.A", finding.classFqn)
             }
         }
         val empty = facts.copy(classes = emptyList())
@@ -169,22 +185,26 @@ class AsmScopeAndMetricsMatrixTest {
             allowed to mapOf("allow" to listOf("client -> another")),
         )) {
             val base = rule(evaluator, params)
-            val result = evaluator.evaluate(facts, base, config()).single()
-            assertEquals("client.C00", result.classFqn)
-            assertEquals("true", result.data["examplesTruncated"])
-            assertEquals(
-                10,
-                result.data
-                    .getValue("examples")
-                    .split(',')
-                    .size,
-            )
+            val results = evaluator.evaluate(facts, base, config())
+            assertEquals(names.map { it.replace('/', '.') }, results.map { it.classFqn })
+            for (result in results) {
+                assertEquals("store.Repository", result.data["dependency"])
+                assertNull(result.data["examples"])
+                assertEquals("${result.classFqn?.replace('.', '/')}.class", result.filePath)
+            }
             val restricted = base.copy(scope = RuleScope(null, null, null, null, listOf("**/C12.class"), null))
             val onlyLast = evaluator.evaluate(facts, restricted, config()).single()
-            assertEquals("client.C12->store.Repository", onlyLast.data["examples"])
-            assertNull(onlyLast.data["examplesTruncated"])
+            assertEquals("client.C12" to "store.Repository", onlyLast.classFqn to onlyLast.data["dependency"])
             assertTrue(evaluator.evaluate(facts, base.copy(roles = listOf("store")), config()).isEmpty())
-            assertEquals(listOf(result), evaluator.evaluate(facts.copy(edges = facts.edges.reversed()), base, config()))
+            assertEquals(results, evaluator.evaluate(facts.copy(edges = facts.edges.reversed()), base, config()))
+
+            val stores = (0..12).map { "store/S" + it.toString().padStart(2, '0') }
+            val calls = stores.reversed().map { "client/C00" to it }
+            val wide =
+                graph(listOf("client/C00") + stores, calls + calls)
+                    .copy(classToRole = mapOf("client.C00" to "client") + stores.associate { it.replace('/', '.') to "store" })
+            val perStore = evaluator.evaluate(wide, base, config())
+            assertEquals(stores.map { "client.C00" to it.replace('/', '.') }, perStore.map { it.classFqn to it.data["dependency"] })
         }
         assertTrue(allowed.evaluate(facts, rule(allowed, mapOf("allow" to listOf("->store", "client->"))), config()).isEmpty())
         assertTrue(allowed.evaluate(facts, rule(allowed, mapOf("allow" to listOf("client->store"))), config()).isEmpty())

@@ -125,6 +125,40 @@ class BaselineCoordinatorTest {
     }
 
     @Test
+    fun writeBaseline_keepsTheHighestAcceptedValueWhenMerging() {
+        val store = BaselineStore()
+        val coordinator = BaselineCoordinator(store)
+        val outDir = Files.createTempDirectory("shamash-baseline-merge")
+        val limit = "a".repeat(64)
+        val plain = "b".repeat(64)
+
+        coordinator.writeBaseline(outDir, setOf("$limit:61", plain), mergeWithExisting = false)
+        coordinator.writeBaseline(outDir, setOf("$limit:55"), mergeWithExisting = true)
+        assertEquals(setOf("$limit:61", plain), store.load(outDir)!!.fingerprints)
+
+        coordinator.writeBaseline(outDir, setOf("$limit:70"), mergeWithExisting = true)
+        assertEquals(setOf("$limit:70", plain), store.load(outDir)!!.fingerprints)
+    }
+
+    @Test
+    fun computeFingerprints_recordsTheMeasuredValueOfALimitFinding() {
+        val coordinator = BaselineCoordinator()
+        val projectBase = Files.createTempDirectory("shamash-coord")
+        val finding =
+            Finding(
+                ruleId = "graph.maxEdgeCount",
+                message = "m",
+                filePath = "build/classes/java/main/com/example/App.class",
+                severity = FindingSeverity.WARNING,
+                data = mapOf("count" to "2600", "max" to "2500", "granularity" to "package", "includeExternal" to "false"),
+            )
+
+        val entries = coordinator.computeFingerprints(projectBase, listOf(finding))
+
+        assertEquals(setOf(BaselineFingerprint.sha256Hex(finding, finding.filePath) + ":2600"), entries)
+    }
+
+    @Test
     fun createSuppressionPreprocessor_returnsNullWhenEmpty() {
         val coordinator = BaselineCoordinator()
         assertNull(coordinator.createSuppressionPreprocessor(emptySet()))

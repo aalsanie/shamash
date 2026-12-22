@@ -32,12 +32,11 @@ project:
         - "**/build/intermediates/javac/**"
       exclude:
         # Exclude test outputs (keep signal focused on production code)
-        - "**/build/classes/**/test/**"
-        - "**/build/tmp/kotlin-classes/**/test/**"
+        - "**/build/classes/*/test/**"
+        - "**/build/tmp/kotlin-classes/test/**"
         - "**/target/test-classes/**"
         - "**/out/test/**"
         # Exclude generated outputs where possible
-        - "**/build/**/generated/**"
         - "**/target/generated-sources/**"
 
     # JAR scanning is opt-in. Do not scan a packaged project JAR together with the class
@@ -55,9 +54,8 @@ project:
   scan:
     followSymlinks: false
 
-    # PROJECT_ONLY keeps this plug-and-play and fast by focusing on your compiled outputs.
-    # If you want to also ingest dependency jars as separate buckets, switch to:
-    #   PROJECT_WITH_EXTERNAL_BUCKETS
+    # PROJECT_ONLY reads the classes found inside the project directory.
+    # ALL_SOURCES also reads class directories and JARs found under roots outside it.
     scope: PROJECT_ONLY
 
     # Safety valve for very large repos (increase if you know you have more compiled types).
@@ -183,10 +181,10 @@ analysis:
       thresholds: null
 
 # Baseline support.
-# GENERATE writes a baseline file (useful on first run so teams can adopt gradually).
-# Use NONE to disable baselines.
+# VERIFY hides the findings recorded in the baseline file. Until that file exists, every finding is reported.
+# Create it with `shamash baseline create`. Use NONE to disable baselines.
 baseline:
-  mode: GENERATE
+  mode: VERIFY
   path: ".shamash/baseline/asm-baseline.json"
 
 export:

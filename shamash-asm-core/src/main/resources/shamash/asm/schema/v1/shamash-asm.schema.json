@@ -110,7 +110,7 @@
         "scan": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["scope"],
+          "required": ["scope", "followSymlinks"],
           "properties": {
             "scope": { "$ref": "#/$defs/scanScope" },
 
@@ -185,14 +185,15 @@
           "properties": {
             "enabled": { "type": "boolean" },
             "granularity": { "$ref": "#/$defs/granularity" },
-            "includeExternalBuckets": { "type": "boolean" }
+            "includeExternalBuckets": { "type": "boolean" },
+            "moduleRoot": { "$ref": "#/$defs/nonEmptyString" }
           }
         },
 
         "hotspots": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled", "topN"],
+          "required": ["enabled", "topN", "includeExternal"],
           "properties": {
             "enabled": { "type": "boolean" },
             "topN": { "type": "integer", "minimum": 1, "maximum": 500 },

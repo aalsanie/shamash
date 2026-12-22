@@ -40,6 +40,7 @@ data class GlobSet(
 )
 
 enum class ScanScope {
+    @Deprecated("Reads the same classes as PROJECT_ONLY.", ReplaceWith("PROJECT_ONLY"))
     PROJECT_WITH_EXTERNAL_BUCKETS,
     PROJECT_ONLY,
     ALL_SOURCES,
@@ -121,11 +122,14 @@ data class AnalysisConfig(
     val scoring: ScoringConfig,
 )
 
-data class GraphsConfig(
-    val enabled: Boolean,
-    val granularity: Granularity,
-    val includeExternalBuckets: Boolean,
-)
+data class GraphsConfig
+    @JvmOverloads
+    constructor(
+        val enabled: Boolean,
+        val granularity: Granularity,
+        val includeExternalBuckets: Boolean,
+        val moduleRoot: String? = null,
+    )
 
 data class HotspotsConfig(
     val enabled: Boolean,

@@ -1,121 +1,53 @@
 [English](../QUICK_START.md) · [Español](./QUICK_START.es.md) · [简体中文](./QUICK_START.zh-CN.md) · [Português (Brasil)](./QUICK_START.pt-BR.md) · [Русский](./QUICK_START.ru.md)
 
-# Guía rápida de Shamash
+# Instalar la CLI de Shamash
 
-## 1. Compila el proyecto JVM
+| Tu sistema | Instalación | Java |
+| --- | --- | --- |
+| macOS o Linux | [Homebrew](#macos-o-linux-con-homebrew) | Lo proporciona Homebrew |
+| Windows | [ZIP con su propio entorno de ejecución](#windows) | No hace falta |
+| Cualquier sistema | [ZIP para Java](#cualquier-sistema-con-java) | Java 17 o posterior |
 
-```bash
-./gradlew classes
-# or
-./mvnw package
+¿Compilas con Gradle o Maven? Puedes prescindir de la CLI: los [complementos de Gradle y Maven](./build-plugins.md) ejecutan la misma comprobación desde tu compilación.
+
+## macOS o Linux con Homebrew
+
+```sh
+brew install aalsanie/tap/shamash
+shamash version
 ```
 
-## 2. Analiza sin configurar
+Homebrew proporciona Java. Para actualizar más adelante, ejecuta `brew update` y `brew upgrade shamash`.
 
-```bash
+## Windows
+
+1. Descarga `shamash-cli-1.0.0-windows-x64.zip` desde [las versiones de Shamash](https://github.com/aalsanie/shamash/releases).
+2. Descomprímelo en una carpeta propia, por ejemplo `C:\Tools\shamash`.
+3. Añade esa carpeta a la variable `PATH` de tu usuario.
+4. Abre una terminal nueva y ejecuta `shamash version`. Para la versión 1.0.0, la salida es `shamash-cli 1.0.0`.
+
+El paquete es para Windows de 64 bits e incluye el entorno de ejecución de Java que necesita. Ejecuta las reglas integradas; para cargar [tus propias reglas](./REGISTRY_GUIDE.es.md), usa el ZIP para Java o un complemento de Gradle o Maven.
+
+## Cualquier sistema con Java
+
+1. Instala Java 17 o posterior.
+2. Descarga `shamash-cli-1.0.0.zip` desde [las versiones de Shamash](https://github.com/aalsanie/shamash/releases).
+3. Descomprímelo y añade su directorio `bin` a la variable `PATH` de tu usuario.
+4. Abre una terminal nueva y ejecuta `shamash version`.
+
+## Verificar la descarga
+
+Compara el SHA-256 del ZIP con su entrada en el archivo `SHA256SUMS.txt` de la misma versión.
+
+## Inicio rápido
+
+Desde la raíz de tu proyecto, compílalo y analízalo:
+
+```sh
+./gradlew classes    # Maven: ./mvnw compile
 shamash scan
 ```
 
-El primer análisis utiliza un perfil integrado de detección que solo genera resultados. No modifica archivos del proyecto y los hallazgos no provocan un código de salida de error.
+En PowerShell, compila con `.\gradlew.bat classes` o `.\mvnw.cmd compile`.
 
-## 3. Activa la aplicación de reglas
-
-```bash
-shamash init
-shamash validate
-```
-
-Para los valores predeterminados de roles y límites de Spring:
-
-```bash
-shamash init --preset spring
-```
-
-Para una configuración completa de referencia:
-
-```bash
-shamash init --preset reference
-```
-
-## 4. Proyectos existentes: acepta la deuda actual una sola vez
-
-```bash
-shamash baseline create
-```
-
-Incluye en el repositorio la configuración y la línea base generadas. Después:
-
-```bash
-shamash scan
-```
-
-mostrará las infracciones nuevas según la política de umbrales y línea base configurada.
-
-## 5. Integración continua
-
-```yaml
-- run: ./gradlew classes
-- uses: aalsanie/shamash@v0.92.0
-  with:
-    config: shamash/configs/asm.yml
-    fail-on: ERROR
-```
-
-La acción descarga `shamash-cli-0.92.0.zip`, lo verifica con `SHA256SUMS.txt` y propaga el código de salida del análisis.
-
-## Opciones útiles de la CLI
-
-```bash
-shamash scan --all-findings
-shamash scan --verbose
-shamash scan --print-analysis-summary
-shamash scan --fail-on WARNING
-shamash scan --fail-on NONE
-```
-
-`--print-findings` sigue admitiéndose por compatibilidad con 0.x, pero ya no es necesario: los hallazgos se muestran de forma predeterminada.
-
-## IntelliJ
-
-Instala el complemento y abre:
-
-```text
-Tools → Shamash
-```
-
-En **Tools → Shamash**, usa **Findings** y **Explore** y pulsa **Analyze project** para examinar dependencias del código fuente Java/Kotlin. El complemento no comprueba políticas del código compilado ni aplica correcciones; utiliza la CLI para políticas, informes y líneas base.
-
-## Verificación de integridad
-
-Cada versión incluye un archivo de sumas de verificación:
-
-```text
-SHA256SUMS.txt
-```
-
-Linux:
-
-```bash
-grep 'shamash-cli-0.92.0.zip' SHA256SUMS.txt | sha256sum -c -
-```
-
-macOS:
-
-```bash
-EXPECTED=$(awk '/shamash-cli-0.92.0.zip/ {print $1}' SHA256SUMS.txt)
-ACTUAL=$(shasum -a 256 shamash-cli-0.92.0.zip | awk '{print $1}')
-test "$EXPECTED" = "$ACTUAL"
-```
-
-Windows PowerShell:
-
-```powershell
-$line = Get-Content .\SHA256SUMS.txt |
-  Where-Object { $_ -match '\s+shamash-cli-0\.92\.0\.zip$' } |
-  Select-Object -First 1
-if (-not $line) { throw "Checksum entry not found" }
-$expected = ($line -split '\s+')[0].ToLowerInvariant()
-$actual = (Get-FileHash .\shamash-cli-0.92.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($expected -ne $actual) { throw "Checksum mismatch" }
-"Checksum OK"
-```
+Sin un archivo de política, el análisis solo informa. Siguiente paso: [hacer cumplir las reglas y crear una línea base del código existente](./README.es.md#hacer-cumplir-las-reglas) · [todos los comandos](./cli.md).

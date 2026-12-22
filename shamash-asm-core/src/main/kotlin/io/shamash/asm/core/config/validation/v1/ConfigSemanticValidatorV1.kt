@@ -15,11 +15,13 @@ import io.shamash.asm.core.config.schema.v1.model.ExceptionMatch
 import io.shamash.asm.core.config.schema.v1.model.ExportArtifactsConfig
 import io.shamash.asm.core.config.schema.v1.model.ExportConfig
 import io.shamash.asm.core.config.schema.v1.model.GlobSet
+import io.shamash.asm.core.config.schema.v1.model.Granularity
 import io.shamash.asm.core.config.schema.v1.model.Matcher
 import io.shamash.asm.core.config.schema.v1.model.ProjectConfig
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
 import io.shamash.asm.core.config.schema.v1.model.RuleKey
 import io.shamash.asm.core.config.schema.v1.model.RuleScope
+import io.shamash.asm.core.config.schema.v1.model.ScanScope
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.config.schema.v1.model.UnknownRulePolicy
 import io.shamash.asm.core.config.validation.v1.registry.RuleSpecRegistryV1
@@ -266,6 +268,19 @@ object ConfigSemanticValidatorV1 {
         project: ProjectConfig,
         errors: MutableList<ValidationError>,
     ) {
+        @Suppress("DEPRECATION")
+        val deprecatedScope = project.scan.scope == ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS
+        if (deprecatedScope) {
+            errors +=
+                ValidationError(
+                    path = "project.scan.scope",
+                    message =
+                        "PROJECT_WITH_EXTERNAL_BUCKETS is deprecated and reads the same classes as PROJECT_ONLY. " +
+                            "Use PROJECT_ONLY, or ALL_SOURCES to also read classes outside the project directory.",
+                    severity = ValidationSeverity.WARNING,
+                )
+        }
+
         val roots = project.bytecode.roots
         if (roots.isEmpty()) {
             errors += err("project.bytecode.roots", "must contain at least one root path")
@@ -318,6 +333,23 @@ object ConfigSemanticValidatorV1 {
         analysis: AnalysisConfig,
         errors: MutableList<ValidationError>,
     ) {
+        val graphs = analysis.graphs
+        val root = graphs.moduleRoot
+        if (root != null) {
+            if (graphs.granularity != Granularity.MODULE) {
+                errors += err("analysis.graphs.moduleRoot", "Set granularity to MODULE or remove moduleRoot.")
+            }
+            if (!root.matches(Regex("""[\p{L}_$][\p{L}\p{N}_$]*(\.[\p{L}_$][\p{L}\p{N}_$]*)*"""))) {
+                errors += err("analysis.graphs.moduleRoot", "Use a package name such as com.acme.")
+            }
+        } else if (graphs.granularity == Granularity.MODULE) {
+            errors +=
+                ValidationError(
+                    "analysis.graphs.moduleRoot",
+                    "Module boundaries are inferred from all scanned packages and can change. Set moduleRoot to a stable package such as com.acme.",
+                    ValidationSeverity.WARNING,
+                )
+        }
         if (analysis.hotspots.topN <= 0) {
             errors += err("analysis.hotspots.topN", "topN must be > 0")
         }

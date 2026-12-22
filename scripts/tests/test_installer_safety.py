@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,24 +11,25 @@ import zipfile
 from io import BytesIO
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.92.0"
+VERSION = "1.0.0"
 DIST = f"shamash-cli-{VERSION}"
 
 
-def archive(*, missing=False, traversal=False, symlink=False, reserved=False):
+def archive(*, missing=False, traversal=False, symlink=False, reserved=False, root=None):
+    root = root or f"shamash-{VERSION}"
     stream = BytesIO()
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr(f"{DIST}/bin/shamash", "#!/bin/sh\n")
+        z.writestr(f"{root}/bin/shamash", "#!/bin/sh\n")
         if not missing:
-            z.writestr(f"{DIST}/bin/shamash.bat", "@echo off\r\n")
-            z.writestr(f"{DIST}/lib/app.jar", "jar")
+            z.writestr(f"{root}/bin/shamash.bat", "@echo off\r\n")
+            z.writestr(f"{root}/lib/app.jar", "jar")
         if traversal:
-            z.writestr(f"{DIST}/../../escape.txt", "bad")
+            z.writestr(f"{root}/../../escape.txt", "bad")
         if reserved:
-            z.writestr(f"{DIST}/lib/CON.jar", "bad")
-            z.writestr(f"{DIST}/lib/stream:payload.jar", "bad")
+            z.writestr(f"{root}/lib/CON.jar", "bad")
+            z.writestr(f"{root}/lib/stream:payload.jar", "bad")
         if symlink:
-            entry = zipfile.ZipInfo(f"{DIST}/lib/link.jar")
+            entry = zipfile.ZipInfo(f"{root}/lib/link.jar")
             entry.create_system = 3
             entry.external_attr = 0o120777 << 16
             z.writestr(entry, "../../escape")
@@ -40,7 +42,8 @@ class InstallerTests:
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="shamash installer test ")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        # The OS temp root can itself be an alias on macOS. Resolve only our fixture root.
+        self.root = Path(self.temp.name).resolve(strict=True)
         self.assets = self.root / "assets"
         self.assets.mkdir()
         self.bin = self.root / "fakebin"
@@ -127,6 +130,29 @@ function global:Invoke-WebRequest {
         self.assertEqual(0, second.returncode, second.stderr)
         self.assertFalse((self.dest / "sentinel").exists())
 
+    def test_cli_named_archive_root_keeps_the_same_launcher_path(self):
+        self.release(archive(root=DIST))
+        result = self.invoke()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(Path(result.stdout.strip()).is_file())
+
+    @unittest.skipUnless(os.environ.get("SHAMASH_INSTALLER_ARCHIVE"), "Packaged CLI job supplies the release ZIP")
+    def test_packaged_launcher(self):
+        source = Path(os.environ["SHAMASH_INSTALLER_ARCHIVE"]).resolve()
+        with zipfile.ZipFile(source) as zipped:
+            root, = {name.split("/")[0] for name in zipped.namelist()}
+        version = re.fullmatch(r"shamash-(?:cli-)?(\d+\.\d+\.\d+)", root).group(1)
+        archive_name = f"shamash-cli-{version}.zip"
+        data = source.read_bytes()
+        (self.assets / archive_name).write_bytes(data)
+        (self.assets / "SHA256SUMS.txt").write_text(f"{hashlib.sha256(data).hexdigest()}  {archive_name}\n")
+        installed = self.invoke(version)
+        self.assertEqual(0, installed.returncode, installed.stderr)
+        launcher = Path(installed.stdout.strip())
+        self.assertTrue(launcher.is_file(), installed.stdout)
+        result = subprocess.run([str(launcher), "version"], capture_output=True, text=True, check=True)
+        self.assertIn("shamash-cli " + version, result.stdout)
+
     def test_hostile_versions(self):
         self.owned()
         for version in ["", "1", "v1.2.3", "../1.2.3", "1.2.3/..",
@@ -155,6 +181,13 @@ function global:Invoke-WebRequest {
         self.assertNotEqual(0, self.invoke().returncode)
         self.unchanged()
 
+    def test_binary_checksum_with_windows_line_endings(self):
+        manifest = self.assets / "SHA256SUMS.txt"
+        digest = manifest.read_text().split()[0]
+        manifest.write_bytes(f"{digest} *{DIST}.zip\r\n".encode("ascii"))
+        result = self.invoke()
+        self.assertEqual(0, result.returncode, result.stderr)
+
     def test_ambiguous_checksum_is_rejected(self):
         self.owned()
         original = (self.assets / "SHA256SUMS.txt").read_text()
@@ -178,6 +211,7 @@ function global:Invoke-WebRequest {
 
     def test_archive_validation_failures(self):
         for name, payload in (("corrupt", b"not zip"),
+                              ("wrong version", archive(root="shamash-1.2.3")),
                               ("layout", archive(missing=True)),
                               ("traversal", archive(traversal=True)),
                               ("reserved", archive(reserved=True)),

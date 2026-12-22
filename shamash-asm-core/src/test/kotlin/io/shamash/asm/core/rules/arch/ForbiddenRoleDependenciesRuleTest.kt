@@ -7,9 +7,12 @@
  */
 package io.shamash.asm.core.rules.arch
 
+import io.shamash.artifacts.baseline.BaselineCoordinator
+import io.shamash.artifacts.contract.Finding
 import io.shamash.asm.core.config.ConfigValidation
 import io.shamash.asm.core.config.SchemaResources
 import io.shamash.asm.core.config.schema.v1.model.RuleDef
+import io.shamash.asm.core.config.schema.v1.model.RuleScope
 import io.shamash.asm.core.config.schema.v1.model.ShamashAsmConfigV1
 import io.shamash.asm.core.engine.rules.arch.AllowedRoleDependenciesRule
 import io.shamash.asm.core.engine.rules.arch.ForbiddenRoleDependenciesRule
@@ -21,6 +24,7 @@ import io.shamash.asm.core.facts.model.SourceLocation
 import io.shamash.asm.core.facts.model.TypeRef
 import io.shamash.asm.core.facts.query.FactIndex
 import java.io.StringReader
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -55,10 +59,11 @@ class ForbiddenRoleDependenciesRuleTest {
         assertEquals("repository", finding.data["toRole"])
         assertEquals("direct", finding.data["mode"])
         assertEquals(
-            "Forbidden role dependency observed: 'controller' -> 'repository'.",
+            "Forbidden role dependency observed: 'controller' -> 'repository'. $CONTROLLER depends on $REPOSITORY.",
             finding.message,
         )
         assertEquals(CONTROLLER, finding.classFqn)
+        assertEquals(REPOSITORY, finding.data["dependency"])
     }
 
     @Test
@@ -93,23 +98,135 @@ class ForbiddenRoleDependenciesRuleTest {
                 config = config,
             )
 
-        assertEquals(1, findings.size)
+        assertEquals(2, findings.size)
+        val start = listOf("controller")
+        val scope = RuleScope(start, null, null, null, null, null)
+        assertEquals(findings, evaluator.evaluate(facts, rule.copy(roles = start, scope = scope), config))
+        assertEquals(findings, evaluator.evaluate(facts, rule.copy(scope = scope), config))
+        assertTrue(evaluator.evaluate(facts, rule.copy(roles = listOf("service")), config).isEmpty())
+        val excluded = scope.copy(excludeRoles = listOf("service"))
+        assertTrue(evaluator.evaluate(facts, rule.copy(scope = excluded), config).isEmpty())
 
-        val finding = findings.single()
+        val (first, second) = findings
 
-        assertEquals("controller", finding.data["fromRole"])
-        assertEquals("repository", finding.data["toRole"])
-        assertEquals("transitive", finding.data["mode"])
+        for (finding in findings) {
+            assertEquals("controller", finding.data["fromRole"])
+            assertEquals("repository", finding.data["toRole"])
+            assertEquals("transitive", finding.data["mode"])
+        }
+        assertEquals("controller" to "service", first.data["from"] to first.data["to"])
         assertEquals(
-            "controller -> service -> repository",
-            finding.data["path"],
+            "Forbidden transitive role dependency observed: 'controller' -> 'repository'. " +
+                "'controller' depends on 'service' on the path controller -> service -> repository.",
+            first.message,
+        )
+        assertEquals(CONTROLLER, first.classFqn)
+        assertEquals("service" to "repository", second.data["from"] to second.data["to"])
+        assertEquals(
+            "Forbidden transitive role dependency observed: 'controller' -> 'repository'. " +
+                "'service' depends on 'repository' on the path controller -> service -> repository.",
+            second.message,
+        )
+        assertEquals(SERVICE, second.classFqn)
+    }
+
+    @Test
+    fun `transitive direction reports every dependency between roles that leads to the forbidden role`() {
+        val config = validatedReferenceConfig()
+        val rule = transitiveRule(config)
+        val facts =
+            roleFacts(
+                listOf(
+                    "api.Orders" to "domain.Order",
+                    "api.Accounts" to "domain.Order",
+                    "domain.Order" to "storage.Jdbc",
+                    "api.Orders" to "util.Text",
+                    "util.Text" to "storage.Jdbc",
+                    "api.Orders" to "storage.Jdbc",
+                    "storage.Jdbc" to "audit.Log",
+                    "audit.Log" to "storage.Jdbc",
+                    "domain.Order" to "api.Orders",
+                    "misc.Job" to "domain.Order",
+                    "api.Orders" to "lonely.Leaf",
+                ),
+            )
+
+        val (direct, links) = evaluator.evaluate(facts, rule, config).partition { it.data["mode"] == "direct" }
+
+        assertEquals("api.Orders" to "storage.Jdbc", direct.single().let { it.classFqn to it.data["dependency"] })
+        assertEquals(
+            listOf(
+                Triple("api", "domain", "api.Accounts"),
+                Triple("api", "util", "api.Orders"),
+                Triple("domain", "storage", "domain.Order"),
+                Triple("util", "storage", "util.Text"),
+            ),
+            links.map { Triple(it.data["from"], it.data["to"], it.classFqn) },
         )
         assertEquals(
-            "Forbidden transitive role dependency observed: 'controller' -> 'repository'.",
-            finding.message,
+            listOf("api -> domain -> storage.", "api -> util -> storage.", "api -> domain -> storage.", "api -> util -> storage."),
+            links.map { it.message.substringAfter("on the path ") },
+        )
+        for (link in links) {
+            assertEquals(Triple("api", "storage", "transitive"), Triple(link.data["fromRole"], link.data["toRole"], link.data["mode"]))
+            assertEquals(setOf("fromRole", "toRole", "mode", "from", "to"), link.data.keys)
+            assertEquals("src/main/kotlin/${link.classFqn?.replace('.', '/')}.kt", link.filePath)
+        }
+    }
+
+    @Test
+    fun `an accepted transitive dependency reports a new route and nothing when one is removed`() {
+        val config = validatedReferenceConfig()
+        val rule = transitiveRule(config)
+        val accepted = listOf("api.Orders" to "domain.Order", "domain.Order" to "storage.Jdbc", "api.Orders" to "storage.Jdbc")
+        val original = evaluator.evaluate(roleFacts(accepted), rule, config)
+        assertEquals(3, original.size)
+
+        val moved = evaluator.evaluate(roleFacts(accepted + ("api.Accounts" to "domain.Order")), rule, config)
+        assertEquals("api.Accounts", moved.single { it.data["to"] == "domain" }.classFqn)
+        assertTrue(afterBaseline(original, moved).isEmpty())
+
+        val rerouted =
+            evaluator.evaluate(roleFacts(accepted + listOf("api.Orders" to "util.Text", "util.Text" to "storage.Jdbc")), rule, config)
+        assertEquals(
+            listOf("api" to "util", "util" to "storage"),
+            afterBaseline(original, rerouted).map { it.data["from"] to it.data["to"] },
         )
 
-        assertEquals(CONTROLLER, finding.classFqn)
+        val withoutDirect = evaluator.evaluate(roleFacts(accepted - ("api.Orders" to "storage.Jdbc")), rule, config)
+        assertEquals(listOf("transitive", "transitive"), withoutDirect.map { it.data["mode"] })
+        assertTrue(afterBaseline(original, withoutDirect).isEmpty())
+    }
+
+    @Test
+    fun `an accepted boundary reports only the dependencies that are new`() {
+        val config = validatedReferenceConfig()
+        val forbidden = forbiddenRoleRule(config).copy(params = mapOf("forbidden" to mapOf("domain" to listOf("storage"))))
+        val allowed = forbidden.copy(name = "allowedRoleDependencies", params = mapOf("allow" to listOf("domain -> api")))
+        val accepted = (1..12).map { "domain.Policy" + it.toString().padStart(2, '0') to "storage.Orders" }
+
+        for ((rule, definition) in listOf(evaluator to forbidden, AllowedRoleDependenciesRule() to allowed)) {
+            val original = rule.evaluate(roleFacts(accepted), definition, config)
+            assertEquals(accepted.map { it.first }, original.map { it.classFqn })
+
+            val another = rule.evaluate(roleFacts(accepted + ("domain.Policy13" to "storage.Orders")), definition, config)
+            assertEquals(listOf("domain.Policy13"), afterBaseline(original, another).map { it.classFqn })
+
+            val wider = rule.evaluate(roleFacts(accepted + ("domain.Policy01" to "storage.Customers")), definition, config)
+            val added = afterBaseline(original, wider).single()
+            assertEquals("domain.Policy01" to "storage.Customers", added.classFqn to added.data["dependency"])
+            assertTrue(added.message.endsWith(" domain.Policy01 depends on storage.Customers."))
+
+            val fewer = rule.evaluate(roleFacts(accepted.drop(1)), definition, config)
+            assertEquals(11, fewer.size)
+            assertTrue(afterBaseline(original, fewer).isEmpty())
+        }
+
+        val original = AllowedRoleDependenciesRule().evaluate(roleFacts(accepted), allowed, config)
+        val longerList = allowed.copy(params = mapOf("allow" to listOf("domain -> api", "api -> storage", "storage -> api")))
+        val unchanged = AllowedRoleDependenciesRule().evaluate(roleFacts(accepted), longerList, config)
+        assertEquals(12, unchanged.size)
+        assertTrue(afterBaseline(original, unchanged).isEmpty())
     }
 
     @Test
@@ -159,7 +276,7 @@ class ForbiddenRoleDependenciesRuleTest {
     }
 
     @Test
-    fun roleRulesBoundExamplesAndIgnoreDuplicateOrUnclassifiedEdges() {
+    fun roleRulesReportEachOffendingClassAndIgnoreDuplicateOrUnclassifiedEdges() {
         val config = validatedReferenceConfig()
         val sources = (1..12).map { classFact("demo.Controller$it") }
         val target = classFact(REPOSITORY)
@@ -177,26 +294,23 @@ class ForbiddenRoleDependenciesRuleTest {
                 classToRole = roles,
             )
         val forbidden = forbiddenRoleRule(config)
-        val forbiddenFinding = evaluator.evaluate(index, forbidden, config).single()
         val allowed = forbidden.copy(name = "allowedRoleDependencies", params = mapOf("allow" to listOf("controller -> service")))
-        val allowedFinding = AllowedRoleDependenciesRule().evaluate(index, allowed, config).single()
-        for (finding in listOf(forbiddenFinding, allowedFinding)) {
-            assertEquals("true", finding.data["examplesTruncated"])
-            assertEquals(
-                10,
-                finding.data
-                    .getValue("examples")
-                    .split(',')
-                    .size,
+        val byRule =
+            listOf(
+                evaluator.evaluate(index, forbidden, config),
+                AllowedRoleDependenciesRule().evaluate(index, allowed, config),
             )
-            assertTrue(
-                finding.data
-                    .getValue("examples")
-                    .split(',')
-                    .all { it.endsWith("->$REPOSITORY") },
-            )
-            assertEquals("demo.Controller1", finding.classFqn)
+        for (findings in byRule) {
+            assertEquals(sources.map { it.fqName }.sorted(), findings.map { it.classFqn })
+            for (finding in findings) {
+                assertEquals(REPOSITORY, finding.data["dependency"])
+                assertTrue(finding.message.endsWith(" ${finding.classFqn} depends on $REPOSITORY."))
+                assertEquals("src/main/kotlin/${finding.classFqn?.replace('.', '/')}.kt", finding.filePath)
+                assertEquals("controller" to "repository", finding.data["fromRole"] to finding.data["toRole"])
+            }
         }
+        assertTrue(byRule[0].all { it.data["mode"] == "direct" })
+        assertEquals(setOf("fromRole", "toRole", "dependency"), byRule[1].first().data.keys)
         val permitted = allowed.copy(params = mapOf("allow" to listOf("controller -> repository")))
         assertTrue(AllowedRoleDependenciesRule().evaluate(index, permitted, config).isEmpty())
     }
@@ -225,6 +339,40 @@ class ForbiddenRoleDependenciesRuleTest {
             it.type == "arch" &&
                 it.name == "forbiddenRoleDependencies"
         }
+
+    private fun transitiveRule(config: ShamashAsmConfigV1): RuleDef =
+        forbiddenRoleRule(config).copy(params = mapOf("direction" to "transitive", "forbidden" to mapOf("api" to listOf("storage"))))
+
+    private fun afterBaseline(
+        accepted: List<Finding>,
+        current: List<Finding>,
+    ): List<Finding> {
+        val project = Files.createTempDirectory("shamash-role-baseline")
+        try {
+            val baseline = BaselineCoordinator()
+            val fingerprints = baseline.computeFingerprints(project, accepted)
+            val suppression = assertNotNull(baseline.createSuppressionPreprocessor(fingerprints))
+            return suppression.process(project, current)
+        } finally {
+            project.toFile().deleteRecursively()
+        }
+    }
+
+    /** Classes are named `role.Name`; the first segment is the role. */
+    private fun roleFacts(dependencies: List<Pair<String, String>>): FactIndex {
+        val classes = dependencies.flatMap { listOf(it.first, it.second) }.distinct().map(::classFact)
+        val byName = classes.associateBy { it.fqName }
+        val roleOf = classes.associate { it.fqName to it.fqName.substringBefore('.') }
+
+        return FactIndex(
+            classes = classes,
+            methods = emptyList(),
+            fields = emptyList(),
+            edges = dependencies.map { (from, to) -> dependency(byName.getValue(from).type, byName.getValue(to).type) },
+            roles = roleOf.entries.groupBy({ it.value }, { it.key }).mapValues { it.value.toSet() },
+            classToRole = roleOf,
+        )
+    }
 
     private fun facts(edges: List<Pair<String, String>>): FactIndex {
         val controller = classFact(CONTROLLER)

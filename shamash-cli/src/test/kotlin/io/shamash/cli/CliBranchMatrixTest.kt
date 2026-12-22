@@ -28,6 +28,16 @@ import kotlin.test.assertTrue
 
 class CliBranchMatrixTest {
     @Test
+    fun unexpectedProviderMetadataFailureHasARuntimeExitAndRecovery() =
+        withProject { project ->
+            val root = providerRoot(project, listOf(BrokenMetadataProvider::class.java.name))
+            val result = CliTestProcess.runWithAdditionalClasspath(root, "registry", "list")
+            assertEquals(3, result.exitCode, result.stderr)
+            assertTrue(result.stderr.contains("UnsupportedOperationException"), result.stderr)
+            assertTrue(result.stderr.contains("include the command and this message"), result.stderr)
+        }
+
+    @Test
     fun registryLoadFailuresAreNotSilentlyIgnored() =
         withProject { project ->
             val cases =
@@ -157,6 +167,13 @@ class CliBranchMatrixTest {
             project.toFile().deleteRecursively()
         }
     }
+}
+
+class BrokenMetadataProvider : AsmRuleRegistryProvider {
+    override val id = "broken-metadata"
+    override val displayName: String get() = throw UnsupportedOperationException()
+
+    override fun create(): RuleRegistry = DefaultRuleRegistry.create()
 }
 
 class BlankIdMatrixProvider : AsmRuleRegistryProvider {

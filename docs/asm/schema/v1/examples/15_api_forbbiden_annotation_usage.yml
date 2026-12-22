@@ -2,13 +2,18 @@ version: 1
 
 project:
   bytecode:
-    roots:
-      - build/classes
+    roots: ["."]
     outputsGlobs:
-      include: ["**/*.class"]
-      exclude: []
+      include:
+        - "**/build/classes/**"
+        - "**/build/tmp/kotlin-classes/**"
+        - "**/target/classes/**"
+        - "**/out/production/**"
+      exclude:
+        - "**/build/classes/*/test/**"
+        - "**/target/generated-sources/**"
     jarGlobs:
-      include: ["**/*.jar"]
+      include: []
       exclude: []
   scan:
     scope: PROJECT_ONLY
@@ -55,9 +60,11 @@ rules:
     severity: ERROR
     params:
       forbid:
-        # Regexes: engine-defined what string they match (internal name, binary name, descriptor, etc).
-        - "javax\\.annotation\\.Generated"
-        - "lombok\\..*"
+        # Each regex is searched in three forms of the annotation name:
+        # com.acme.Foo, com/acme/Foo and Lcom/acme/Foo;
+        # Annotations with source retention, such as Lombok's, are not in class files.
+        - "jakarta\\.persistence\\..*"
+        - "org\\.springframework\\..*"
         - "com\\.acme\\.internal\\..*"
 
 exceptions: []

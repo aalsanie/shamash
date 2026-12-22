@@ -167,11 +167,7 @@ class BytecodeScanner {
             if (path.toAbsolutePath().normalize().startsWith(baseAbs)) BytecodeOrigin.Bucket.PROJECT else BytecodeOrigin.Bucket.EXTERNAL
 
         fun includeByScope(bucket: BytecodeOrigin.Bucket): Boolean =
-            when (scan.scope) {
-                ScanScope.PROJECT_ONLY -> bucket == BytecodeOrigin.Bucket.PROJECT
-                ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS -> true
-                ScanScope.ALL_SOURCES -> true
-            }
+            scan.scope != ScanScope.PROJECT_ONLY || bucket == BytecodeOrigin.Bucket.PROJECT
 
         val includedDirs =
             outDirs
@@ -354,7 +350,7 @@ class BytecodeScanner {
 
         for (origin in projectFirst) {
             if (truncated) break
-            if (scan.scope == ScanScope.PROJECT_WITH_EXTERNAL_BUCKETS && origin.bucket == BytecodeOrigin.Bucket.EXTERNAL) {
+            if (scan.scope != ScanScope.ALL_SOURCES && origin.bucket == BytecodeOrigin.Bucket.EXTERNAL) {
                 continue
             }
 

@@ -38,11 +38,18 @@ internal object CliTestProcess {
         vararg args: String,
     ): Result = runProcess(null, "io.shamash.cli.MainKt", directory, *args)
 
+    @Synchronized
+    fun runWithEnvironment(
+        environment: Map<String, String>,
+        vararg args: String,
+    ): Result = runProcess(null, "io.shamash.cli.MainKt", null, *args, environment = environment)
+
     private fun runProcess(
         additionalClasspath: Path?,
         entryPoint: String,
         directory: Path?,
         vararg args: String,
+        environment: Map<String, String> = emptyMap(),
     ): Result {
         val executable = if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java"
         val java = Path.of(System.getProperty("java.home"), "bin", executable)
@@ -66,7 +73,11 @@ internal object CliTestProcess {
             val stderr = temp.resolve("stderr.txt")
             val process =
                 ProcessBuilder(command)
-                    .directory(directory?.toFile())
+                    .apply {
+                        // Child tests must not append hundreds of artificial scans to the CI job summary.
+                        environment().keys.removeAll(setOf("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT"))
+                        environment().putAll(environment)
+                    }.directory(directory?.toFile())
                     .redirectOutput(stdout.toFile())
                     .redirectError(stderr.toFile())
                     .start()

@@ -2,14 +2,17 @@ version: 1
 
 project:
   bytecode:
-    roots:
-      - build/classes
+    roots: ["."]
     outputsGlobs:
-      include: ["**/*.class"]
+      include: []
       exclude: []
     jarGlobs:
-      include: ["**/*.jar"]
-      exclude: []
+      include:
+        - "**/build/libs/*.jar"
+        - "**/target/*.jar"
+      exclude:
+        - "**/*-sources.jar"
+        - "**/*-javadoc.jar"
   scan:
     scope: PROJECT_ONLY
     followSymlinks: false
@@ -55,7 +58,8 @@ rules:
     severity: ERROR
     params:
       forbid:
-        # "from" and "to" are regex strings. Engine decides what jar identifier string is used.
+        # "from" and "to" are regexes, searched in the path and in the file name of the JAR
+        # a class was read from. Both JARs must be part of the scan (see jarGlobs above).
         - from: ".*my-app.*\\.jar$"
           to: ".*guava-.*\\.jar$"
         - from: ".*service-a.*\\.jar$"

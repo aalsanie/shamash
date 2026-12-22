@@ -8,6 +8,7 @@
 package io.shamash.asm.core
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import io.shamash.artifacts.baseline.OutdatedBaselineException
 import io.shamash.artifacts.contract.Finding
 import io.shamash.artifacts.contract.FindingSeverity
 import io.shamash.artifacts.report.layout.ExportOutputLayout
@@ -450,6 +451,7 @@ class ShamashAsmEngineTest {
 
             assertTrue(generated.isSuccess, generated.errors.toString())
             assertEquals(1, generated.findings.size)
+            assertEquals(0, generated.summary.findingStats.acceptedByBaseline)
             assertTrue(assertNotNull(generated.export).baselineWritten)
             val written = Files.readAllBytes(baseline)
             assertEquals("unrelated file", Files.readString(existingTemp))
@@ -466,8 +468,44 @@ class ShamashAsmEngineTest {
 
             assertTrue(verified.isSuccess, verified.errors.toString())
             assertTrue(verified.findings.isEmpty())
+            assertEquals(1, verified.summary.findingStats.acceptedByBaseline)
             assertFalse(assertNotNull(verified.export).baselineWritten)
             assertContentEquals(written, Files.readAllBytes(baseline))
+        }
+    }
+
+    @Test
+    fun `verification counts each accepted finding once and keeps the new ones`() {
+        withBaselineProject { project ->
+            val config = baselineConfig(exportEnabled = false)
+            val generated =
+                ShamashAsmEngine(SingleRuleRegistry(AlwaysFindingRule())).analyze(project, "demo", config, FactIndex.empty())
+            assertTrue(generated.isSuccess, generated.errors.toString())
+
+            val accepted = generated.findings.single()
+            val repeating =
+                object : Rule {
+                    override val id: String = "test.alwaysFinding"
+
+                    override fun evaluate(
+                        facts: FactIndex,
+                        rule: RuleDef,
+                        config: ShamashAsmConfigV1,
+                    ): List<Finding> = listOf(accepted, accepted, accepted.copy(filePath = "", classFqn = "com.example.Added"))
+                }
+            val verify = config.copy(baseline = config.baseline.copy(mode = BaselineMode.VERIFY))
+
+            val verified = ShamashAsmEngine(SingleRuleRegistry(repeating)).analyze(project, "demo", verify, FactIndex.empty())
+
+            assertTrue(verified.isSuccess, verified.errors.toString())
+            assertEquals(listOf("com.example.Added"), verified.findings.map { it.classFqn })
+            assertEquals(1, verified.summary.findingStats.acceptedByBaseline)
+
+            val unbaselined =
+                ShamashAsmEngine(SingleRuleRegistry(repeating))
+                    .analyze(project, "demo", config.copy(baseline = config.baseline.copy(mode = BaselineMode.NONE)), FactIndex.empty())
+            assertEquals(2, unbaselined.findings.size)
+            assertEquals(0, unbaselined.summary.findingStats.acceptedByBaseline)
         }
     }
 
@@ -476,11 +514,12 @@ class ShamashAsmEngineTest {
         val fingerprint = "a".repeat(64)
         val malformed =
             listOf(
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\" \"$fingerprint\"]}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\",]}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\"],\"version\":1}",
-                "{\"version\":1,\"fingerprints\":[\"$fingerprint\"]} extra",
-                "{\"version\":1,\"fingerprints\":[\"invalid\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\" \"$fingerprint\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\",]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\"],\"version\":2}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint\"]} extra",
+                "{\"version\":2,\"fingerprints\":[\"invalid\"]}",
+                "{\"version\":2,\"fingerprints\":[\"$fingerprint:61\",\"$fingerprint:62\"]}",
             )
         for (raw in malformed) {
             withBaselineProject { project ->
@@ -495,10 +534,92 @@ class ShamashAsmEngineTest {
                         .analyze(project, "demo", verify, FactIndex.empty())
 
                 assertFalse(result.isSuccess, "Invalid baseline unexpectedly passed: $raw")
-                assertTrue(result.errors.any { it.code == EngineError.Code.BASELINE_FAILED }, result.errors.toString())
+                val failure = result.errors.single { it.code == EngineError.Code.BASELINE_FAILED }
+                assertTrue(failure.message.startsWith("Baseline handling failed: Invalid baseline JSON: "), failure.message)
                 assertEquals(1, result.findings.size, "Malformed baseline suppressed findings: $raw")
+                assertEquals(0, result.summary.findingStats.acceptedByBaseline)
                 assertEquals(raw, Files.readString(baseline))
             }
+        }
+    }
+
+    @Test
+    fun `baseline of an earlier format fails verification with the reason and hides nothing`() {
+        withBaselineProject { project ->
+            val config = baselineConfig(exportEnabled = false)
+            val engine = ShamashAsmEngine(SingleRuleRegistry(AlwaysFindingRule()))
+            assertTrue(engine.analyze(project, "demo", config, FactIndex.empty()).isSuccess)
+            val baseline = project.resolve(".shamash/baseline.json")
+            val earlier = Files.readString(baseline).replace("\"version\": 2", "\"version\": 1")
+            assertTrue(earlier.contains("\"version\": 1"), earlier)
+            Files.writeString(baseline, earlier)
+
+            val result =
+                engine.analyze(project, "demo", config.copy(baseline = config.baseline.copy(mode = BaselineMode.VERIFY)), FactIndex.empty())
+
+            assertFalse(result.isSuccess)
+            val failure = result.errors.single()
+            assertEquals(EngineError.Code.BASELINE_FAILED, failure.code)
+            assertEquals(
+                "Baseline handling failed: Baseline $baseline was written by an earlier Shamash version, " +
+                    "so its entries no longer match. Review the current findings, then replace the baseline.",
+                failure.message,
+            )
+            assertEquals(OutdatedBaselineException::class.qualifiedName, failure.cause?.type)
+            assertEquals(1, result.findings.size)
+            assertEquals(0, result.summary.findingStats.acceptedByBaseline)
+            assertEquals(earlier, Files.readString(baseline))
+        }
+    }
+
+    @Test
+    fun `accepted limit finding stays accepted until its value rises`() {
+        class MethodCount(
+            private val count: Int,
+            private val max: Int = 20,
+        ) : Rule {
+            override val id: String = "metrics.maxMethodsPerClass"
+
+            override fun evaluate(
+                facts: FactIndex,
+                rule: RuleDef,
+                config: ShamashAsmConfigV1,
+            ): List<Finding> =
+                listOf(
+                    Finding(
+                        ruleId = id,
+                        message = "Method count ($count) exceeds max ($max) for class 'com.example.Foo'.",
+                        filePath = "build/classes/java/main/com/example/Foo.class",
+                        severity = FindingSeverity.ERROR,
+                        classFqn = "com.example.Foo",
+                        data = mapOf("count" to count.toString(), "max" to max.toString()),
+                    ),
+                )
+        }
+        withBaselineProject { project ->
+            val limit = baselineConfig(exportEnabled = false).rules.single().copy(type = "metrics", name = "maxMethodsPerClass")
+            val config = baselineConfig(exportEnabled = false).copy(rules = listOf(limit))
+            val verify = config.copy(baseline = config.baseline.copy(mode = BaselineMode.VERIFY))
+
+            fun scan(rule: Rule) = ShamashAsmEngine(SingleRuleRegistry(rule)).analyze(project, "demo", verify, FactIndex.empty())
+
+            val generated = ShamashAsmEngine(SingleRuleRegistry(MethodCount(61))).analyze(project, "demo", config, FactIndex.empty())
+            assertTrue(generated.isSuccess, generated.errors.toString())
+            val baseline = project.resolve(".shamash/baseline.json")
+            val written = Files.readString(baseline)
+            assertTrue(Regex("\"[0-9a-f]{64}:61\"").containsMatchIn(written), written)
+
+            for (accepted in listOf(MethodCount(61), MethodCount(60), MethodCount(21, max = 10), MethodCount(61, max = 30))) {
+                val result = scan(accepted)
+                assertTrue(result.isSuccess, result.errors.toString())
+                assertTrue(result.findings.isEmpty(), result.findings.toString())
+                assertEquals(1, result.summary.findingStats.acceptedByBaseline)
+            }
+            val grown = scan(MethodCount(62))
+            assertTrue(grown.isSuccess, grown.errors.toString())
+            assertEquals(listOf("62"), grown.findings.map { it.data["count"] })
+            assertEquals(0, grown.summary.findingStats.acceptedByBaseline)
+            assertEquals(written, Files.readString(baseline))
         }
     }
 

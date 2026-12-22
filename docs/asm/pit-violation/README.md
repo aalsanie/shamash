@@ -1,9 +1,10 @@
-# pit-violation
+# Try the built-in rules on a sample project
 
-A deliberately-bad project designed to violate Shamash ASM rules.
+This Java project contains package cycles, misplaced classes and other rule violations. From this directory, build the JAR and check it with the supplied policy.
 
-## Build
-- `./gradlew clean build` (or `gradle clean build`)
+```sh
+sh gradlew jar
+shamash scan --config src/main/resources/shamash/configs/asm.yml
+```
 
-## Run Shamash ASM
-- Use the `asm.yml` in this repo.
+In PowerShell, build with `.\gradlew.bat jar`. The check reports violations and returns exit code `4`. Run `shamash analysis --dir .shamash/reports/asm` to inspect the exported graphs, hotspots and scores. Select a finding, look up its rule in the [rules reference](../../rules.md), change the corresponding class under `src/main/java`, rebuild the JAR and rerun the same command. [Policy](./src/main/resources/shamash/configs/asm.yml) · [Java sources](./src/main/java/).

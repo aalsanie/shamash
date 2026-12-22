@@ -23,6 +23,47 @@ def load(name):
 
 publications = load("verify-publications")
 plugin_tests = load("verify-plugin-tests")
+smoke = load("cli-smoke-test")
+
+
+class PackagedCliSelectionTest(unittest.TestCase):
+    def test_ambiguous_glob_names_candidates_before_opening_either_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("shamash-previous.zip", "shamash-candidate.zip"):
+                (root / name).touch()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "cli-smoke-test.py"), str(root / "*.zip")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Pass the exact candidate ZIP", result.stderr)
+            self.assertIn("shamash-previous.zip", result.stderr)
+            self.assertIn("shamash-candidate.zip", result.stderr)
+
+    def test_windows_package_is_started_from_its_root_without_an_installed_jdk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            package = Path(temp)
+            (package / "shamash.exe").touch()
+            (package / "shamash-1.0.0").mkdir()
+            self.assertEqual((package, package / "shamash.exe"), smoke.locate(package))
+        environment = smoke.without_java({"Path": "C:/jdk/bin", "JAVA_HOME": "C:/jdk", "SystemRoot": r"D:\Win", "TEMP": "t"})
+        self.assertEqual({"PATH": str(Path(r"D:\Win") / "System32"), "SystemRoot": r"D:\Win", "TEMP": "t"}, environment)
+        self.assertEqual(str(Path(r"C:\Windows") / "System32"), smoke.without_java({})["PATH"])
+
+    def test_universal_distribution_needs_exactly_one_versioned_root(self):
+        with tempfile.TemporaryDirectory() as temp:
+            package = Path(temp)
+            with self.assertRaisesRegex(SystemExit, "found 0"):
+                smoke.locate(package)
+            root = package / "shamash-1.0.0"
+            root.mkdir()
+            (package / "notes").mkdir()
+            launcher = root / "bin" / ("shamash.bat" if smoke.os.name == "nt" else "shamash")
+            self.assertEqual((root, launcher), smoke.locate(package))
+            (package / "shamash-0.92.0").mkdir()
+            with self.assertRaisesRegex(SystemExit, "found 2"):
+                smoke.locate(package)
 
 
 class SignatureVerificationTest(unittest.TestCase):
@@ -170,6 +211,20 @@ class PluginDiscoveryVerificationTest(unittest.TestCase):
             self.report(status=status)
             with self.subTest(status=status), self.assertRaises(ValueError):
                 plugin_tests.verify(self.source, self.results)
+
+
+class MavenDescriptorTest(unittest.TestCase):
+    def test_shipped_maven_goals_are_complete_and_unique(self):
+        path = Path(__file__).resolve().parents[2] / "shamash-maven-plugin/src/main/resources/META-INF/maven/plugin.xml"
+        descriptor = path.read_text(encoding="utf-8").replace("@VERSION@", "1.0.0")
+        publications.verify_maven_descriptor(descriptor, "1.0.0")
+        for goal in ("init", "check", "baseline"):
+            tag = f"<goal>{goal}</goal>"
+            for changed in ("", tag + tag, "<goal>unexpected</goal>"):
+                with self.subTest(goal=goal, changed=changed), self.assertRaisesRegex(ValueError, "Expected Maven goals"):
+                    publications.verify_maven_descriptor(descriptor.replace(tag, changed), "1.0.0")
+        with self.assertRaisesRegex(ValueError, "descriptor version"):
+            publications.verify_maven_descriptor(descriptor, "2.0.0")
 
 
 class PublicationLicensingTest(unittest.TestCase):

@@ -15,7 +15,10 @@ import io.shamash.asm.core.engine.rules.Rule
 import io.shamash.asm.core.engine.rules.RuleUtil
 import io.shamash.asm.core.facts.query.FactIndex
 
-/** Detects violations with a full SCC sweep; bounded cycle samples only explain the findings. */
+/**
+ * Reports every dependency that lies on a cycle, so that a new one is a new finding wherever it appears.
+ * The dependency identifies the finding; the cycle in the message only explains it.
+ */
 class NoCyclesRule : Rule {
     override val id: String = "graph.noCycles"
 
@@ -28,104 +31,55 @@ class NoCyclesRule : Rule {
             throw ParamError("rules.${rule.type}.${rule.name}.params", "does not accept parameters")
         }
         val scope = RuleUtil.compileScope(rule.scope)
+        val granularity = config.analysis.graphs.granularity
+        val includeExternal = config.analysis.graphs.includeExternalBuckets
 
         val g =
             RuleUtil.buildDependencyGraph(
                 facts = facts,
-                granularity = config.analysis.graphs.granularity,
-                includeExternalBuckets = config.analysis.graphs.includeExternalBuckets,
+                granularity = granularity,
+                includeExternalBuckets = includeExternal,
                 scope = scope,
                 rule = rule,
+                moduleRoot = config.analysis.graphs.moduleRoot,
             )
 
-        val cyclic = RuleUtil.cyclicComponents(g)
-        if (cyclic.isEmpty()) return emptyList()
+        val dependencies = RuleUtil.cyclicDependencies(g, MAX_PRINTED_NODES)
+        if (dependencies.isEmpty()) return emptyList()
 
-        val limit = 10
+        val owners = RuleUtil.edgeOwners(facts, granularity, scope, rule, config.analysis.graphs.moduleRoot)
+        val level = granularity.name.lowercase()
 
-        val anchorClass =
-            facts.classes
-                .asSequence()
-                .sortedBy { it.fqName }
-                .firstOrNull { c ->
-                    RuleUtil.ownerAllowed(c, rule, scope, facts.classToRole)
-                }
-
-        val anchorPath = anchorClass?.let { RuleUtil.filePathOf(it.location) } ?: ""
-
-        val repCycles =
-            RuleUtil.representativeCyclesBounded(
-                nodes = g.nodes.sorted(),
-                outgoing = { n -> g.successors(n).sorted() },
-                maxCycles = limit,
-                maxCycleNodes = 120,
+        return dependencies.map { dependency ->
+            val owner = owners.getValue(dependency.from to dependency.to)
+            Finding(
+                ruleId = RuleUtil.canonicalRuleId(rule),
+                message = "Cycle detected at granularity '$level': ${describe(dependency)}",
+                filePath = RuleUtil.filePathOf(owner.location),
+                severity = rule.severity,
+                classFqn = owner.fqName,
+                memberName = null,
+                data =
+                    mapOf(
+                        "granularity" to level,
+                        "includeExternal" to includeExternal.toString(),
+                        "from" to dependency.from,
+                        "to" to dependency.to,
+                    ),
             )
-
-        val cycleCount = cyclic.size
-        val cyclesToReport = repCycles.take(limit)
-
-        val out = ArrayList<Finding>(minOf(cyclesToReport.size, limit))
-        for ((idx, cycle) in cyclesToReport.withIndex()) {
-            val cycleStr = cycle.joinToString(" -> ")
-            out +=
-                Finding(
-                    ruleId = RuleUtil.canonicalRuleId(rule),
-                    message = "Cycle detected at granularity '${config.analysis.graphs.granularity.name.lowercase()}': $cycleStr",
-                    filePath = anchorPath,
-                    severity = rule.severity,
-                    classFqn = anchorClass?.fqName,
-                    memberName = null,
-                    data =
-                        buildMap {
-                            put(
-                                "granularity",
-                                config.analysis.graphs.granularity.name
-                                    .lowercase(),
-                            )
-                            put(
-                                "includeExternal",
-                                config.analysis.graphs.includeExternalBuckets
-                                    .toString(),
-                            )
-                            put("cycleIndex", (idx + 1).toString())
-                            put("cycleCount", cycleCount.toString()) // SCC count, from full sweep
-                            put("cycle", cycleStr)
-                            if (cycleCount > limit || cyclesToReport.size < cycleCount) put("cyclesTruncated", "true")
-                        },
-                )
         }
+    }
 
-        // A sampling limit must not suppress a finding from the full SCC sweep.
-        if (out.isEmpty()) {
-            out +=
-                Finding(
-                    ruleId = RuleUtil.canonicalRuleId(rule),
-                    message =
-                        "Cycle detected at granularity " +
-                            "'${config.analysis.graphs.granularity.name.lowercase()}', " +
-                            "but cycle details were truncated.",
-                    filePath = anchorPath,
-                    severity = rule.severity,
-                    classFqn = anchorClass?.fqName,
-                    memberName = null,
-                    data =
-                        buildMap {
-                            put(
-                                "granularity",
-                                config.analysis.graphs.granularity.name
-                                    .lowercase(),
-                            )
-                            put(
-                                "includeExternal",
-                                config.analysis.graphs.includeExternalBuckets
-                                    .toString(),
-                            )
-                            put("cycleCount", cycleCount.toString())
-                            put("cyclesTruncated", "true")
-                        },
-                )
+    private fun describe(dependency: RuleUtil.CyclicDependency): String {
+        val shown = dependency.path.joinToString(" -> ")
+        return when (dependency.length) {
+            dependency.path.size -> "$shown -> ${dependency.from}"
+            null -> "$shown -> ... -> ${dependency.from}"
+            else -> "$shown -> ... -> ${dependency.from} (${dependency.length} nodes)"
         }
+    }
 
-        return out
+    private companion object {
+        const val MAX_PRINTED_NODES = 12
     }
 }

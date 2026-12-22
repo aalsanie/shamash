@@ -15,6 +15,8 @@ MODULE_PACKAGES = {
     "shamash-psi-core": "io/shamash/psi",
     "shamash-cli": "io/shamash/cli",
     "shamash-intellij-plugin": "io/shamash/intellij",
+    "shamash-gradle-plugin": "io/shamash/gradle",
+    "shamash-maven-plugin": "io/shamash/maven",
 }
 METRICS = ("LINE", "BRANCH")
 

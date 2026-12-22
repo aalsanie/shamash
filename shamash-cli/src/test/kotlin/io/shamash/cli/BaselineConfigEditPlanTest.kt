@@ -56,14 +56,30 @@ class BaselineConfigEditPlanTest {
         val dir = Files.createTempDirectory("shamash-config-plan-invalid")
         try {
             val path = dir.resolve("asm.yml")
-            Files.writeString(path, "version: 1\nbaseline: { mode: GENERATE }\n")
+            Files.writeString(path, "version: 1\n\"baseline\": { mode: GENERATE, path: baseline.json }\n")
             val previous = Files.readAllBytes(path)
-            assertFailsWith<IllegalArgumentException> {
-                BaselineConfigEditPlan.prepare(path, BaselineMode.GENERATE)
-            }
+            val error =
+                assertFailsWith<IllegalArgumentException> {
+                    BaselineConfigEditPlan.prepare(path, BaselineMode.GENERATE)
+                }
+            assertEquals(true, error.message.orEmpty().contains("top-level baseline block not found"))
             assertEquals(previous.toList(), Files.readAllBytes(path).toList())
         } finally {
             dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun concurrentPolicyEditIsPreserved() {
+        val path = Files.createTempFile("asm-edit", ".yml")
+        try {
+            Files.writeString(path, "baseline: { mode: NONE, path: baseline.json }")
+            val plan = BaselineConfigEditPlan.prepare(path, BaselineMode.NONE)
+            Files.writeString(path, "edited by the user")
+            assertFailsWith<IllegalStateException> { plan.apply() }
+            assertEquals("edited by the user", Files.readString(path))
+        } finally {
+            Files.delete(path)
         }
     }
 
@@ -106,6 +122,71 @@ class BaselineConfigEditPlanTest {
                 }
             assertEquals(true, error.message.orEmpty().contains("baseline.mode not found"))
             assertEquals(original, Files.readString(path))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oneLineBaselineModeIsSwitchedInPlace() {
+        val dir = Files.createTempDirectory("shamash-baseline-inline")
+        try {
+            val path = dir.resolve("asm.yml")
+            val cases =
+                mapOf(
+                    "baseline: { mode: NONE, path: \"baseline.json\" }\n" to
+                        "baseline: { mode: VERIFY, path: \"baseline.json\" }\n",
+                    "version: 1\nbaseline: {path: baseline.json, mode: GENERATE} # accepted debt\nexport: { enabled: false }\n" to
+                        "version: 1\nbaseline: {path: baseline.json, mode: VERIFY} # accepted debt\nexport: { enabled: false }\n",
+                    "baseline: { \"mode\": \"NONE\", \"path\": \"baseline.json\" }\r\nversion: 1\r\n" to
+                        "baseline: { \"mode\": VERIFY, \"path\": \"baseline.json\" }\r\nversion: 1\r\n",
+                    "baseline : { 'mode': 'GENERATE', path: baseline.json }" to
+                        "baseline : { 'mode': VERIFY, path: baseline.json }",
+                )
+            for ((original, expected) in cases) {
+                Files.writeString(path, original)
+                BaselineConfigEditPlan.prepare(path, BaselineMode.GENERATE).apply()
+                assertEquals(expected, Files.readString(path))
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oneLineBaselineWithoutExactlyOneModeIsNotModified() {
+        val dir = Files.createTempDirectory("shamash-baseline-inline-refused")
+        try {
+            val path = dir.resolve("asm.yml")
+            val refused =
+                listOf(
+                    "baseline: {\n  mode: GENERATE,\n  path: baseline.json\n}\n",
+                    "baseline: { mode: NONE, path: \"debt, mode: old\" }\n",
+                    "baseline: *shared\n",
+                )
+            for (original in refused) {
+                Files.writeString(path, original)
+                val error =
+                    assertFailsWith<IllegalArgumentException> {
+                        BaselineConfigEditPlan.prepare(path, BaselineMode.NONE)
+                    }
+                assertEquals(true, error.message.orEmpty().contains("baseline.mode not found on the baseline line"))
+                assertEquals(original, Files.readString(path))
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commentAfterBaselineKeyKeepsBlockStyleUpdate() {
+        val dir = Files.createTempDirectory("shamash-baseline-key-comment")
+        try {
+            val path = dir.resolve("asm.yml")
+            val original = "baseline: # accepted debt\n  mode: NONE\n  path: baseline.json\n"
+            Files.writeString(path, original)
+            BaselineConfigEditPlan.prepare(path, BaselineMode.NONE).apply()
+            assertEquals(original.replace("mode: NONE", "mode: VERIFY"), Files.readString(path))
         } finally {
             dir.toFile().deleteRecursively()
         }

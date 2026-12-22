@@ -1,8 +1,8 @@
 {
   "baseline": "2ec2202ba35d6762d9fb962fdefa178d168a2111",
   "reference_sha256": {
-    "shamash-artifacts/shamash-artifacts.api": "65449b5b200441b5d37705b951cb6c1a73b86e0927d9def2c608555a54e6d699",
+    "shamash-artifacts/shamash-artifacts.api": "2bcbe7c6404c526337c523a7ab3fa4aa90e6fe323930d6619571c52ffabeafce",
     "shamash-export/shamash-export.api": "d432a14cf7f4d6005b6d495d717e93d40b192eeebd0b842d0312772ae9776827",
-    "shamash-asm-core/shamash-asm-core.api": "ac2a567be1bbd7a51ecd7a698379a9a21346c1fe04252d6b509c321443dfa317"
+    "shamash-asm-core/shamash-asm-core.api": "e62abcb7eb136695bb59e3378ea780eb0db6b15a2cb055ff532b163e4bb5c96b"
   }
 }

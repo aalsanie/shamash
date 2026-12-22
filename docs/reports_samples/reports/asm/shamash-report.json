@@ -1,9 +1,9 @@
 {
   "tool": {
-    "name": "Shamash ASM",
-    "version": "dev",
+    "name": "Shamash",
+    "version": "1.0.0",
     "schemaVersion": "v1",
-    "generatedAtEpochMillis": 1768568623284
+    "generatedAtEpochMillis": 1797546007597
   },
   "project": {
     "name": "pit-violation",
@@ -11,116 +11,220 @@
   },
   "findings": [
     {
+      "ruleId": "graph.maxCycles",
+      "message": "Cyclic group count (1) exceeds max (0) at granularity 'package'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/a/A.class",
+      "fingerprint": "dd6e3d002f344e6b6ebb6b389015f4f3f0bf945b38262a1a9b175f3e7d104cc3",
+      "classFqn": "com.acme.a.A"
+    },
+    {
+      "ruleId": "graph.maxDependencyDensity",
+      "message": "Dependency density (100.0%) exceeds max (0.0%) at granularity 'package'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/a/A.class",
+      "fingerprint": "3873b60a45354c151ad3f301a774dbd71ae6fe2cc74558eba2df00dff8a3281c",
+      "classFqn": "com.acme.a.A"
+    },
+    {
+      "ruleId": "graph.maxEdgeCount",
+      "message": "Edge count (2) exceeds max (1) at granularity 'package'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/a/A.class",
+      "fingerprint": "5e8c21bf657004f24459a456635153d7bfe5fd7c1231d5fce709608270cac5c0",
+      "classFqn": "com.acme.a.A"
+    },
+    {
       "ruleId": "graph.noCycles",
       "message": "Cycle detected at granularity 'package': com.acme.a -> com.acme.b -> com.acme.a",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/a/A.class",
-      "fingerprint": "4b0ca5ab7cdfd4276b0b4ac10a9b9235bd7d300b6710d8a551b3d63525328077",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/a/A.class",
+      "fingerprint": "7d72ca1bdcdf41909ad4f00506ec1cb2ca136a4d9daeabc8f539a264b65032d6",
       "classFqn": "com.acme.a.A"
     },
     {
       "ruleId": "api.forbiddenInternalNamePatterns",
       "message": "Forbidden internal name pattern matched public API type: 'com/acme/api/GeneratedProxy' (matched: .*GeneratedProxy.*)",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class",
-      "fingerprint": "25bd9a13efee140d03ba52d71925112fc035dce282c56dcacd77d02ce448ad27",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class",
+      "fingerprint": "e1133c6c4c2521530235207829f80b51e60c814ef96377ed95403fb14453c11b",
       "classFqn": "com.acme.api.GeneratedProxy"
     },
     {
       "ruleId": "api.maxPublicTypes",
-      "message": "Public API types count (8) exceeds max (1).",
+      "message": "Public API types count (4) exceeds max (1).",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/GeneratedProxy.class",
-      "fingerprint": "622d5e2878a037445a8ffa361e2574de957e7a591781e74f1ffea83347fa2233",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class",
+      "fingerprint": "dba4e15b4b673a1b44fcb22adb35465fc1b760b831ea1053b7a2a11a760f5618",
       "classFqn": "com.acme.api.GeneratedProxy"
     },
     {
       "ruleId": "arch.allowedPackages.api",
       "message": "Package 'com.acme.api' is not allowed for class 'com.acme.api.PublicApi1'.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/api/PublicApi1.class",
-      "fingerprint": "74600448c5480b25a7b3130bc6d06e99a3e7721596e1c48b8254cb7152ef8b7b",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class",
+      "fingerprint": "f271d53dbc4e1739c194de0e85923249b242ab6dbcb72f94e1cd28b30a5d4c7e",
       "classFqn": "com.acme.api.PublicApi1"
+    },
+    {
+      "ruleId": "graph.noCycles",
+      "message": "Cycle detected at granularity 'package': com.acme.b -> com.acme.a -> com.acme.b",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/b/B.class",
+      "fingerprint": "072280c24275caf5900994d5f726732337b1d77021a5fb776f05139070d0c575",
+      "classFqn": "com.acme.b.B"
     },
     {
       "ruleId": "api.forbiddenAnnotationUsage",
       "message": "Forbidden annotation 'com.acme.annotations.InternalApi' used on class 'com.acme.core.CoreService' (matched: ^com\\.acme\\.annotations\\.InternalApi$)",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class",
-      "fingerprint": "dee5f63b73b651c85ce169603cb7237e501eaa6205af0707a86828273c01046d",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "9e19276c86d0601cd2ff20433ae4f5d0979ab9e89c914ad9e8da82157fa2d678",
       "classFqn": "com.acme.core.CoreService"
     },
     {
-      "ruleId": "metrics.maxFanIn",
-      "message": "Fan-in violations detected: 1 node(s) exceed max (0) at granularity 'package'.",
+      "ruleId": "arch.allowedRoleDependencies.core",
+      "message": "Disallowed role dependency observed: 'core' -> 'annotations' (not in allow list). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class",
-      "fingerprint": "1aa757e1768eab6fe7da4d81b62ae15ef2b57bc914aa04ccc158a2d01914b543",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "e88b08290c5c2bf5962a70dc8c2068f869f6576c30f9041c0fc828aab57c7652",
+      "classFqn": "com.acme.core.CoreService"
+    },
+    {
+      "ruleId": "arch.allowedRoleDependencies.core",
+      "message": "Disallowed role dependency observed: 'core' -> 'infra' (not in allow list). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "9f9fbbe29213317b5d716b534005d3db65c84b7fefaff2d208a7ab2b5a85e2bd",
       "classFqn": "com.acme.core.CoreService"
     },
     {
       "ruleId": "metrics.maxFanOut",
-      "message": "Fan-out violations detected: 1 node(s) exceed max (0) at granularity 'package'.",
+      "message": "Fan-out (1) exceeds max (0) for package 'com.acme.core'.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class",
-      "fingerprint": "fb901d91b08194e1c070b2d293ec9c5972c26e0662ea6e9bd6b56bdd31565073",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "5066707f188084d950ebe8e884bb42db7cddc21a99f4a4a466e02e27811af25e",
+      "classFqn": "com.acme.core.CoreService"
+    },
+    {
+      "ruleId": "metrics.maxFieldsPerClass",
+      "message": "Field count (4) exceeds max (0) for class 'com.acme.core.CoreService'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "1aa3f8a6b3b115f9bbde552a97b7ec9a45e112b23eac6558484b581dcac37430",
+      "classFqn": "com.acme.core.CoreService"
+    },
+    {
+      "ruleId": "metrics.maxMethodsPerClass",
+      "message": "Method count (7) exceeds max (0) for class 'com.acme.core.CoreService'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "32f42dd13b4e25812e4852b1044a217e6aef7ed867bacd5a312160a115b7b015",
       "classFqn": "com.acme.core.CoreService"
     },
     {
       "ruleId": "metrics.maxPackageSpread",
-      "message": "Package spread violations detected: 2 package(s) exceed max (0).",
+      "message": "Package spread (2) exceeds max (0) for package 'com.acme.core'.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class",
-      "fingerprint": "2670edc6efc8f245318828f01d6c424dee0604be2a7d807d6b1789c9a1eb39bf",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "ef62d5471866ecd5a92dc78cc5dd99335b5207b7d9593ae4be1281b685a9fe36",
+      "classFqn": "com.acme.core.CoreService"
+    },
+    {
+      "ruleId": "origin.allowOnlyRoot",
+      "message": "Class 'com.acme.core.CoreService' has bytecode origin outside allowed roots: build/libs/pit-violation.jar",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "64784190dd0d2869e0af1417b330ed1c1dd9c0cb178e5157cf8f2826cb7bb208",
       "classFqn": "com.acme.core.CoreService"
     },
     {
       "ruleId": "origin.forbiddenJarDependencies",
-      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$').",
+      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.infra.InfraRepo.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/core/CoreService.class",
-      "fingerprint": "9a6ab76f5f270262c5819671f4932ffa1951893f881f510222632cf074121803",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "3f0f5c99a71bb5df51687528cb593bc2159706211550d82da52aef0ac9eb9a0a",
+      "classFqn": "com.acme.core.CoreService"
+    },
+    {
+      "ruleId": "origin.forbiddenJarDependencies",
+      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.core.CoreService depends on com.acme.annotations.InternalApi.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
+      "fingerprint": "94962a10f447ccec93bc723f55e2d4cff4d6220e7ed641de4813fe815d14e5c8",
       "classFqn": "com.acme.core.CoreService"
     },
     {
       "ruleId": "arch.forbiddenPackages.forbidden",
       "message": "Package 'com.acme.forbidden' is forbidden for class 'com.acme.forbidden.BadPlace' (matched: ^com\\.acme\\.forbidden(\\..*)?$).",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/classes/java/main/com/acme/forbidden/BadPlace.class",
-      "fingerprint": "561a8cae6eb804e702438c12e75f2261db633de7df55176893138043a046aff1",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class",
+      "fingerprint": "2792c5412d6ed664b3cfb6caa2ff7e88fc4534909375920bd0015c9dbd2bd17b",
       "classFqn": "com.acme.forbidden.BadPlace"
     },
     {
-      "ruleId": "api.forbiddenInternalNamePatterns",
-      "message": "Forbidden internal name pattern matched public API type: 'com/acme/api/GeneratedProxy' (matched: .*GeneratedProxy.*)",
+      "ruleId": "arch.forbiddenRoleDependencies.infra",
+      "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/GeneratedProxy.class",
-      "fingerprint": "1c59cc01b880f645ad75a5dfb424644e4c8545b3b42bc906bd848a6c973f759a",
-      "classFqn": "com.acme.api.GeneratedProxy"
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "6061e5b84970f0f473d54323b6074b4de4e3744cb00a5d3b300417a3422f44a7",
+      "classFqn": "com.acme.infra.InfraRepo"
     },
     {
-      "ruleId": "arch.allowedPackages.api",
-      "message": "Package 'com.acme.api' is not allowed for class 'com.acme.api.PublicApi1'.",
+      "ruleId": "arch.forbiddenRoleDependencies.infra",
+      "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/api/PublicApi1.class",
-      "fingerprint": "bdc8f15c1eb1058d7b5b8ab45d6ff9b850054f460f2f2c51c4dd89a8f01877e7",
-      "classFqn": "com.acme.api.PublicApi1"
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "1b33dd1f0f48207be883f801ecb900fcf3608983f429c49fdb36699c3bd6e20b",
+      "classFqn": "com.acme.infra.InfraRepo"
     },
     {
-      "ruleId": "api.forbiddenAnnotationUsage",
-      "message": "Forbidden annotation 'com.acme.annotations.InternalApi' used on class 'com.acme.core.CoreService' (matched: ^com\\.acme\\.annotations\\.InternalApi$)",
+      "ruleId": "arch.forbiddenRoleDependencies.infra",
+      "message": "Forbidden role dependency observed: 'infra' -> 'api'. com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/core/CoreService.class",
-      "fingerprint": "70ad236c557ed9d05a381f9648a53a909dc6e3c974b3b1b93bf2fe6f5d41cd1b",
-      "classFqn": "com.acme.core.CoreService"
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "99d38fbdc102848dd9ca86645fcf7405c37ec1a28ee323b13666a6b27f080b0e",
+      "classFqn": "com.acme.infra.InfraRepo"
     },
     {
-      "ruleId": "arch.forbiddenPackages.forbidden",
-      "message": "Package 'com.acme.forbidden' is forbidden for class 'com.acme.forbidden.BadPlace' (matched: ^com\\.acme\\.forbidden(\\..*)?$).",
+      "ruleId": "metrics.maxFanIn",
+      "message": "Fan-in (1) exceeds max (0) for package 'com.acme.infra'.",
       "severity": "ERROR",
-      "filePath": "../../../../../.gradle/caches/8.13/transforms/5061a382627deac08d9f30317878bd21/transformed/ideaIU-2024.2-win/build/libs/pit-violation.jar!/com/acme/forbidden/BadPlace.class",
-      "fingerprint": "a5d4fa2415e059f388b1ce7cca709e30f3714f67e4b1a160f340e0e72ef43c02",
-      "classFqn": "com.acme.forbidden.BadPlace"
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "5e469ae917085006c5a3aefb728f9ff03e7caad084cb82a892b5802e6b99fc64",
+      "classFqn": "com.acme.infra.InfraRepo"
+    },
+    {
+      "ruleId": "metrics.maxPackageSpread",
+      "message": "Package spread (1) exceeds max (0) for package 'com.acme.infra'.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "76590e97dc0b98c23756816eadb9d1f4e72d607ebb2ad27da0c726f7572ec48a",
+      "classFqn": "com.acme.infra.InfraRepo"
+    },
+    {
+      "ruleId": "origin.forbiddenJarDependencies",
+      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi2.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "e86065dd50f02b3920533b60ec8c346498e746c7b6d13dd157e8f169636b6065",
+      "classFqn": "com.acme.infra.InfraRepo"
+    },
+    {
+      "ruleId": "origin.forbiddenJarDependencies",
+      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi3.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "fac03532ecce34ab8565e1d40382dbccc56770d2096a9049b8541e81c33590f9",
+      "classFqn": "com.acme.infra.InfraRepo"
+    },
+    {
+      "ruleId": "origin.forbiddenJarDependencies",
+      "message": "Forbidden origin dependency detected: 'pit-violation.jar' -> 'pit-violation.jar' (matched forbid.from='.*build/libs/.*\\.jar$', forbid.to='.*build/libs/.*\\.jar$'). com.acme.infra.InfraRepo depends on com.acme.api.PublicApi1.",
+      "severity": "ERROR",
+      "filePath": "build/libs/pit-violation.jar!/com/acme/infra/InfraRepo.class",
+      "fingerprint": "bf214781720af37517677947283c2ba25d2a2a68106e1c29037616a405c65a09",
+      "classFqn": "com.acme.infra.InfraRepo"
     }
   ]
 }

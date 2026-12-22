@@ -34,7 +34,6 @@ import java.io.StringReader
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -182,10 +181,10 @@ class AsmGraphTraversalTest {
 
         for (enabled in listOf(false, true)) {
             val config = base.copy(analysis = analysisWithGraph(reference, enabled))
-            val noCycles = NoCyclesRule().evaluate(facts, noCyclesRule(), config).single()
-            assertEquals("1", noCycles.data["cycleCount"])
-            assertEquals("true", noCycles.data["cyclesTruncated"])
-            assertFalse("cycle" in noCycles.data)
+            val noCycles = NoCyclesRule().evaluate(facts, noCyclesRule(), config)
+            assertEquals(edges, noCycles.map { it.data.getValue("from") to it.data.getValue("to") })
+            assertEquals(nodes, noCycles.map { it.classFqn })
+            assertTrue(noCycles.all { it.message.endsWith(": ${it.data["from"]} -> ${it.data["to"]} -> ... -> ${it.data["from"]}") })
             val maxCycles = MaxCyclesRule().evaluate(facts, maxCyclesRule(0), config).single()
             assertEquals("1", maxCycles.data["count"])
             assertTrue(MaxCyclesRule().evaluate(facts, maxCyclesRule(1), config).isEmpty())
@@ -204,7 +203,7 @@ class AsmGraphTraversalTest {
     }
 
     @Test
-    fun sampledCycleFindingsMarkUnrepresentedComponents() {
+    fun longAndShortCyclesAreReportedTogether() {
         val longRing = names(130)
         val shortCycle = listOf("extra.A", "extra.B")
         val nodes = longRing + shortCycle
@@ -214,22 +213,22 @@ class AsmGraphTraversalTest {
                 listOf(shortCycle[0] to shortCycle[1], shortCycle[1] to shortCycle[0])
         val config = referenceConfig().let { it.copy(analysis = analysisWithGraph(it, false)) }
         val findings = NoCyclesRule().evaluate(facts(nodes, edges), noCyclesRule(), config)
-        assertEquals(1, findings.size)
-        assertEquals("2", findings.single().data["cycleCount"])
-        assertEquals("true", findings.single().data["cyclesTruncated"])
-        val witness = assertNotNull(findings.single().data["cycle"])
-        assertTrue(witness.startsWith("extra.A -> extra.B -> extra.A"))
+        assertEquals(132, findings.size)
+        val short = findings.filter { it.data.getValue("from").startsWith("extra.") }
+        assertEquals(
+            listOf("extra.A -> extra.B -> extra.A", "extra.B -> extra.A -> extra.B"),
+            short.map { it.message.substringAfter("': ") },
+        )
+        assertEquals(130, findings.count { it.message.endsWith("(130 nodes)") })
     }
 
     @Test
-    fun manyCyclicComponentsAreCountedBeyondSampleLimit() {
+    fun everyCyclicComponentIsReported() {
         val nodes = names(24)
         val edges = nodes.chunked(2).flatMap { pair -> listOf(pair[0] to pair[1], pair[1] to pair[0]) }
         val config = referenceConfig().let { it.copy(analysis = analysisWithGraph(it, false)) }
         val findings = NoCyclesRule().evaluate(facts(nodes, edges), noCyclesRule(), config)
-        assertEquals(10, findings.size)
-        assertEquals("12", findings.first().data["cycleCount"])
-        assertTrue(findings.all { it.data["cyclesTruncated"] == "true" })
+        assertEquals(edges, findings.map { it.data.getValue("from") to it.data.getValue("to") })
         val threshold = MaxCyclesRule().evaluate(facts(nodes, edges), maxCyclesRule(10), config).single()
         assertEquals("12", threshold.data["count"])
     }
@@ -267,7 +266,7 @@ class AsmGraphTraversalTest {
                 )
             val result = ShamashAsmEngine().analyze(project, "large-graph", config, facts)
             assertTrue(result.isSuccess, result.errors.toString())
-            assertEquals(2, result.findings.size)
+            assertEquals(12_001, result.findings.size)
             assertEquals(0, result.summary.ruleStats.failedRuleInstances)
             assertEquals("1", result.findings.single { it.ruleId.contains("maxCycles") }.data["count"])
             assertEquals(1, assertNotNull(result.analysis?.graphs).cyclicSccs.size)

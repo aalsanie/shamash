@@ -52,11 +52,11 @@ def main() -> None:
             repository = work / "repository"
             gradle(
                 "-PshamashRequireSigning=true", f"-PshamashTestRepository={repository}",
-                "publishLibrariesToTestRepository", env=signing_env,
+                "publishBuildToolsToTestRepository", env=signing_env,
             )
             run([
                 sys.executable, str(ROOT / "scripts/verify-publications.py"), str(repository), project_version(),
-                "--signed", "--signer-fingerprint", fingerprint,
+                "--build-tools", "--signed", "--signer-fingerprint", fingerprint,
             ], env=env)
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({"status": "passed", "temporary_signer": fingerprint}, indent=2) + "\n", encoding="utf-8")

@@ -47,7 +47,7 @@ object AsmAnalysisPipeline {
     ): GraphAnalysisResult {
         val cfg = analysis.graphs
 
-        val g = RuleUtil.buildDependencyGraph(facts, cfg.granularity, cfg.includeExternalBuckets)
+        val g = RuleUtil.buildDependencyGraph(facts, cfg.granularity, cfg.includeExternalBuckets, moduleRoot = cfg.moduleRoot)
 
         val nodes = g.nodes.toList().sorted()
         val adjacency: Map<String, List<String>> =

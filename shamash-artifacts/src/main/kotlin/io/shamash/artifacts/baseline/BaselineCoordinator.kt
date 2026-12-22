@@ -35,7 +35,7 @@ class BaselineCoordinator(
                     target = Paths.get(finding.filePath),
                 )
 
-            out.add(BaselineFingerprint.sha256Hex(finding, normalizedPath))
+            out.add(BaselineFingerprint.entry(finding, normalizedPath))
         }
         return out
     }

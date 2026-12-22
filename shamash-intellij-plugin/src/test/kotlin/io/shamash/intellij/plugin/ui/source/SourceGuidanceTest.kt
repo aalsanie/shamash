@@ -30,6 +30,29 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SourceGuidanceTest {
+    @Test
+    fun recoveryStepsExplainWhatToDoWithoutExternalDocumentation() {
+        val expected =
+            mapOf(
+                AnalysisPhase.WAITING_FOR_INDEX to "will start",
+                AnalysisPhase.PARTIAL to "module dependencies",
+                AnalysisPhase.FAILED to "diagnostics",
+                AnalysisPhase.UNAVAILABLE to "when the project is ready",
+                AnalysisPhase.CANCELLED to "Analyze again",
+                AnalysisPhase.STALE to "Analyze again",
+            )
+        for (phase in AnalysisPhase.entries) {
+            val recovery = SourceGuidance.nextStep(state(phase))
+            expected[phase]?.let { assertTrue(recovery.contains(it), recovery) } ?: assertEquals("", recovery)
+        }
+        val unknown = state(AnalysisPhase.UNAVAILABLE).copy(attemptCoverage = AnalysisCoverage(reason = "UNKNOWN_PLATFORM"))
+        assertTrue(SourceGuidance.nextStep(unknown).contains("Kotlin JVM target"))
+        val changed = unknown.copy(attemptCoverage = AnalysisCoverage(reason = "REVISION_CHANGED"))
+        assertTrue(SourceGuidance.detailStatus(changed).contains("edits are complete"))
+        assertTrue(!SourceGuidance.detailStatus(changed).contains("REVISION_CHANGED"))
+        assertTrue(SourceGuidance.detailStatus(state(AnalysisPhase.PARTIAL)).startsWith("Next step"))
+    }
+
     private fun state(phase: AnalysisPhase) = IdeAnalysisState<IdeAnalysisCoordinator.SourcePresentation>(phase = phase)
 
     @Test
@@ -59,7 +82,8 @@ class SourceGuidanceTest {
     fun unavailableWithoutCoverageDoesNotInventAnExclusionReason() {
         val unavailable = state(AnalysisPhase.UNAVAILABLE)
         assertEquals("Source analysis is unavailable for this project", SourceGuidance.status(unavailable))
-        assertEquals("", SourceGuidance.detailStatus(unavailable))
+        assertTrue(SourceGuidance.detailStatus(unavailable).contains("when the project is ready"))
+        assertTrue(!SourceGuidance.detailStatus(unavailable).contains("excluded"))
     }
 
     @Test
@@ -117,7 +141,7 @@ class SourceGuidanceTest {
         val message = SourceGuidance.detailStatus(failed)
         assertTrue(message.contains("3 of 4"))
         assertTrue(message.contains("2 unresolved"))
-        assertTrue(message.contains("1 files could not"))
+        assertTrue(message.contains("1 file could not"))
         assertTrue(message.contains("Showing 10 of 12 diagnostics"))
         assertTrue(message.contains("Previous analysis"))
         assertTrue(message.contains("missing cycles cannot be ruled out"))
@@ -137,9 +161,9 @@ class SourceGuidanceTest {
             )
         assertEquals("Source analysis is unavailable for this project", SourceGuidance.status(unavailable))
         val details = SourceGuidance.detailStatus(unavailable)
-        assertTrue(details.contains("target platform metadata is unavailable"))
-        assertTrue(details.contains("1 unknown platform source files"))
-        assertTrue(details.contains("2 non jvm source files"))
+        assertTrue(details.contains("configure its Kotlin JVM target"))
+        assertTrue(details.contains("1 unknown platform source file"))
+        assertTrue(details.contains("2 non-JVM source files"))
     }
 
     @Test
@@ -177,8 +201,8 @@ class SourceGuidanceTest {
                 visibleResult = current,
                 resultRelation = ResultRelation.CURRENT,
             )
-        assertTrue(SourceGuidance.detailStatus(completed).contains("2 non jvm source files"))
-        assertTrue(SourceGuidance.detailStatus(completed).contains("1 test source files"))
+        assertTrue(SourceGuidance.detailStatus(completed).contains("2 non-JVM source files"))
+        assertTrue(SourceGuidance.detailStatus(completed).contains("1 test source file"))
     }
 
     @Test
@@ -217,7 +241,7 @@ class SourceGuidanceTest {
                 resultRelation = ResultRelation.CURRENT,
                 attemptCoverage = AnalysisCoverage(excludedReasons = emptyMap()),
             )
-        assertTrue(SourceGuidance.detailStatus(fallback).contains("1 non jvm source files"))
+        assertTrue(SourceGuidance.detailStatus(fallback).contains("1 non-JVM source file"))
 
         val current =
             fallback.copy(
@@ -225,7 +249,7 @@ class SourceGuidanceTest {
             )
         val currentDetails = SourceGuidance.detailStatus(current)
         assertTrue(currentDetails.contains("2 generated source files"))
-        assertTrue(!currentDetails.contains("1 non jvm source files"))
+        assertTrue(!currentDetails.contains("1 non-JVM source file"))
 
         val missingFacts = fallback.copy(visibleResult = result.copy(payload = null))
         assertTrue(!SourceGuidance.detailStatus(missingFacts).contains("Outside this JVM scope"))
@@ -276,7 +300,8 @@ class SourceGuidanceTest {
         assertEquals("Source analysis complete", SourceGuidance.status(complete))
         assertEquals("Source analysis complete", SourceGuidance.status(complete.copy(visibleResult = previous.copy(payload = null))))
         val partial = state(AnalysisPhase.PARTIAL).copy(attemptCoverage = AnalysisCoverage(unresolvedOccurrences = 0, failedFiles = 0))
-        assertTrue(SourceGuidance.detailStatus(partial).isEmpty())
+        assertTrue(SourceGuidance.detailStatus(partial).contains("missing cycles"))
+        assertTrue(!SourceGuidance.detailStatus(partial).contains("unresolved source references"))
         val noRelation = complete.copy(resultRelation = null)
         assertTrue(SourceGuidance.detailStatus(noRelation).contains("Previous analysis evidence"))
     }
@@ -287,8 +312,8 @@ class SourceGuidanceTest {
         val exact = SourceGuidance.sourceRoot(SourceGuidance.REPOSITORY_URL + "/tree/" + commit + "\n")
         assertEquals(SourceGuidance.REPOSITORY_URL + "/tree/" + commit, exact)
         assertEquals(
-            SourceGuidance.REPOSITORY_URL + "/tree/v0.92.0",
-            SourceGuidance.sourceRoot(SourceGuidance.REPOSITORY_URL + "/tree/v0.92.0"),
+            SourceGuidance.REPOSITORY_URL + "/tree/v1.0.0",
+            SourceGuidance.sourceRoot(SourceGuidance.REPOSITORY_URL + "/tree/v1.0.0"),
         )
         assertEquals(SourceGuidance.REPOSITORY_URL + "/tree/main", SourceGuidance.sourceRoot(null))
         assertEquals(

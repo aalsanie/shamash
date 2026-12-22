@@ -37,6 +37,7 @@ class MaxCyclesRule : Rule {
                 includeExternalBuckets = includeExternal,
                 scope = scope,
                 rule = rule,
+                moduleRoot = config.analysis.graphs.moduleRoot,
             )
 
         val cyclic = RuleUtil.cyclicComponents(g)

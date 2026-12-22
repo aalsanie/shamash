@@ -159,7 +159,7 @@ class ShippedRuleBehaviorTest {
 
             15 -> {
                 val facts = withEdges(listOf("example.Annotated"), emptyList(), emptyMap())
-                facts.copy(classes = facts.classes.map { it.copy(annotationsFqns = setOf("javax.annotation.Generated")) })
+                facts.copy(classes = facts.classes.map { it.copy(annotationsFqns = setOf("jakarta.persistence.Entity")) })
             }
 
             16 -> {
