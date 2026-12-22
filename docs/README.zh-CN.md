@@ -1,4 +1,4 @@
-<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="140"></p>
+<p align="center"><img src="../assets/shamash_logo.png" alt="Shamash" width="96"></p>
 
 <p align="center">
   <a href="https://github.com/aalsanie/shamash/releases"><img src="https://img.shields.io/github/v/release/aalsanie/shamash?label=release" alt="Release"></a>
@@ -10,28 +10,28 @@
 
 # Shamash
 
-**Shamash 在 Java 和 Kotlin 项目中检查架构规则。**
-
-定义各层之间允许的依赖关系，避免循环依赖，限制耦合度并控制公共 API 的范围。将规则保存在 YAML 文件中，通过 CLI、Gradle、Maven 或 GitHub Actions 检查编译后的类。
-
-对于现有项目，可以用基线记录已接受的违规项。通过[自定义注册表](../REGISTRY_GUIDE.md)，可以在多个项目中复用用 Java 或 Kotlin 编写的规则。
+Shamash 根据[架构规则](./rules.md)检查 Java 和 Kotlin 代码。例如，可以禁止 `orders.domain` 依赖 `orders.storage`。使用[基线](#已有违规项)接受已有的违规项，新增违规项仍会导致构建失败。
 
 ## 快速开始
 
-已在使用 Gradle 或 Maven？[添加构建插件](./build-plugins.md)即可，无需安装 CLI。
+使用 [Gradle 或 Maven 插件](#构建与持续集成)时，无需单独安装 CLI。
 
-在 macOS 或 Linux 上，使用 Homebrew 安装 CLI。Windows 用户或需要 ZIP 安装包的用户，请参阅[安装 CLI](./QUICK_START.zh-CN.md)。
+在 macOS 或 Linux 上，用 Homebrew 安装 CLI。[Windows 和 ZIP 安装说明](./QUICK_START.zh-CN.md)
 
 ```sh
 brew install aalsanie/tap/shamash
 ```
 
-先编译项目，再在项目根目录运行扫描。Maven 项目使用 `./mvnw compile` 编译。
+Shamash 读取编译后的类文件。在项目根目录运行 `./gradlew classes` 或 `./mvnw compile`，然后执行检查。
 
 ```sh
-./gradlew classes
 shamash scan
 ```
+
+没有策略文件时，Shamash 会报告包之间的循环依赖、过大的类以及依赖过多的包。在此模式下，检查完成后返回 `0`，不会写入文件。
+
+<details>
+<summary>输出示例 · 一个循环，两条结果</summary>
 
 ```text
 Shamash - discovery scan
@@ -46,33 +46,38 @@ ERROR   graph.noCycles
         orders.storage -> orders.domain  build/classes/java/main/orders/storage/JdbcOrders.class :: orders.storage.JdbcOrders
         Trace the return path. Look for a dependency you can remove or invert.
 
-4 classes scanned
+2 classes scanned
 2 errors, 0 warnings, 0 info
 ```
 
-这两条结果描述的是同一个循环。每条结果都指出了引入依赖的类。移除其中任意一条依赖即可打破循环。
+`OrderPolicy` 引用了 `JdbcOrders`，而 `JdbcOrders` 又引用了 `OrderPolicy`。两个方向的依赖各产生一条结果。移除任意一条依赖即可打破循环。
 
-没有策略文件时，`scan` 只报告结果。它不会向项目写入任何内容，并以退出码 `0` 结束。
+</details>
 
 ## 强制执行
+
+初始策略禁止包之间出现循环依赖。运行 `shamash init` 会将策略写入 `shamash/configs/asm.yml`。如果已有策略，请跳过这一步。
 
 ```sh
 shamash init
 shamash scan
 ```
 
-`init` 会写入策略文件 `shamash/configs/asm.yml`，其中只有一条规则：包之间不能有循环依赖。有了策略之后，只要有问题达到失败阈值，`scan` 就以退出码 `4` 结束。除非传入 `--fail-on`，否则阈值为 `ERROR`。
+启用这条规则后，包之间的循环依赖会导致检查失败，退出码为 `4`。触发失败的最低级别默认为 `ERROR`，可以通过 [`--fail-on`](./cli.md#options) 修改。
 
-## 在已有代码中引入
+## 已有违规项
 
-只有在准备接受**所有**当前问题时才创建基线。已接受的超限问题（例如方法过多的类）只有在数值增大时才会再次报告。
+创建基线前，请先查看检查结果。创建基线会接受**当前所有违规项**。
 
 ```sh
 shamash baseline create
 ```
 
+<details>
+<summary>输出示例 · 创建基线后重新检查</summary>
+
 ```text
-Analyzed 4 classes.
+Analyzed 2 classes.
 
 Existing architecture debt:
   2 errors
@@ -87,17 +92,33 @@ Future scans will report findings that do not match this baseline.
 Commit the config and baseline together.
 ```
 
-| 路径 | 是否提交？ |
-| --- | --- |
-| `shamash/configs/asm.yml` | 是。这是你的策略。 |
-| `.shamash/baseline/asm-baseline.json` | 是。它列出已接受的问题。 |
-| `.shamash/out/` | 否。它保存最近一次扫描的报告。请将它加入 `.gitignore`。 |
+```sh
+shamash scan
+```
 
-修复后运行 `shamash baseline prune`，从基线中移除已解决的问题。新违规项仍会显示。只有在确实要接受**所有**当前问题时才使用 `shamash baseline create --force`。
+```text
+No new findings from the rules evaluated against the scanned classes.
+2 classes scanned
+0 errors, 0 warnings, 0 info
+2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check complete: the configured --fail-on ERROR threshold was not reached.
+```
 
-## 添加自己的规则
+</details>
 
-假设领域层不能依赖存储层的代码。在 `shamash/configs/asm.yml` 中，将 `roles: {}` 替换为这两个层：
+将 `.shamash/baseline/asm-baseline.json` 和策略文件一起提交。把 `.shamash/out/` 加入 `.gitignore`，避免提交生成的报告。
+
+修复问题后，重新编译并运行 [`shamash baseline prune`](./cli.md#baseline-prune)。该命令会移除已解决的条目，不会接受新的违规项。
+
+## 包之间的依赖限制
+
+要阻止领域层直接依赖存储层，可以为包分配**角色**并禁止 `domain → storage` 方向的依赖。[完整 YAML 策略](./asm/domain-boundary.yml)
+
+<details>
+<summary>规则与输出示例 · OrderPolicy 依赖 JdbcOrders</summary>
+
+在初始策略中，将 `roles: {}` 替换为以下角色定义。它们分别匹配 `orders.domain` 和 `orders.storage` 这样的包。
 
 ```yaml
 roles:
@@ -105,7 +126,7 @@ roles:
   storage: { priority: 10, match: { packageContainsSegment: storage } }
 ```
 
-然后将规则加入 `rules` 列表：
+在现有的 `rules` 列表末尾添加以下条目。
 
 ```yaml
   - type: arch
@@ -116,7 +137,7 @@ roles:
     params: { direction: direct, forbidden: { domain: [storage] } }
 ```
 
-再次运行 `shamash scan`：
+再次运行 `shamash scan`。即使基线已接受前面的循环依赖，新规则仍会报告这条直接依赖。
 
 ```text
 Shamash found 1 architecture issue
@@ -126,35 +147,44 @@ ERROR   arch.forbiddenRoleDependencies
         build/classes/java/main/orders/domain/OrderPolicy.class :: orders.domain.OrderPolicy
         Check the allowed direction between these roles. Could the caller depend on an interface instead?
 
-4 classes scanned
+2 classes scanned
 1 error, 0 warnings, 0 info
 2 findings accepted by the baseline
+Reports: /work/orders/.shamash/out/asm
+Check failed (exit 4): findings reached --fail-on ERROR.
+Review the findings, make the intended changes, then rerun: shamash scan
 ```
 
-基线中的循环依赖仍然是已接受的。新的问题会让检查失败，直到你移除这条依赖，或在基线中接受它。
+</details>
 
-[全部内置规则](./rules.md) · [策略文件参考](./configuration.md)
+## 构建与持续集成
 
-## 在每次构建中运行
+将策略文件提交到仓库，让 CLI、构建插件和 GitHub Action 使用同一套规则。构建插件需要 JDK 17 或更高版本。[多模块配置](./build-plugins.md#multi-module-projects)
 
-选择项目使用的构建工具。如果已有策略文件，请跳过 `shamashInit` 或 `shamash:init`。
+<details>
+<summary>Gradle · ./gradlew check</summary>
 
-**Gradle** — 保留 Java 或 Kotlin/JVM 插件，并将 Maven Central 加入依赖仓库。
+在模块的 `build.gradle.kts` 文件中，将下面这行代码添加到已有的 `plugins` 块中。保留 Java 或 Kotlin/JVM 插件，并确保依赖仓库中包含 `mavenCentral()`。
 
 ```kotlin
-plugins {
-    java
-    id("io.github.aalsanie.shamash") version "1.0.0"
-}
-repositories { mavenCentral() }
+id("io.github.aalsanie.shamash") version "1.0.0"
 ```
+
+如果模块已有策略文件，请跳过第一条命令。
 
 ```sh
 ./gradlew shamashInit
 ./gradlew check
 ```
 
-**Maven**：将插件添加到模块的 `<build><plugins>` 中。
+查看结果后，如需接受当前所有违规项，请运行 `./gradlew shamashBaseline`。
+
+</details>
+
+<details>
+<summary>Maven · ./mvnw verify</summary>
+
+将插件添加到模块的 `pom.xml` 文件中的 `<build><plugins>` 下。
 
 ```xml
 <plugin>
@@ -167,14 +197,21 @@ repositories { mavenCentral() }
 </plugin>
 ```
 
+如果模块已有策略文件，请跳过第一条命令。
+
 ```sh
 ./mvnw shamash:init
 ./mvnw verify
 ```
 
-查看结果后，如需接受当前的所有问题，请运行 `./gradlew shamashBaseline` 或 `./mvnw compile shamash:baseline`。
+查看结果后，如需接受当前所有违规项，请运行 `./mvnw compile shamash:baseline`。
 
-**GitHub Actions**：在编译项目的步骤之后添加以下步骤。任务摘要会显示发现的问题以及复现它们的命令。
+</details>
+
+<details>
+<summary>GitHub Actions · 检查已编译的项目</summary>
+
+在编译步骤后添加以下步骤。[该 Action](./cli.md#github-actions) 默认要求提供策略文件，并在任务摘要中显示检查结果。
 
 ```yaml
 - uses: aalsanie/shamash@v1.0.0
@@ -182,22 +219,23 @@ repositories { mavenCentral() }
     config: shamash/configs/asm.yml
 ```
 
-[构建插件配置](./build-plugins.md) · [CLI 和 GitHub Action 参考](./cli.md)
+</details>
 
-## 进一步了解
+## 参考资料
 
-| 目标 | 阅读 |
+| 任务 | 指南 |
 | --- | --- |
-| 从 18 条内置规则中选择：分层、包、循环依赖、耦合、公开 API、JAR 来源 | [规则](./rules.md) |
-| 在策略文件中定义角色、例外和报告 | [策略文件](./configuration.md) |
-| 查询命令、选项或退出码 | [CLI](./cli.md) |
-| 用 Java 或 Kotlin 编写规则，并在多个仓库之间共享 | [自定义规则](./REGISTRY_GUIDE.zh-CN.md) |
-| 通过 `shamash-asm-core` 在自己的 JVM 代码中运行检查 | [JVM API](./asm/README.md#use-the-jvm-api) |
-| 查看一个故意违反规则的项目中的问题 | [示例项目](./asm/pit-violation/README.md) · [示例报告](./reports_samples/reports/asm/) |
+| 检查分层、耦合度、公共 API 和 JAR 之间的依赖 | [18 条内置规则](./rules.md) |
+| 配置角色、例外和基线 | [策略文件](./configuration.md) |
+| 用 Java 或 Kotlin 编写规则并在多个项目中共享 | [自定义规则和注册表](./REGISTRY_GUIDE.zh-CN.md) |
+| 追踪依赖并导出 HTML、JSON、SARIF 或 XML | [类之间的依赖](./cli.md#facts) · [报告](./configuration.md#export) |
+| 查询命令、选项和退出码 | [CLI](./cli.md) |
+| 在 JVM 应用中运行检查 | [JVM API](./asm/README.md#use-the-jvm-api) |
+| 查看规则在 Java 项目中的实际应用 | [示例项目](./asm/pit-violation/README.md) · [示例报告](./reports_samples/reports/asm/) |
 
-## IntelliJ IDEA 插件
+## IntelliJ IDEA
 
-这个插件可以在编译之前查看源码中的依赖关系。在 **Settings → Plugins** 中安装 Shamash，在已导入的 JVM 项目中打开 **Tools → Shamash**，然后选择 **Analyze project**。**Explore** 显示包之间的依赖。在 **Findings** 中选中一个循环依赖，选择一条引用，再点击 **Open source**。[IntelliJ 插件](https://plugins.jetbrains.com/plugin/29504-shamash) · [使用 V1 插件](./intellij-migration.md)
+[IntelliJ 插件](https://plugins.jetbrains.com/plugin/29504-shamash)直接分析源代码，无需编译。打开 **Tools → Shamash** 并选择 **Analyze project**。在 **Explore** 中查看包之间的依赖。要追踪循环依赖，请在 **Findings** 中选择一个循环和一条引用，然后点击 **Open source**。[插件指南](./intellij-migration.md)
 
 ---
 

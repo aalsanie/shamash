@@ -50,4 +50,4 @@ shamash scan
 
 In PowerShell, compile with `.\gradlew.bat classes` or `.\mvnw.cmd compile`.
 
-Without a policy file the scan only reports. Next: [enforce rules and baseline existing code](./README.md#enforce-it) · [all commands](./docs/cli.md).
+Without a policy file, the scan only reports findings. [Enforce rules](./README.md#enforce-rules) · [Baseline existing violations](./README.md#existing-violations) · [All commands](./docs/cli.md)
