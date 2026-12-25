@@ -10,7 +10,16 @@
 
 # Shamash
 
-Shamash 根据[架构规则](./rules.md)检查 Java 和 Kotlin 代码。例如，可以禁止 `orders.domain` 依赖 `orders.storage`。使用[基线](#已有违规项)接受已有的违规项，新增违规项仍会导致构建失败。
+当 Java 或 Kotlin 代码违反团队制定的架构规则时，Shamash 会让构建失败。规则写在一个 YAML 文件中，无需编写测试代码。[基线](#已有违规项)会接受已有的违规项，只有新增的违规项才会导致构建失败。
+
+团队通常会制定这样的规则：
+
+- 领域层不依赖存储层或 Web 层的代码。
+- 控制器不直接使用仓储类。
+- 领域层不使用 Spring 或 JPA 注解。
+- 包之间不出现循环依赖。
+
+每条规则只需几行 YAML，并基于 [18 条可配置规则](./rules.md)中的一条。如果都不适用，可以用 Java 或 Kotlin [编写自己的规则](./REGISTRY_GUIDE.zh-CN.md)。同一个文件可用于 Gradle、Maven、GitHub Actions 和 CLI。
 
 ## 快速开始
 

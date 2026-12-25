@@ -10,7 +10,16 @@
 
 # Shamash
 
-Shamash comprueba el cumplimiento de las [reglas de arquitectura](./rules.md) en proyectos Java y Kotlin. Por ejemplo, puedes prohibir que `orders.domain` dependa de `orders.storage`. Una [línea base](#infracciones-existentes) permite aceptar las infracciones actuales y hacer que la compilación falle si aparecen otras nuevas.
+Shamash hace que la compilación falle cuando el código Java o Kotlin incumple una regla de arquitectura definida por tu equipo. Las reglas se escriben en un único archivo YAML, sin código de pruebas. Una [línea base](#infracciones-existentes) acepta las infracciones que ya existen, de modo que solo fallan las nuevas.
+
+Reglas que suele definir un equipo:
+
+- El dominio no depende del código de almacenamiento ni del código web.
+- Los controladores no usan los repositorios directamente.
+- El dominio no lleva anotaciones de Spring ni de JPA.
+- Los paquetes no dependen unos de otros en un ciclo.
+
+Cada una ocupa unas pocas líneas de YAML y se basa en una de las [18 reglas configurables](./rules.md). Si ninguna encaja, [escribe la tuya](./REGISTRY_GUIDE.es.md) en Java o Kotlin. El mismo archivo se usa en Gradle, Maven, GitHub Actions y la CLI.
 
 ## Inicio rápido
 
