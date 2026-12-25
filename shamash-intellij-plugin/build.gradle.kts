@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import java.util.Base64
 
 plugins {
     kotlin("jvm")
@@ -127,6 +128,26 @@ tasks.jar {
             "Implementation-Version" to project.version.toString(),
         )
     }
+}
+
+// IntelliJ Platform Gradle Plugin 2.10.5 finds the signed archive by path and passes an inline certificate chain to
+// the verifier as an extra argument, so verification takes both as files from the tasks that produce them.
+val signingCertificateChain by tasks.registering {
+    val chain = intellijPlatform.signing.certificateChain
+    val file = layout.buildDirectory.file("tmp/signingCertificateChain/chain.crt")
+    inputs.property("certificateChain", chain)
+    outputs.file(file)
+    doLast {
+        val content = chain.get()
+        val pem = runCatching { String(Base64.getDecoder().decode(content.trim())) }.getOrDefault(content)
+        file.get().asFile.writeText(pem)
+    }
+}
+
+tasks.verifyPluginSignature {
+    inputArchiveFile = tasks.signPlugin.flatMap { it.signedArchiveFile }
+    certificateChain.convention(null as String?)
+    certificateChainFile = layout.file(signingCertificateChain.map { it.outputs.files.singleFile })
 }
 
 intellijPlatform {
