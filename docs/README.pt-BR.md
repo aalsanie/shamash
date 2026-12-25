@@ -10,7 +10,16 @@
 
 # Shamash
 
-O Shamash verifica se o código Java e Kotlin segue as [regras de arquitetura](./rules.md). Por exemplo, você pode proibir que `orders.domain` dependa de `orders.storage`. Com uma [linha de base](#violações-existentes), você pode aceitar as violações atuais e fazer o build falhar quando surgirem novas violações.
+O Shamash faz o build falhar quando o código Java ou Kotlin viola uma regra de arquitetura definida pela sua equipe. As regras ficam em um único arquivo YAML, sem código de teste. Uma [linha de base](#violações-existentes) aceita as violações que já existem, e só as novas fazem o build falhar.
+
+Regras que uma equipe costuma definir:
+
+- O domínio não depende de código de armazenamento nem de código web.
+- Os controladores não usam os repositórios diretamente.
+- O domínio não tem anotações do Spring nem do JPA.
+- Os pacotes não dependem uns dos outros em ciclo.
+
+Cada uma ocupa poucas linhas de YAML e se baseia em uma das [18 regras configuráveis](./rules.md). Se nenhuma servir, [escreva a sua](./REGISTRY_GUIDE.pt-BR.md) em Java ou Kotlin. O mesmo arquivo é usado no Gradle, no Maven, no GitHub Actions e na CLI.
 
 ## Início rápido
 

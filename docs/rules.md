@@ -1,6 +1,10 @@
 # Rules reference
 
-Shamash has 18 built-in rules. You switch a rule on with an entry under `rules` in the [policy file](configuration.md#rules):
+The rules are yours. Nothing is enforced until your [policy file](configuration.md#rules) lists it, with the [roles](configuration.md#roles), limits, patterns and severity you give it. Shamash ships 18 rules as building blocks, and you can [add your own](../REGISTRY_GUIDE.md) in Java or Kotlin.
+
+Without a policy file, `shamash scan` reports four of them with default limits. Those findings never fail the check. See [discovery scan](cli.md#discovery-scan).
+
+Switch a rule on with an entry under `rules`:
 
 ```yaml
 rules:

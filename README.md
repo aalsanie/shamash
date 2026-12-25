@@ -10,7 +10,16 @@
 
 # Shamash
 
-Shamash checks [architecture rules](./docs/rules.md) in Java and Kotlin projects. For example, you can forbid `orders.domain` from depending on `orders.storage`. A [baseline](#existing-violations) lets you accept existing violations and fail the build on new ones.
+Shamash fails the build when Java or Kotlin code breaks an architecture rule your team has set. You write the rules in one YAML file, with no test code. A [baseline](#existing-violations) accepts the violations you already have, so only new ones fail.
+
+Rules a team typically sets:
+
+- The domain does not depend on storage or web code.
+- Controllers do not use repositories directly.
+- The domain carries no Spring or JPA annotations.
+- Packages do not depend on each other in a cycle.
+
+Each is a few lines of YAML built on one of [18 configurable rules](./docs/rules.md). When none fits, [write your own](./REGISTRY_GUIDE.md) in Java or Kotlin. The same file runs in Gradle, Maven, GitHub Actions and the CLI.
 
 ## Quick start
 
